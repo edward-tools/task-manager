@@ -9,21 +9,127 @@
 ## 比內建的多了什麼
 
 - **連線與連接埠**：哪個程式開著哪個埠、連到哪裡。
-- **30 天紀錄**：在圖上點某一刻，看當時誰最忙；電腦睡眠、關機、程式沒開的時段分得出來。
+- **30 天紀錄**：內建的圖只看得到最近 60 秒，這裡可以往回看 30 天；在圖上點某一刻，看當時誰最忙；睡眠的時段有底色；滑鼠移到空白的地方，會說明是關機還是程式沒開，判斷不出來就寫「沒有紀錄」。
 - **磁碟剩餘空間與溫度**、**CPU 瓦數、限速與每顆核心的速度**：不裝驅動程式，讀不到就顯示「—」。
 - **誰占用檔案**：檔案刪不掉時，看是哪個程式開著。
 - **誰讓電腦不能睡眠**：列出是哪個程式或驅動程式、理由是什麼。
 - **提醒與小視窗**：CPU、記憶體、磁碟空間超過你設的門檻時通知。
 - **匯出 CSV**、複製名稱、路徑與命令列、按住 Ctrl 讓數字停住。
-- **給 AI 工具用的本機介面**（命令列與 MCP）：預設關閉，自己打開才有。
+- **給 AI 工具用的本機介面**（命令列與 MCP）：預設關閉，自己打開才有。看下面「[AI 可以做到哪些事](#ai-可以做到哪些事)」。
 
 ![效能頁](docs/images/performance-cpu.png)
 
-程式不會自己連外：沒有更新檢查、沒有回報資料。
+程式不會自己連外：沒有更新檢查、沒有回報資料。你自己接上 AI 工具時，查到的資料會交給那個工具（見下面）。
+
+## AI 可以做到哪些事
+
+`tm-ai.exe` 讓 Claude Code、Codex、Antigravity 這類 AI 工具，經由你正在用的工作管理員查看這台電腦、做你要求的動作。預設關閉；在程式裡打開「AI 連線」才有，而且工作管理員要開著。
+
+你可以直接這樣說：
+
+- 「電腦好慢，誰在吃 CPU？」「記憶體被誰用掉？」
+- 「昨天下午三點電腦在忙什麼？」
+- 「8080 被誰占用？」「這個檔案為什麼刪不掉？」
+- 「開機會自動啟動哪些程式？把某某關掉。」
+- 「把那個程式結束掉」「重新啟動某某服務」
+
+### MCP 工具
+
+MCP 是讓 AI 直接呼叫程式功能的標準接法。
+
+| 工具 | 做什麼 |
+|---|---|
+| `processes`、`process` | 列出程式（照 CPU、記憶體等排序、用名稱找）；看一個程式的詳細資料 |
+| `performance` | CPU、記憶體、磁碟、網路、GPU、NPU 現在的狀態 |
+| `history` | 過去 30 天的用量，以及當時最忙的程式 |
+| `ports` | 哪個程式開著哪個連接埠、連到哪裡 |
+| `who_locks` | 哪些程式正開著某個檔案 |
+| `services`、`startup` | 服務清單；開機啟動項目 |
+| `end_process` | 結束程式 |
+| `set_priority` | 改優先順序 |
+| `service_control` | 啟動、停止、重新啟動服務 |
+| `startup_set` | 啟用或停用開機啟動項目（有些市集應用程式改不了，會打開 Windows 的啟動設定讓你自己切換） |
+| `job` | 查動作的結果 |
+
+會改東西的只有 `end_process`、`set_priority`、`service_control`、`startup_set` 四個，其他都只是查看。這四個什麼時候會問你：
+
+- **一般動作通常不會跳視窗**，AI 呼叫了就會做。「你開口才做」是寫在說明裡、要求 AI 遵守的規則。
+- **需要系統管理員權限時**，Windows 會跳確認視窗。工作管理員本來就以系統管理員身分開著，或這次開著時你已經同意過一次，就不會再跳。
+- **結束系統關鍵程式、改它的優先順序，或把任何程式設成「即時」**，一定要你在工作管理員的畫面上同意。
+
+做不到的：讀別的程式的記憶體、建立傾印檔、幫你開啟程式、改其他 Windows 設定。
+
+查到的資料會交給你接的 AI 工具，用雲端模型的話，可能會送到它的服務。裡面有程式名稱、路徑、命令列（可能含密碼或金鑰）、視窗標題、Windows 使用者名稱與連線位址。
+
+### 範例
+
+回覆的說法依你用的 AI 而不同，程式名稱與數字只是示範。
+
+**找出電腦慢的原因，關掉它**
+
+> 你：電腦好慢，看看是誰，幫我關掉。
+>
+> AI：（`processes`）最忙的是「影片轉檔」，用了 62% CPU、3.1 GB 記憶體。結束它的話，沒存檔的內容會不見。要關嗎？
+>
+> 你：關掉。
+>
+> AI：（`end_process`，再用 `performance` 看一次）已經結束，整台電腦的 CPU 現在是 8%。
+
+**連接埠被占用**
+
+> 你：我的網站起不來，說 8080 被占用。
+>
+> AI：（`ports`，port 8080）是 node.exe（PID 1234）在聽這個埠。（`process`）它的命令列是 node D:\work\old-site\server.js。
+
+**查過去的狀況**
+
+> 你：昨天下午三點電腦卡了一下，那時候在忙什麼？
+>
+> AI：（`history`，查 14:50 到 15:20）15:02 那一分鐘 CPU 平均 97%，用最多的是備份程式，磁碟寫入每秒 480 MB。15:10 之後降回平常的程度。
+
+**檔案刪不掉**
+
+> 你：D:\work\report.xlsx 刪不掉。
+>
+> AI：（`who_locks`）Excel 正開著這個檔案。先存檔、關掉那個活頁簿，再刪一次看看。
+
+**重新啟動服務**
+
+> 你：印表機沒反應，重新啟動列印服務。
+>
+> AI：（`services` 找到 Spooler → `service_control` restart）正在等結果。如果 Windows 跳出確認視窗，請在那裡回答。
+>
+> AI：（`job` 查到 `done`）已經重新啟動。
+
+**沒有 MCP，用命令列**
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$tm = "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe"
+& $tm processes --sort memory --limit 5
+& $tm ports --port 8080 --listening true
+& $tm history --minutes 60
+```
+
+回覆是一行 JSON，成功是 `{"data":…}`，失敗是 `{"error":{"code":"…","message":"…"}}`。會改東西的指令還要看 `data.job.status`：`done` 才是做完了，`failed` 的原因在 `data.job.error`。
+
+### 接上去
+
+先正常打開工作管理員（不要加 `--demo`），打開「AI 連線」。
+
+MCP（以 Claude Code 為例，在 PowerShell 執行）：
+
+```powershell
+claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
+```
+
+上面是用安裝檔裝好的位置。免安裝版換成你解壓縮的位置；自己編譯的換成 `target\release\tm-ai.exe` 的完整路徑，用這一行查：`(Resolve-Path .\target\release\tm-ai.exe).Path`。`tm-ai` 沒有加進 `PATH`，都要用完整路徑。Codex、Antigravity 的做法在 [agent/安裝到AI工具.md](agent/安裝到AI工具.md)。
+
+**技能檔（skill）** [agent/SKILL.md](agent/SKILL.md) 讓 AI 知道什麼時候該用、結果怎麼讀；沒有接 MCP 時，它也會教 AI 改用命令列，例如 `tm-ai processes --sort memory --limit 5`。每個工具的參數、輸出與錯誤代碼在 [agent/AGENT-GUIDE.md](agent/AGENT-GUIDE.md)。
 
 ## 安裝
 
-安裝檔從 1.1.1 開始放在 [Releases](https://github.com/edward-tools/task-manager/releases)；在那之前請照下面自己編譯。支援 Windows 10、11（x64），只裝給目前的使用者，不需要系統管理員。安裝檔沒有數位簽章，裝之前先核對發佈頁上的 SHA-256。
+安裝檔從 1.1.1 開始放在 [Releases](https://github.com/edward-tools/task-manager/releases)；在那之前請照下面自己編譯。支援 Windows 10、11（x64），只裝給目前的使用者，不需要系統管理員。安裝檔沒有數位簽章，裝之前先核對發佈頁上的 SHA-256。不想安裝就下載 `-portable.zip`，整個資料夾解壓縮後執行 `tm.exe`。
 
 用法在[使用說明](docs/安裝與使用說明.html)（下載後用瀏覽器打開；裝好後在程式裡按 F1 也看得到）。這個程式會列舉與結束行程，公司的資安軟體可能會問，給 IT 看的說明在 [docs/給IT的說明.md](docs/給IT的說明.md)。
 
@@ -64,10 +170,6 @@ powershell -File tools\build-release.ps1
 ```
 
 輸出在 `target\release-out\`。MSI 由 `tools\mkmsi\` 產生，不需要另外裝打包工具。打包要在至少有一筆提交的 git 專案裡跑。套件授權頁用 `pwsh tools\licenses.ps1` 重產（需要 Python），手冊用 `tools\manual-shots.ps1` 與 `tools\manual-build.py`（需要 Python 與 Pillow）。
-
-## 給 AI 工具
-
-接 Claude Code、Codex 等工具的做法在 [agent/安裝到AI工具.md](agent/安裝到AI工具.md)。
 
 ## 授權
 
