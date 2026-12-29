@@ -430,6 +430,11 @@ impl Main {
                             .child(overlay)
                     })),
             )
+            .children(
+                matches!(self.page, Page::Processes | Page::Details)
+                    .then(|| self.curve_panel(colors, cx))
+                    .flatten(),
+            )
             .into_any_element()
     }
 

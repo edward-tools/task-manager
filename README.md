@@ -9,11 +9,13 @@
 ## 比內建的多了什麼
 
 - **連線與連接埠**：哪個程式開著哪個埠、連到哪裡。
-- **30 天紀錄**：內建的圖只看得到最近 60 秒，這裡可以往回看 30 天；在圖上點某一刻，看當時誰最忙；睡眠的時段有底色；滑鼠移到空白的地方，會說明是關機還是程式沒開，判斷不出來就寫「沒有紀錄」。
+- **30 天紀錄**：內建的圖只看得到最近 60 秒，這裡可以往回看 30 天；在圖上點某一刻，看當時誰用最多 CPU、記憶體、磁碟、網路或 GPU，可以匯出（磁碟、網路與 GPU 的排行從 1.1.1 才開始記）；睡眠的時段有底色；滑鼠移到空白的地方，會說明是關機還是程式沒開，判斷不出來就寫「沒有紀錄」。
 - **磁碟剩餘空間與溫度**、**CPU 瓦數、限速與每顆核心的速度**：不裝驅動程式，讀不到就顯示「—」。
 - **誰占用檔案**：檔案刪不掉時，看是哪個程式開著。
 - **誰讓電腦不能睡眠**：列出是哪個程式或驅動程式、理由是什麼。
-- **提醒與小視窗**：CPU、記憶體、磁碟空間超過你設的門檻時通知。
+- **電腦為什麼慢**：記憶體、CPU 或磁碟吃緊時，畫面上方直接寫出原因與用最多的程式。
+- **單一程式的曲線**：看一個程式最近的用量，可以釘在清單最上面。
+- **提醒與小視窗**：CPU、記憶體用量超過你設的門檻，或磁碟空間快用完時通知；過去 30 天的提醒查得到。某一個程式用太多時，可以直接在提醒上結束它，或選「這個程式別再提醒」。
 - **匯出 CSV**、複製名稱、路徑與命令列、按住 Ctrl 讓數字停住。
 - **給 AI 工具用的本機介面**（命令列與 MCP）：預設關閉，自己打開才有。看下面「[AI 可以做到哪些事](#ai-可以做到哪些事)」。
 
@@ -39,9 +41,9 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 
 | 工具 | 做什麼 |
 |---|---|
-| `processes`、`process` | 列出程式（照 CPU、記憶體等排序、用名稱找）；看一個程式的詳細資料 |
+| `processes`、`process` | 列出程式（照 CPU、記憶體等排序、用名稱找）；看一個程式的詳細資料；你正在看或釘住它的曲線時，也附上曲線 |
 | `performance` | CPU、記憶體、磁碟、網路、GPU、NPU 現在的狀態 |
-| `history` | 過去 30 天的用量，以及當時最忙的程式 |
+| `history` | 過去 30 天的用量、當時最忙的程式與那段時間的提醒 |
 | `ports` | 哪個程式開著哪個連接埠、連到哪裡 |
 | `who_locks` | 哪些程式正開著某個檔案 |
 | `services`、`startup` | 服務清單；開機啟動項目 |
@@ -129,7 +131,18 @@ claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-a
 
 ## 安裝
 
-安裝檔從 1.1.1 開始放在 [Releases](https://github.com/edward-tools/task-manager/releases)；在那之前請照下面自己編譯。支援 Windows 10、11（x64），只裝給目前的使用者，不需要系統管理員。安裝檔沒有數位簽章，裝之前先核對發佈頁上的 SHA-256。不想安裝就下載 `-portable.zip`，整個資料夾解壓縮後執行 `tm.exe`。
+1. 到 [Releases](https://github.com/edward-tools/task-manager/releases) 下載 `.msi`。
+2. 用發佈頁上的 SHA-256 核對檔案，一樣才往下裝（使用說明裡寫的中文檔名「工作管理員TM-…」是同一個檔案）：
+
+   ```
+   Get-FileHash .\task-manager-tm-1.1.1-x64.msi
+   ```
+
+3. 點兩下安裝。支援 Windows 10、11（x64），只裝給目前的使用者，不需要系統管理員。
+
+不想安裝就下載 `-portable.zip`，整個資料夾解壓縮後執行 `tm.exe`。
+
+安裝檔**沒有數位簽章**，所以 Windows 可能顯示「已保護您的電腦」。
 
 用法在[使用說明](docs/安裝與使用說明.html)（下載後用瀏覽器打開；裝好後在程式裡按 F1 也看得到）。這個程式會列舉與結束行程，公司的資安軟體可能會問，給 IT 看的說明在 [docs/給IT的說明.md](docs/給IT的說明.md)。
 
@@ -169,7 +182,11 @@ cargo test --workspace
 powershell -File tools\build-release.ps1
 ```
 
-輸出在 `target\release-out\`。MSI 由 `tools\mkmsi\` 產生，不需要另外裝打包工具。打包要在至少有一筆提交的 git 專案裡跑。套件授權頁用 `pwsh tools\licenses.ps1` 重產（需要 Python），手冊用 `tools\manual-shots.ps1` 與 `tools\manual-build.py`（需要 Python 與 Pillow）。
+輸出在 `target\release-out\`。MSI 由 `tools\mkmsi\` 產生，不需要另外裝打包工具。打包要在至少有一筆提交的 git 專案裡跑。套件授權頁用 `pwsh tools\licenses.ps1` 重產（需要 Python），手冊先用 `python tools\manual-patched-exe.py` 編出截圖專用的程式，再用 `tools\manual-shots.ps1` 截圖、`tools\manual-build.py` 組成網頁（需要 Python 與 Pillow）。
+
+## 更新內容
+
+每一版改了什麼在 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 授權
 

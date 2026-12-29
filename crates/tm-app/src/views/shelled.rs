@@ -2,6 +2,7 @@
 
 use gpui_kit::*;
 use tm_core::hotkey::Hotkey;
+use tm_core::settings::TrayIcon;
 use tm_win::tray::{Event, tooltip};
 
 use super::mini::MiniKind;
@@ -61,6 +62,8 @@ impl Main {
         self.owns_tray = owner;
         // 接手時先看最後存的值：原本那個視窗可能剛改完就關了。
         if took_over && self.follow_tray_settings() {
+            self.refresh_view(cx);
+            self.notify_mini(cx);
             cx.notify();
         }
         let Some(shell) = &mut self.shell else {
@@ -80,9 +83,23 @@ impl Main {
         }
         if visible && self.samples > 0 {
             let now = status(&self.snapshot);
-            let tip = tooltip(now);
+            let mut tip = tooltip(now);
+            let bar = match self.settings.tray_icon {
+                TrayIcon::Cpu => now.cpu,
+                TrayIcon::Memory => now.memory,
+                TrayIcon::Gpu => {
+                    let gpus = self.snapshot.perf.gpus.iter();
+                    let gpu = gpus
+                        .filter_map(|g| g.utilization.get().copied())
+                        .reduce(f32::max);
+                    // 提示本來沒有 GPU 這一行，圖示畫它的時候才加。
+                    let text = gpu.map_or_else(|| "—".to_owned(), |v| format!("{v:.0}%"));
+                    tip.push_str(&format!("\nGPU {text}"));
+                    gpu
+                }
+            };
             if self.sent.2.as_ref() != Some(&tip) {
-                shell.status(tip.clone(), now.cpu);
+                shell.status(tip.clone(), bar);
                 self.sent.2 = Some(tip);
             }
         }
@@ -101,6 +118,11 @@ impl Main {
             return false;
         };
         let mut changed = false;
+        if found.pinned != self.saved.pinned {
+            self.settings.pinned = found.pinned.clone();
+            self.saved.pinned = found.pinned.clone();
+            changed = true;
+        }
         if found.hotkey != self.saved.hotkey {
             self.settings.hotkey = found.hotkey.clone();
             self.saved.hotkey = found.hotkey;
@@ -111,7 +133,22 @@ impl Main {
             self.saved.tray_only_when_hidden = found.tray_only_when_hidden;
             changed = true;
         }
+        if found.tray_icon != self.saved.tray_icon {
+            self.settings.tray_icon = found.tray_icon;
+            self.saved.tray_icon = found.tray_icon;
+            // 提示文字可能沒變，圖示還是要重畫。
+            self.sent.2 = None;
+            changed = true;
+        }
         changed
+    }
+
+    pub fn set_tray_icon(&mut self, choice: TrayIcon, cx: &mut Context<Self>) {
+        self.settings.tray_icon = choice;
+        self.sent.2 = None;
+        self.sync_shell(cx);
+        self.save(cx);
+        cx.notify();
     }
 
     /// 登記設定裡的快捷鍵（只有圖示負責人做）。

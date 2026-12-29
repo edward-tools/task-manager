@@ -223,6 +223,8 @@ pub struct ChartSpec {
     pub shades: Vec<(f32, f32)>,
     /// 滑鼠停著的地方要多說的一句（例如「電腦睡眠」）。
     pub note: Option<&'static str>,
+    /// 圖上的記號（提醒）：（離右邊緣幾秒, 滑鼠停在附近時多說的字）。
+    pub events: Vec<(f32, SharedString)>,
 }
 
 /// 離指定秒數最近的值。
@@ -317,6 +319,12 @@ fn paint(
             window.paint_path(path.clone(), *color);
         }
     }
+    for &(age, _) in spec.events.iter().filter(|e| e.0 <= spec.span) {
+        let x = (left + width - age / spec.span * width - 3.)
+            .round()
+            .clamp(left, left + width - 6.);
+        line_quad(x, top, 6., 9., colors.warning, window);
+    }
     for (age, color) in [(spec.marker, colors.warning), (spec.hover, colors.muted)] {
         if let Some(age) = age.filter(|a| *a <= spec.span) {
             let x = (left + width - age / spec.span * width)
@@ -329,6 +337,10 @@ fn paint(
         line_quad(left, top + height - 1., width, 1., colors.grid, window);
     }
 }
+
+/// 游標離記號中心多近算停在上面，以及一次最多寫幾則。
+const MARK_REACH: f32 = 4.;
+const MARKS_SHOWN: usize = 5;
 
 /// 回傳的元素填滿外層；滑鼠事件由呼叫端掛上。
 pub fn chart(
@@ -381,6 +393,36 @@ pub fn chart(
                     .text_color(colors.muted)
                     .child(note),
             );
+        }
+        // 停在畫出來的記號上才寫是哪一則，近的在前。位置算法跟畫記號的一樣。
+        let cursor = width - from_right;
+        let mut near: Vec<(f32, &SharedString)> = spec
+            .events
+            .iter()
+            .filter(|e| e.0 <= spec.span)
+            .filter_map(|(at, text)| {
+                let left = (width - at / spec.span * width - 3.)
+                    .round()
+                    .clamp(0., (width - 6.).max(0.));
+                let away = (left + 3. - cursor).abs();
+                (away <= MARK_REACH).then_some((away, text))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (index, (_, text)) in near.iter().take(MARKS_SHOWN).enumerate() {
+            card = card.child(
+                div()
+                    .id(("chart-alert", index))
+                    .test_support()
+                    .text_color(colors.warning)
+                    .child((*text).clone()),
+            );
+        }
+        if near.len() > MARKS_SHOWN {
+            card = card.child(div().text_color(colors.muted).child(format!(
+                "另有 {} 則（見「過去的提醒」）",
+                near.len() - MARKS_SHOWN
+            )));
         }
         // 線在左半邊就把說明放右邊。
         if from_right > width / 2. {

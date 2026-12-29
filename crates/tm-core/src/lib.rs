@@ -4,6 +4,7 @@ pub mod action;
 pub mod admin;
 pub mod alert;
 pub mod cpu_record;
+pub mod curves;
 pub mod daylog;
 pub mod dump_exit;
 pub mod elevated;
@@ -23,6 +24,7 @@ pub mod screen;
 pub mod search;
 pub mod select;
 pub mod settings;
+pub mod slow;
 pub mod source;
 pub mod timeline;
 

@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use crate::format;
-use crate::model::{Category, PowerLevel, Process, ProcessKey, ProcessKind, Text};
+use crate::model::{Category, GpuEngineId, PowerLevel, Process, ProcessKey, ProcessKind, Text};
 use crate::power;
 use crate::reading::{DASH, Reading, sum, sum_known};
 use crate::search::Query;
@@ -353,22 +353,7 @@ fn total_of<'a>(processes: impl Iterator<Item = &'a Process>, field: Field) -> R
     // 閒置時間不算進合計。
     let processes = processes.filter(|p| p.info.kind != ProcessKind::SystemIdle);
     if field == Field::Gpu {
-        let mut engines = HashMap::new();
-        let known = sum(processes.map(|p| match p.gpu {
-            Reading::Value(0.) => Reading::Value(0.),
-            Reading::Value(_) if !p.gpu_engines.is_empty() => {
-                for &(id, usage) in p.gpu_engines.iter() {
-                    *engines.entry(id).or_insert(0.0_f64) += f64::from(usage);
-                }
-                Reading::Value(0.)
-            }
-            Reading::Value(_) => Reading::Unsupported,
-            other => other.map(f64::from),
-        }));
-        return engines.into_values().reduce(f64::max).map_or_else(
-            || known.map(|v| Value::Number(v.min(100.))),
-            |peak| Reading::Value(Value::Number(peak.min(100.))),
-        );
+        return combined_gpu(processes.map(|p| (p.gpu, &*p.gpu_engines))).map(Value::Number);
     }
     let values = processes.map(|p| value(p, field));
     if field == Field::Npu {
@@ -384,6 +369,28 @@ fn total_of<'a>(processes: impl Iterator<Item = &'a Process>, field: Field) -> R
         }))
         .map(Value::Integer)
     }
+}
+
+/// 好幾個程序合起來的 GPU：同一個實體引擎的相加，取最忙的那個，不超過 100。
+pub fn combined_gpu<'a>(
+    processes: impl Iterator<Item = (Reading<f32>, &'a [(GpuEngineId, f32)])>,
+) -> Reading<f64> {
+    let mut engines = HashMap::new();
+    let known = sum(processes.map(|(gpu, used)| match gpu {
+        Reading::Value(0.) => Reading::Value(0.),
+        Reading::Value(_) if !used.is_empty() => {
+            for &(id, usage) in used {
+                *engines.entry(id).or_insert(0.0_f64) += f64::from(usage);
+            }
+            Reading::Value(0.)
+        }
+        Reading::Value(_) => Reading::Unsupported,
+        other => other.map(f64::from),
+    }));
+    engines.into_values().reduce(f64::max).map_or_else(
+        || known.map(|v| v.min(100.)),
+        |peak| Reading::Value(peak.min(100.)),
+    )
 }
 
 pub fn number(reading: Reading<Value<'_>>) -> Reading<f64> {
@@ -567,6 +574,23 @@ pub struct View<'a> {
     pub frozen_images: Option<&'a HashMap<Text, usize>>,
     /// 網路欄切百分比：照不含本機迴路的量排，跟顯示的數字一致。
     pub network_percent: bool,
+    /// 釘住的執行檔路徑（小寫）：排最上面。
+    pub pinned: &'a [String],
+}
+
+impl View<'_> {
+    /// 每個程序是不是釘住的；排序前算一次。
+    fn pins(&self, processes: &[Process]) -> Vec<bool> {
+        processes
+            .iter()
+            .map(|process| {
+                !self.pinned.is_empty()
+                    && process.info.path.get().is_some_and(|path| {
+                        self.pinned.iter().any(|p| crate::model::same_path(p, path))
+                    })
+            })
+            .collect()
+    }
 }
 
 /// 每個程式的父程式位置。父的建立時間不能比子的晚（PID 重用）。
@@ -604,6 +628,7 @@ struct Builder<'a> {
     view: &'a View<'a>,
     children: Vec<Vec<usize>>,
     visible: Vec<bool>,
+    pinned: Vec<bool>,
     rows: Vec<Row>,
 }
 
@@ -648,13 +673,14 @@ impl Builder<'_> {
             let (pa, pb) = (&self.processes[a.0], &self.processes[b.0]);
             let tie =
                 || compare_text(&pa.info.name, &pb.info.name).then_with(|| pa.key.cmp(&pb.key));
-            match self.view.frozen {
+            let pinned = self.pinned[b.0].cmp(&self.pinned[a.0]);
+            pinned.then_with(|| match self.view.frozen {
                 Some(rank) => {
                     let at = |k| rank.get(k).copied().unwrap_or(usize::MAX);
                     at(&pa.key).cmp(&at(&pb.key)).then_with(tie)
                 }
                 None => compare(&a.2, &b.2, sort.descending).then_with(tie),
-            }
+            })
         });
         keyed.into_iter().map(|(i, m, _)| (i, m)).collect()
     }
@@ -750,10 +776,12 @@ fn build_by_image<'a>(processes: &'a [Process], view: &View<'_>) -> Vec<Row> {
     let tie = |a: &Process, b: &Process| {
         compare_text(&a.info.image, &b.info.image).then_with(|| a.key.cmp(&b.key))
     };
+    let pinned = view.pins(processes);
     for (_, members) in &mut groups {
         members.sort_by(|&a, &b| {
+            let first = pinned[b].cmp(&pinned[a]);
             let (a, b) = (&processes[a], &processes[b]);
-            match view.frozen {
+            first.then_with(|| match view.frozen {
                 Some(rank) => {
                     let at = |k| rank.get(k).copied().unwrap_or(usize::MAX);
                     at(&a.key).cmp(&at(&b.key)).then_with(|| tie(a, b))
@@ -768,7 +796,7 @@ fn build_by_image<'a>(processes: &'a [Process], view: &View<'_>) -> Vec<Row> {
                     };
                     compare(&key(a), &key(b), sort.descending).then_with(|| tie(a, b))
                 }
-            }
+            })
         });
     }
     let mut keyed: Vec<(Text, Vec<usize>, Reading<Value<'_>>)> = groups
@@ -791,13 +819,15 @@ fn build_by_image<'a>(processes: &'a [Process], view: &View<'_>) -> Vec<Row> {
         .collect();
     keyed.sort_by(|a, b| {
         let tie = || tie(&processes[a.1[0]], &processes[b.1[0]]);
-        match view.frozen_images {
+        // 組內釘住的排第一個，看第一個就知道這組有沒有。
+        let first = pinned[b.1[0]].cmp(&pinned[a.1[0]]);
+        first.then_with(|| match view.frozen_images {
             Some(rank) => {
                 let at = |k| rank.get(k).copied().unwrap_or(usize::MAX);
                 at(&a.0).cmp(&at(&b.0)).then_with(tie)
             }
             None => compare(&a.2, &b.2, sort.descending).then_with(tie),
-        }
+        })
     });
     let mut rows = Vec::with_capacity(keyed.len());
     for (key, members, _) in keyed {
@@ -898,14 +928,35 @@ pub fn build(processes: &[Process], view: &View<'_>) -> Vec<Row> {
     let roots: Vec<usize> = (0..count)
         .filter(|&i| parent[i].is_none() && !skipped(i))
         .collect();
+    // 子程序釘住的，它所在的那一組也要排上面：往祖先一路標過去。
+    let mut pinned = view.pins(processes);
+    for i in 0..count {
+        if !pinned[i] {
+            continue;
+        }
+        let mut at = parent[i];
+        while let Some(n) = at {
+            if std::mem::replace(&mut pinned[n], true) {
+                break;
+            }
+            at = parent[n];
+        }
+    }
     let mut builder = Builder {
         processes,
         view,
         children,
         visible,
+        pinned,
         rows: Vec::with_capacity(count + 3),
     };
     if view.mode == Mode::Grouped {
+        // 釘住的不分類，排在所有分類上面。
+        let (top, roots): (Vec<usize>, Vec<usize>) =
+            roots.into_iter().partition(|&i| builder.pinned[i]);
+        for (index, members) in builder.ordered(top) {
+            builder.push(index, members, 0);
+        }
         for category in Category::ALL {
             let members: Vec<usize> = roots
                 .iter()
@@ -984,6 +1035,50 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::model::{ProcessInfo, Status};
+
+    #[test]
+    fn a_pinned_child_brings_its_group_to_the_top_in_every_arrangement() {
+        let mut list = vec![
+            process(1, 1, None, "a"),
+            process(2, 2, None, "z"),
+            process(3, 3, Some(2), "z"),
+        ];
+        list[2].info = Arc::new(ProcessInfo {
+            path: Reading::Value(r"C:\demo\child.exe".into()),
+            ..(*list[2].info).clone()
+        });
+        let pinned = [r"c:\demo\child.exe".to_owned()];
+        for mode in [Mode::Grouped, Mode::Tree, Mode::Flat, Mode::ByImage] {
+            let rows = build(
+                &list,
+                &View {
+                    mode,
+                    sort: Sort::default(),
+                    query: &Query::default(),
+                    expansion: &Expansion::default(),
+                    frozen: None,
+                    frozen_images: None,
+                    network_percent: false,
+                    pinned: &pinned,
+                },
+            );
+            // 分組與樹狀：父程序那一組在最上面；平面是子程序自己；依檔名是那一組。
+            let first = rows
+                .iter()
+                .find(|row| !matches!(row, Row::Group { .. }))
+                .unwrap();
+            match (mode, first) {
+                (Mode::Grouped | Mode::Tree, Row::Process { index, .. }) => {
+                    assert_eq!(list[*index].key.pid, 2, "{mode:?}");
+                }
+                (Mode::Flat, Row::Process { index, .. }) => assert_eq!(list[*index].key.pid, 3),
+                (Mode::ByImage, Row::Image { members, .. }) => {
+                    assert_eq!(list[members[0]].key.pid, 3);
+                }
+                _ => panic!("{mode:?}"),
+            }
+        }
+    }
 
     #[test]
     fn grouped_gpu_totals_sum_each_physical_engine_before_taking_max() {
@@ -1106,6 +1201,7 @@ pub(crate) mod tests {
                 frozen: None,
                 frozen_images: None,
                 network_percent: false,
+                pinned: &[],
             },
         )
     }
@@ -1137,6 +1233,7 @@ pub(crate) mod tests {
                     frozen: None,
                     frozen_images: None,
                     network_percent,
+                    pinned: &[],
                 },
             );
             rows.iter()
@@ -1262,6 +1359,7 @@ pub(crate) mod tests {
                 frozen: None,
                 frozen_images: None,
                 network_percent: false,
+                pinned: &[],
             },
         );
         assert_eq!(rows.len(), 3);
@@ -1282,6 +1380,7 @@ pub(crate) mod tests {
                 frozen: Some(&rank),
                 frozen_images: None,
                 network_percent: false,
+                pinned: &[],
             },
         );
         assert_eq!(names(&list, &rows), ["b:2", "a:1", "0new:3"]);
@@ -1311,6 +1410,7 @@ pub(crate) mod tests {
             frozen: None,
             frozen_images: None,
             network_percent: false,
+            pinned: &[],
         }
     }
 
@@ -1414,6 +1514,7 @@ pub(crate) mod tests {
                     frozen: None,
                     frozen_images: None,
                     network_percent: false,
+                    pinned: &[],
                 },
             )
         };
@@ -1484,6 +1585,7 @@ mod group_power_tests {
             frozen: None,
             frozen_images: None,
             network_percent: false,
+            pinned: &[],
         };
         let rows = build(&list, &view);
         assert!(matches!(rows[0], Row::Image { .. }), "{:?}", rows[0]);

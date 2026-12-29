@@ -5,9 +5,13 @@
 //! - 睡眠、暫停那段不算時間；拿不到的值不算超過、也不算降下來。
 
 use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
+use crate::daylog::KEEP_DAYS;
 use crate::format;
 use crate::model::{ProcessKey, ProcessKind, Snapshot, Text};
 use crate::rate::MAX_GAP_MS;
@@ -30,6 +34,88 @@ pub struct AlertSettings {
     /// 任何一個代號剩不到這麼多位元組；`None` 不看。
     pub disk_free_bytes: Option<u64>,
     pub for_seconds: u32,
+    /// 不再提醒的程式（執行檔完整路徑，不分大小寫）。
+    pub ignored: Vec<String>,
+}
+
+impl AlertSettings {
+    pub fn is_ignored(&self, path: &str) -> bool {
+        self.ignored
+            .iter()
+            .any(|p| crate::model::same_path(p, path))
+    }
+}
+
+/// 過去的提醒：放在歷史資料夾，留的天數跟歷史紀錄一樣。
+pub const PAST_FILE: &str = "alerts.jsonl";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Past {
+    pub at_ms: u64,
+    pub text: String,
+}
+
+/// 過去的提醒最多留幾則。
+pub const MAX_PAST: usize = 2000;
+
+/// 丟掉過期的，再只留最新的 [`MAX_PAST`] 則（清單由舊到新）。
+pub fn trim_past(past: &mut Vec<Past>, now_ms: u64) {
+    past.retain(|p| now_ms.saturating_sub(p.at_ms) <= KEEP_DAYS * 24 * 60 * 60 * 1000);
+    past.drain(..past.len().saturating_sub(MAX_PAST));
+}
+
+/// 由舊到新。讀不懂的行跳過；沒有檔案是空的。
+pub fn read_past(folder: &Path, now_ms: u64) -> io::Result<Vec<Past>> {
+    let text = match fs::read(folder.join(PAST_FILE)) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    let mut past: Vec<Past> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Past>(line).ok())
+        .collect();
+    trim_past(&mut past, now_ms);
+    Ok(past)
+}
+
+/// 加在後面，過期的順便丟掉。先寫暫存檔再換上去；讀不出來就不覆寫。
+pub fn add_past(folder: &Path, new: &[Past], now_ms: u64) -> io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = read_past(folder, now_ms)?;
+    all.extend_from_slice(new);
+    trim_past(&mut all, now_ms);
+    write_past(folder, &all)
+}
+
+/// 畫面加提醒與背景清舊資料不能同時改寫。
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// 檔案裡有過期或超過則數的才重寫。
+pub fn prune_past(folder: &Path, now_ms: u64) -> io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let lines = match fs::read(folder.join(PAST_FILE)) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).lines().count(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let kept = read_past(folder, now_ms)?;
+    if kept.len() < lines {
+        write_past(folder, &kept)?;
+    }
+    Ok(())
+}
+
+fn write_past(folder: &Path, all: &[Past]) -> io::Result<()> {
+    let mut text = String::new();
+    for past in all {
+        text.push_str(&serde_json::to_string(past).map_err(io::Error::other)?);
+        text.push('\n');
+    }
+    fs::create_dir_all(folder)?;
+    let temp = folder.join(format!("{PAST_FILE}.{}.tmp", std::process::id()));
+    fs::write(&temp, text)?;
+    fs::rename(&temp, folder.join(PAST_FILE))
 }
 
 impl Default for AlertSettings {
@@ -42,6 +128,7 @@ impl Default for AlertSettings {
             process_memory_bytes: None,
             disk_free_bytes: None,
             for_seconds: 60,
+            ignored: Vec::new(),
         }
     }
 }
@@ -60,6 +147,8 @@ pub enum Kind {
 pub struct Alert {
     pub kind: Kind,
     pub text: String,
+    /// 單一程式的提醒：那個程式的執行檔路徑（讀不到是 `None`）。
+    pub path: Option<Text>,
     /// 記憶體不足時占最多的程式：(名稱, 位元組)，同名合併。
     pub top: Vec<(Text, u64)>,
 }
@@ -160,6 +249,7 @@ impl Watcher {
                 &|value| Alert {
                     kind: Kind::Cpu,
                     text: format!("CPU 使用率 {}，{lasted}", format::percent(value)),
+                    path: None,
                     top: Vec::new(),
                 },
             );
@@ -180,6 +270,7 @@ impl Watcher {
                 &|value| Alert {
                     kind: Kind::Memory,
                     text: format!("記憶體不足：已使用 {}，{lasted}", format::percent(value)),
+                    path: None,
                     top: biggest(snapshot),
                 },
             );
@@ -190,6 +281,12 @@ impl Watcher {
             }
             let name = &process.info.name;
             let pid = process.key.pid;
+            let path = process.info.path.get();
+            if path.is_some_and(|p| settings.is_ignored(p)) {
+                self.states.remove(&Kind::ProcessCpu(process.key));
+                self.states.remove(&Kind::ProcessMemory(process.key));
+                continue;
+            }
             if let Some(limit) = settings.process_cpu_percent {
                 let kind = Kind::ProcessCpu(process.key);
                 let value = process.cpu.get().map(|v| f64::from(*v));
@@ -200,6 +297,7 @@ impl Watcher {
                             "{name}（PID {pid}）使用 CPU {}，{lasted}",
                             format::percent(value)
                         ),
+                        path: path.cloned(),
                         top: Vec::new(),
                     }
                 });
@@ -214,6 +312,7 @@ impl Watcher {
                             "{name}（PID {pid}）使用記憶體 {}，{lasted}",
                             format::bytes(value as u64)
                         ),
+                        path: path.cloned(),
                         top: Vec::new(),
                     }
                 });
@@ -242,6 +341,7 @@ impl Watcher {
                                 format::bytes(limit),
                                 format::bytes(volume.free)
                             ),
+                            path: None,
                             top: Vec::new(),
                         });
                     }
@@ -346,6 +446,52 @@ mod tests {
             let full = snapshot(s, Reading::Value(100.0), 1000);
             assert!(watcher.check(&settings, &full).is_empty());
         }
+    }
+
+    #[test]
+    fn ignored_programs_are_not_reported_whatever_the_case_of_the_path() {
+        let mut shot = snapshot(0, Reading::Value(0.0), 0);
+        let mut info = (*shot.processes[0].info).clone();
+        info.path = Reading::Value(r"C:\Apps\Busy.exe".into());
+        shot.processes[0].info = Arc::new(info);
+        shot.processes[0].cpu = Reading::Value(99.0);
+        let mut settings = AlertSettings {
+            process_cpu_percent: Some(50.0),
+            for_seconds: 0,
+            ..on()
+        };
+        let told = Watcher::default().check(&settings, &shot);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].path.as_deref(), Some(r"C:\Apps\Busy.exe"));
+        settings.ignored = vec![r"c:\apps\busy.EXE".into()];
+        assert!(Watcher::default().check(&settings, &shot).is_empty());
+        // 舊的設定檔沒有這一欄。
+        let old: AlertSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(old.ignored.is_empty());
+    }
+
+    #[test]
+    fn past_alerts_are_kept_for_as_long_as_the_history() {
+        let folder = std::env::temp_dir().join(format!("tm-past-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        let day = 24 * 60 * 60 * 1000;
+        let past = |at_ms, text: &str| Past {
+            at_ms,
+            text: text.into(),
+        };
+        assert!(read_past(&folder, day).unwrap().is_empty());
+        add_past(&folder, &[past(day, "舊的")], day).unwrap();
+        fs::OpenOptions::new()
+            .append(true)
+            .open(folder.join(PAST_FILE))
+            .and_then(|mut f| io::Write::write_all(&mut f, "壞掉的行\n".as_bytes()))
+            .unwrap();
+        add_past(&folder, &[past(2 * day, "新的")], 2 * day).unwrap();
+        let all = read_past(&folder, 2 * day).unwrap();
+        assert_eq!(all, [past(day, "舊的"), past(2 * day, "新的")]);
+        let later = (KEEP_DAYS + 2) * day;
+        assert_eq!(read_past(&folder, later).unwrap(), [past(2 * day, "新的")]);
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

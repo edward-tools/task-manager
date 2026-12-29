@@ -27,7 +27,7 @@ use tm_core::action::Action;
 use tm_core::fake::FakeActions;
 use tm_core::hotkey::Hotkey;
 use tm_core::settings::{Settings, Store, Theme, UpdateSpeed};
-use tm_core::{ProcessKey, Reading, Snapshot, Source};
+use tm_core::{Category, ProcessKey, ProcessKind, Reading, Snapshot, Source};
 use tm_win::tray::Event;
 
 /// 確認框的防誤按與間隔時間之後。
@@ -176,15 +176,14 @@ impl App {
         self.cx.update(|_, cx| read(main.read(cx)))
     }
 
-    fn click(&mut self, id: &'static str) {
-        self.cx
-            .update(|window, cx| window.click(SharedString::from(id), cx));
+    fn click(&mut self, id: impl Into<gpui_kit::ElementId>) {
+        self.cx.update(|window, cx| window.click(id.into(), cx));
         self.settle();
     }
 
-    fn exists(&mut self, id: &'static str) -> bool {
+    fn exists(&mut self, id: impl Into<gpui_kit::ElementId>) -> bool {
         self.cx
-            .update(|window, _| window.try_find(SharedString::from(id)).is_some())
+            .update(|window, _| window.try_find(id.into()).is_some())
     }
 
     fn keys(&mut self, keys: &str) {
@@ -419,6 +418,8 @@ fn the_new_switches_work_from_the_keyboard(cx: &mut TestAppContext) {
     }
     app.press("space");
     assert!(app.saved().ai_connection);
+    // 提醒關著時，中間還有「過去的提醒」的查看。
+    app.press("shift-tab");
     app.press("shift-tab");
     app.press("space");
     assert!(app.saved().alerts.enabled);
@@ -762,6 +763,95 @@ fn the_alert_bar_shows_and_goes_on_pages_that_do_not_redraw(cx: &mut TestAppCont
     store.save_changes(&base_settings, &other).unwrap();
     app.wait_for(|app| !app.read(|m| m.settings.alerts.enabled));
     assert!(!app.exists("alert-note"));
+}
+
+#[gpui_kit::test]
+fn a_process_alert_can_be_acted_on_ignored_and_looked_up_later(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Processes);
+    app.alerts_after_ten_seconds();
+    app.update(|main, _, cx| {
+        main.settings.confirm_end = true;
+        main.save(cx);
+    });
+    // 用現在的時間：背景寫檔照系統時間清舊提醒，太舊的戳記會被清掉。
+    let base = DemoSource::new(20).snapshot(tm_app::views::now_ms());
+    let (at, key, path) = base
+        .processes
+        .iter()
+        .enumerate()
+        .find_map(|(i, p)| {
+            let path = p.info.path.get()?.to_string();
+            (p.info.kind == ProcessKind::Normal && p.info.category == Category::App)
+                .then_some((i, p.key, path))
+        })
+        .unwrap();
+    let over = |second| {
+        let mut snapshot = busy(&base, second, 1.0, 10.0);
+        snapshot.processes[at].cpu = Reading::Value(95.0);
+        snapshot
+    };
+    app.feed(0..15, over);
+    assert!(app.exists(("alert-efficiency", 0usize)));
+    // 停掉自動取樣，畫面上的清單就是餵進去的那一份。
+    app.update(|main, _, cx| main.set_speed(UpdateSpeed::Paused, cx));
+    app.feed(15..16, over);
+    app.click(("alert-efficiency", 0usize));
+    if app.title().is_some() {
+        app.pass(SETTLED);
+        app.click("dialog-ok");
+    }
+    assert!(matches!(
+        app.actions.performed().as_slice(),
+        [Action::SetEfficiency { key: k, on: true }] if *k == key
+    ));
+    // 結束工作照平常先問。
+    app.feed(16..17, over);
+    app.click(("alert-end", 0usize));
+    assert!(app.title().is_some());
+    app.press("escape");
+    assert_eq!(app.actions.performed().len(), 1);
+    // 同一個 PID 但啟動時間不同＝不是同一個程式。
+    app.feed(17..18, |second| {
+        let mut snapshot = over(second);
+        snapshot.processes[at].key.created += 1;
+        snapshot
+    });
+    app.click(("alert-end", 0usize));
+    assert_eq!(app.title(), None);
+    assert_eq!(app.actions.performed().len(), 1);
+
+    app.click(("alert-ignore", 0usize));
+    assert!(!app.exists("alert-note"));
+    assert_eq!(app.saved().alerts.ignored, [path]);
+    app.update(|main, _, cx| main.set_speed(UpdateSpeed::Normal, cx));
+    app.feed(20..50, over);
+    assert!(!app.exists("alert-note"), "忽略了還提醒");
+
+    let past = tm_core::alert::read_past(&app.folder.join("history"), 60_000).unwrap();
+    assert_eq!(past.len(), 1, "{past:?}");
+    // 圖上停到記號的位置看得到是哪一則。
+    app.update(|main, window, cx| main.show_page(Page::Performance, window, cx));
+    let chart = app
+        .cx
+        .update(|window, _| window.find(("chart", 0usize)).bounds());
+    let latest = base.at_ms + 49_000;
+    let age = (latest - past[0].at_ms) as f32 / 1000.;
+    app.cx.simulate_mouse_move(
+        gpui_kit::point(
+            chart.right() - chart.size.width * (age / 60.),
+            chart.center().y,
+        ),
+        None,
+        Modifiers::default(),
+    );
+    app.settle();
+    assert!(app.exists(("chart-alert", 0usize)));
+    app.update(|main, window, cx| main.show_page(Page::Settings, window, cx));
+    app.click("past-alerts");
+    assert_eq!(app.title().as_deref(), Some("過去的提醒"));
+    app.press("escape");
+    app.click(("unignore", 0usize));
+    assert!(app.saved().alerts.ignored.is_empty());
 }
 
 #[gpui_kit::test]

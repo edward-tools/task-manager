@@ -191,7 +191,7 @@ pub fn menu<C: Clone + 'static, V: 'static>(
 
 /// 對話框上的按鈕。
 pub fn button(
-    id: &'static str,
+    id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     primary: bool,
     colors: Palette,

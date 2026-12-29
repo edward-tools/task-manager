@@ -288,3 +288,8 @@ pub fn elevated() -> bool {
 pub fn local_time(unix_ms: u64) -> Option<String> {
     crate::sys::local_time(unix_ms.saturating_mul(10_000) + 116_444_736_000_000_000)
 }
+
+/// 同上，寫到秒。
+pub fn local_time_seconds(unix_ms: u64) -> Option<String> {
+    crate::sys::local_time_seconds(unix_ms.saturating_mul(10_000) + 116_444_736_000_000_000)
+}

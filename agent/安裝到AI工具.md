@@ -19,6 +19,8 @@ AI 工具接上之後，可以看這台電腦哪些程式最忙、CPU／記憶�
 
 下面的設定檔都由你自己改，工作管理員與 `tm-ai` 不會替你改。安裝位置是 `%LOCALAPPDATA%\Programs\TaskManagerTm\`，附的說明在它底下的 `agent\`。指令在 PowerShell 執行。
 
+用免安裝版時，下面指令裡的 `$env:LOCALAPPDATA\Programs\TaskManagerTm` 要換成你解壓縮的資料夾。
+
 自己編輯設定檔時要填完整路徑，用這一行查：
 
 ```powershell

@@ -19,8 +19,8 @@ use tm_core::fake::FakeActions;
 use tm_core::settings::{CpuGraph, Settings, Store, Theme, UpdateSpeed};
 use tm_core::timeline::Range;
 use tm_core::{
-    AppHistory, AppHistorySample, Connection, HistoryKind, ProcessKey, Reading, Service, Snapshot,
-    Source, StartupItem, User,
+    AppHistory, AppHistorySample, Category, Connection, HistoryKind, ProcessKey, Reading, Service,
+    Snapshot, Source, StartupItem, User,
 };
 
 struct App {
@@ -271,6 +271,159 @@ impl App {
         });
         self.settle();
     }
+}
+
+#[gpui_kit::test]
+fn one_line_says_why_it_is_slow_and_leads_there(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Performance, None);
+    let busy = |percent: f32| {
+        move |snapshot: &mut Snapshot| {
+            Arc::make_mut(&mut snapshot.perf).cpu.total = Reading::Value(percent);
+        }
+    };
+    for _ in 0..3 {
+        app.sample(busy(99.0));
+    }
+    assert!(!app.exists("slow-go"), "短暫衝高就出現");
+    for _ in 0..30 {
+        if app.exists("slow-go") {
+            break;
+        }
+        app.sample(busy(99.0));
+    }
+    assert!(app.exists("slow-go"));
+    app.click("settings");
+    assert!(!app.exists("slow-go"), "只放在處理程序頁與效能頁");
+    app.click("processes");
+    // 背景的示範取樣時間比塞進去的早，插進來會讓判斷重來：補到那一行在為止。
+    for _ in 0..30 {
+        if app.exists("slow-go") {
+            break;
+        }
+        app.sample(busy(99.0));
+    }
+    app.click("slow-go");
+    assert_eq!(app.read(|m, _| m.page), Page::Processes);
+    assert_eq!(app.selected(), 1, "跳到占最多的程式");
+    app.click("performance");
+    for _ in 0..8 {
+        app.sample(busy(1.0));
+    }
+    assert!(!app.exists("slow-go"));
+}
+
+#[gpui_kit::test]
+fn a_program_curve_opens_pins_to_the_top_and_is_remembered(cx: &mut TestAppContext) {
+    let dir = config("curve");
+    let mut app = open(cx, Page::Processes, Some(dir.clone()));
+    app.quiet();
+    // 背景程序裡挑一個有路徑的，釘住後要跳到所有分類上面。
+    let (key, path) = app.read(|m, _| {
+        m.snapshot
+            .processes
+            .iter()
+            .rev()
+            .find_map(|p| {
+                let path = p.info.path.get()?.to_lowercase();
+                (p.info.category == Category::Background).then_some((p.key, path))
+            })
+            .unwrap()
+    });
+    assert!(!app.exists("curve-pin"));
+    app.run(Command::ShowCurve(key));
+    assert!(app.exists("curve-pin") && app.exists("curve-close"));
+    app.click("curve-pin");
+    let saved = Store::new(&dir).load().unwrap().0;
+    assert_eq!(saved.pinned, std::slice::from_ref(&path));
+    let table = app.table();
+    let first = app.cx.update(|_, cx| table.read(cx).rows[0].key.clone());
+    let RowKey::Process(first) = first else {
+        panic!("釘住的沒有排最上面：{first:?}");
+    };
+    let top = app.read(|m, _| {
+        let p = m
+            .snapshot
+            .processes
+            .iter()
+            .find(|p| p.key == first)
+            .unwrap();
+        p.info.path.get().unwrap().to_lowercase()
+    });
+    assert_eq!(top, path);
+    app.click("curve-close");
+    assert!(!app.exists("curve-pin"));
+    app.run(Command::ShowCurve(key));
+    app.click("curve-pin");
+    assert!(Store::new(&dir).load().unwrap().0.pinned.is_empty());
+}
+
+/// 示範資料裡 Chrome 的路徑。
+const PINNED_DEMO: &str = r#"{"pinned":["c:\\program files\\google chrome\\chrome.exe"]}"#;
+
+#[gpui_kit::test]
+fn a_pinned_program_leads_the_details_page_and_its_group_opens_curves(cx: &mut TestAppContext) {
+    let dir = config("pin-details");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("settings.json"), PINNED_DEMO).unwrap();
+    let mut app = open(cx, Page::Details, Some(dir));
+    app.quiet();
+    let table = app.table();
+    let first = app.cx.update(|_, cx| table.read(cx).rows[0].key.clone());
+    assert!(
+        matches!(&first, RowKey::Image(name) if name.eq_ignore_ascii_case("chrome.exe")),
+        "{first:?}"
+    );
+    app.right_click(("row", 0usize));
+    app.click(SharedString::from("看這個程式的曲線"));
+    assert!(app.exists("curve-close"));
+}
+
+#[gpui_kit::test]
+fn a_pinned_program_can_be_removed_in_settings(cx: &mut TestAppContext) {
+    let dir = config("unpin");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("settings.json"), PINNED_DEMO).unwrap();
+    let tall = gpui_kit::size(px(1294.), px(3000.));
+    let mut app = open_sized(cx, Page::Settings, Some(dir.clone()), Some(tall));
+    app.click(("unpin", 0usize));
+    assert!(Store::new(&dir).load().unwrap().0.pinned.is_empty());
+    assert!(!app.exists(("unpin", 0usize)));
+}
+
+#[gpui_kit::test]
+fn pinning_while_ctrl_holds_the_screen_keeps_the_points_recorded_meanwhile(
+    cx: &mut TestAppContext,
+) {
+    let dir = config("frozen-pin");
+    let mut app = open(cx, Page::Processes, Some(dir));
+    app.quiet();
+    let key = app.read(|m, _| {
+        m.snapshot
+            .processes
+            .iter()
+            .find(|p| p.info.path.get().is_some())
+            .unwrap()
+            .key
+    });
+    app.run(Command::ShowCurve(key));
+    app.cx.simulate_modifiers_change(Modifiers::control());
+    for _ in 0..3 {
+        app.sample(|_| {});
+    }
+    let points = |app: &mut App| {
+        app.read(|m, _| {
+            let curves = m.companion.curves.lock().unwrap();
+            let who = tm_core::curves::Who::of(
+                m.snapshot.processes.iter().find(|p| p.key == key).unwrap(),
+            );
+            curves.samples(&who).map(|s| s.at_ms).collect::<Vec<_>>()
+        })
+    };
+    let before = points(&mut app);
+    app.click("curve-pin");
+    let after = points(&mut app);
+    assert!(after.len() >= before.len(), "{before:?} {after:?}");
+    assert_eq!(after.last(), before.last());
 }
 
 #[gpui_kit::test]

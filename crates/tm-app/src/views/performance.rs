@@ -513,6 +513,12 @@ impl Main {
             clock: None,
             shades: Vec::new(),
             note: None,
+            // 邏輯處理器的小格太小，不放記號。
+            events: if self.perf.logical && self.perf.device == Device::Cpu {
+                Vec::new()
+            } else {
+                self.alert_marks(now, span)
+            },
         };
         let down = area.clone();
         let moved = area.clone();
@@ -604,6 +610,7 @@ impl Main {
             clock: None,
             shades: Vec::new(),
             note: None,
+            events: Vec::new(),
         };
         let picked = self.perf.device == device;
         // 矮視窗的磁碟卡片用剩餘空間取代小圖，卡片才不會把下面擠出畫面。
@@ -1649,16 +1656,10 @@ impl Main {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{ago}最忙的處理程序")),
+                    .child(format!("{ago}最忙的程式")),
             )
-            .child(
-                segment("unpick", "清除", false, colors)
-                    .test_support()
-                    .on_click(cx.listener(|m, _, _, cx| {
-                        m.perf.picked = None;
-                        cx.notify();
-                    })),
-            );
+            .child(self.picked_buttons(self.shown_history().at(picked).is_some(), colors, cx));
+        let device = self.perf.device;
         let Some(point) = self.shown_history().at(picked) else {
             return Some(
                 frame
@@ -1672,40 +1673,60 @@ impl Main {
                     .into_any_element(),
             );
         };
-        let column = |title: &'static str, list: &[Busy], memory: bool| {
+        type Value = fn(f64) -> String;
+        let column = |title: &'static str, list: Option<&[Busy]>, value: Value, none: &str| {
             let mut column = div().flex_1().min_w(px(220.)).child(
                 div()
                     .text_color(colors.muted)
                     .text_size(px(SMALL))
                     .child(title),
             );
-            for busy in list {
-                let value = if memory {
-                    busy.memory.text(|v| format::megabytes(*v as f64))
-                } else {
-                    busy.cpu.text(|v| format::percent(f64::from(*v)))
+            let Some(list) = list.filter(|l| !l.is_empty()) else {
+                let text = match list {
+                    Some(_) => none.to_owned(),
+                    None => format!("{DASH}（那一刻讀不到各程式的數字）"),
                 };
+                return column.child(div().id("picked-none").test_support().child(text));
+            };
+            for (name, number) in busy_rows(list, value) {
                 column = column.child(
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(line(format!("{} ({})", busy.name, busy.key.pid)).flex_1())
-                        .child(value),
+                        .child(line(name).flex_1())
+                        .child(number),
                 );
             }
             column
         };
+        let columns = match device {
+            Device::Disk(_) => vec![column(
+                "讀寫最多的程式（所有磁碟）",
+                point.busy_disk.as_deref(),
+                format::disk_rate,
+                "那一刻沒有程式在讀寫磁碟。",
+            )],
+            Device::Network(_) => vec![column(
+                "收送最多的程式（所有介面卡）",
+                point.busy_network.as_deref(),
+                format::network_rate,
+                "那一刻沒有程式在用網路。",
+            )],
+            Device::Gpu(_) => vec![column(
+                "GPU 最忙的程式",
+                point.busy_gpu.as_deref(),
+                format::percent,
+                "那一刻沒有程式在用 GPU。",
+            )],
+            _ => vec![
+                column("CPU", Some(&point.busy_cpu), format::percent, DASH),
+                column("記憶體", Some(&point.busy_memory), format::megabytes, DASH),
+            ],
+        };
         Some(
             frame
                 .child(header)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(24.))
-                        .child(column("CPU", &point.busy_cpu, false))
-                        .child(column("記憶體", &point.busy_memory, true)),
-                )
+                .child(div().flex().flex_wrap().gap(px(24.)).children(columns))
                 .into_any_element(),
         )
     }
@@ -2362,6 +2383,7 @@ impl Main {
             clock: None,
             shades: Vec::new(),
             note: None,
+            events: Vec::new(),
         };
         (name, value, spec)
     }
@@ -2539,6 +2561,13 @@ fn card_columns(width: f32) -> usize {
     ((width - 22.) / (TILE_WIDTH + 10.)).floor().max(2.) as usize
 }
 
+/// 點住那一刻的清單：（名稱, 數字）。畫面與匯出用同一份。
+pub(super) fn busy_rows(list: &[Busy], unit: fn(f64) -> String) -> Vec<(String, String)> {
+    list.iter()
+        .map(|busy| (busy.label(), unit(busy.value)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{History, Metric, PerfState, Rc, Reading, SPAN_MS, Trace};
@@ -2555,6 +2584,42 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_list_is_one_line_per_name_with_the_total() {
+        use tm_core::Source;
+
+        let base = crate::demo::DemoSource::new(2).snapshot(1000);
+        let one = |pid: u32, name: &str, cpu: f32| {
+            let mut p = base.processes[0].clone();
+            let mut info = (*p.info).clone();
+            info.name = name.into();
+            info.kind = tm_core::ProcessKind::Normal;
+            p.info = Arc::new(info);
+            p.key.pid = pid;
+            p.cpu = Reading::Value(cpu);
+            p
+        };
+        let mut processes = vec![one(1, "solo", 20.)];
+        processes.extend((2..12).map(|pid| one(pid, "many", 5.)));
+        let mut history = History::default();
+        history.push(&Snapshot {
+            at_ms: 1000,
+            processes,
+            ..Snapshot::default()
+        });
+        let rows = super::busy_rows(
+            &history.at(1000).unwrap().busy_cpu,
+            tm_core::format::percent,
+        );
+        assert_eq!(
+            rows,
+            [
+                ("many (10)".to_owned(), tm_core::format::percent(50.)),
+                ("solo".to_owned(), tm_core::format::percent(20.)),
+            ]
+        );
+    }
+
+    #[test]
     fn clicking_compressed_peak_uses_that_samples_process_ranking() {
         use tm_core::Source;
 
@@ -2564,7 +2629,6 @@ mod tests {
         first.name = "peak process".into();
         point.processes[0].info = Arc::new(first);
         point.processes[0].cpu = Reading::Value(100.);
-        let peak_key = point.processes[0].key;
         let mut history = History::default();
         history.push(&point);
         history.push(&Snapshot {
@@ -2573,7 +2637,10 @@ mod tests {
         });
         let picked = super::pick_time(&history, Some(1.), 2000, 0.2, 60.);
         assert_eq!(picked, 1000);
-        assert_eq!(history.at(picked).unwrap().busy_cpu[0].key, peak_key);
+        assert_eq!(
+            &*history.at(picked).unwrap().busy_cpu[0].name,
+            "peak process"
+        );
         // 1.2 秒的圖左邊緣是 800；點下去不可以選到畫面外的 0。
         let mut spaced = History::default();
         for at_ms in [0, 2000] {

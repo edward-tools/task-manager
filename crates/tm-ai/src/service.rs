@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tm_core::action::{Action, ActionError, Actions, Done, Pending, ServiceOp, warning};
+use tm_core::curves::{Curves, Who};
 use tm_core::daylog::{self, Minute, Program};
 use tm_core::history::History;
 use tm_core::rate::MAX_GAP_MS;
@@ -122,6 +123,10 @@ const IMPACT_NOT_READ: &str =
 const CONFIRM_WAIT: Duration = Duration::from_secs(300);
 /// 記住幾個工作。
 const JOBS: usize = 50;
+/// 歷史回覆裡最多附幾則提醒。
+const MAX_ALERTS: usize = 50;
+/// 單一程式曲線最多給幾點。
+const CURVE_POINTS: usize = 60;
 
 struct Backend {
     /// 暖機過了（之後重新起算不用再為顯示卡多等）。
@@ -239,6 +244,8 @@ pub struct Service {
     actions: Arc<dyn Actions>,
     /// 主程式手上的最近 30 分鐘（點是共用的，不另存一份）。
     live: Mutex<History>,
+    /// 畫面正在記的單一程式曲線（打開中與釘住的）。
+    curves: Mutex<Arc<Mutex<Curves>>>,
     /// 清單要不早於這個時間（上一個動作做完之後）。
     changed_at: AtomicU64,
     history_dir: Option<PathBuf>,
@@ -543,6 +550,7 @@ impl Service {
             changed_at: AtomicU64::new(0),
             actions: config.actions,
             live: Mutex::default(),
+            curves: Mutex::default(),
             history_dir: config.history_dir,
             jobs: Mutex::default(),
             events: config.events,
@@ -555,6 +563,11 @@ impl Service {
     /// 主程式開管道時與每次取樣叫一次：給它手上最近 30 分鐘的紀錄。
     pub fn publish(&self, history: &History) {
         lock(&self.live).clone_from(history);
+    }
+
+    /// 單一程式的曲線：跟畫面共用同一份，不另外複製。
+    pub fn share_curves(&self, curves: Arc<Mutex<Curves>>) {
+        *lock(&self.curves) = curves;
     }
 
     /// 「AI 連線」關掉：之後什麼都不做，等著確認的也丟掉。
@@ -736,7 +749,30 @@ impl Service {
                     .map(|s| s.0.to_string())
                     .collect::<Vec<_>>(),
             );
-        Ok(json!({"process": row.done(), "at_unix_ms": snapshot.at_ms}))
+        let mut out = json!({"process": row.done(), "at_unix_ms": snapshot.at_ms});
+        let shared = lock(&self.curves).clone();
+        let since = snapshot.at_ms.saturating_sub(tm_core::history::SPAN_MS);
+        let curve = lock(&shared).thinned(&Who::of(p), since, CURVE_POINTS);
+        if !curve.is_empty() {
+            let points: Vec<Value> = curve
+                .iter()
+                .map(|s| {
+                    let [cpu, memory, disk, network, gpu] = s.values;
+                    json!({
+                        "at_unix_ms": s.at_ms,
+                        "processes": s.processes,
+                        "cpu_percent": cpu,
+                        "memory_bytes": memory,
+                        "disk_bytes_per_second": disk,
+                        "network_bits_per_second": network,
+                        "gpu_percent": gpu,
+                        "gap_before": s.gap_before,
+                    })
+                })
+                .collect();
+            out["curve"] = points.into();
+        }
+        Ok(out)
     }
 
     fn performance(&self) -> Reply {
@@ -970,6 +1006,25 @@ impl Service {
         if total == 0 {
             out["reason"] =
                 "這段時間沒有紀錄（工作管理員沒開、睡眠、關機，或超過保留期限）。".into();
+        }
+        // 這段時間提醒過的事；太多只給最新的。
+        if let Some(folder) = folder {
+            match tm_core::alert::read_past(folder, now_ms()) {
+                Ok(mut past) => {
+                    past.retain(|p| (from..=to).contains(&p.at_ms));
+                    let total = past.len();
+                    past.drain(..total.saturating_sub(MAX_ALERTS));
+                    out["alerts"] = past
+                        .iter()
+                        .map(|p| json!({"at_unix_ms": p.at_ms, "text": p.text}))
+                        .collect();
+                    out["alerts_total"] = total.into();
+                }
+                Err(error) => {
+                    out["alerts"] = Value::Null;
+                    out["unavailable"]["alerts"] = format!("讀不到：{error}").into();
+                }
+            }
         }
         if let Some(warning) = warning {
             out["warning"] = warning.into();
@@ -1475,6 +1530,16 @@ fn point_value(record: &Minute) -> Value {
     };
     row.set("top_cpu", programs(&record.top_cpu, "cpu_percent"))
         .set("top_memory", programs(&record.top_memory, "memory_bytes"));
+    for (name, list, key) in [
+        ("top_disk", &record.top_disk, "bytes_per_second"),
+        ("top_network", &record.top_network, "bits_per_second"),
+        ("top_gpu", &record.top_gpu, "gpu_percent"),
+    ] {
+        match list {
+            Some(list) => row.set(name, programs(list, key)),
+            None => row.missing(name, "當時沒記"),
+        };
+    }
     row.done()
 }
 

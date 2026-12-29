@@ -264,6 +264,20 @@ pub fn utf16_string(data: &[u8]) -> String {
 
 /// FILETIME（UTC，100 ns）換成本地時間文字。
 pub fn local_time(filetime: u64) -> Option<String> {
+    let local = local_parts(filetime)?;
+    Some(format!(
+        "{}/{}/{} {:02}:{:02}",
+        local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute
+    ))
+}
+
+/// 同上，寫到秒。
+pub fn local_time_seconds(filetime: u64) -> Option<String> {
+    let second = local_parts(filetime)?.wSecond;
+    Some(format!("{}:{second:02}", local_time(filetime)?))
+}
+
+fn local_parts(filetime: u64) -> Option<SYSTEMTIME> {
     if filetime == 0 {
         return None;
     }
@@ -278,10 +292,7 @@ pub fn local_time(filetime: u64) -> Option<String> {
         FileTimeToSystemTime(&file, &mut utc).ok()?;
         SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?;
     }
-    Some(format!(
-        "{}/{}/{} {:02}:{:02}",
-        local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute
-    ))
+    Some(local)
 }
 
 /// 現在的 FILETIME（UTC）。

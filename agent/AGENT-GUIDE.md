@@ -85,14 +85,14 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `offset`：翻頁用。
 
 輸出 `processes[]`：`pid`、`created_filetime`（字串）、`name`、`image`、`category`（app、background、windows）、`status`（running、suspended、not_responding）、`cpu_percent`（占整台）、`memory_bytes`、`disk_bytes_per_second`、`network_bits_per_second`、`gpu_percent`、`npu_percent`、`ports`；另有 `total`、`has_more`、`next_offset`、`at_unix_ms`。
-第一次呼叫要取兩次樣，約多 1 秒。
+工作管理員剛啟動時，第一次呼叫約多 2 秒。
 
 ### process
 
 - `pid`：必填。
 - `created_filetime`：選填；給了就核對，不是同一個程式回 `replaced`。
 
-輸出 `process`：上面的欄位加上 `parent_pid`、`publisher`、`description`、`path`、`command_line`、`user`、`architecture`、`elevated`、`priority`、`efficiency_mode`、`threads`、`handles`、`cpu_seconds`、`working_set_bytes`、`commit_bytes`、`gpu_engine`、`npu_engine`、`power_estimate`、`window_titles`、`services`。
+輸出 `process`：上面的欄位加上 `parent_pid`、`publisher`、`description`、`path`、`command_line`、`user`、`architecture`、`elevated`、`priority`、`efficiency_mode`、`threads`、`handles`、`cpu_seconds`、`working_set_bytes`、`commit_bytes`、`gpu_engine`、`npu_engine`、`power_estimate`、`window_titles`、`services`。畫面上開著或釘住這個程式的曲線時，另有 `curve`：最近 30 分鐘、最多 60 點，每點 `at_unix_ms`、`processes`、`cpu_percent`、`memory_bytes`、`disk_bytes_per_second`、`network_bits_per_second`、`gpu_percent`（讀不到或沒在執行是 null）、`gap_before`（跟前一點中間斷過：睡眠或暫停更新）。併成一點時，程序數取那段最多的，數值是有在執行時的平均。
 
 ### performance
 
@@ -111,8 +111,8 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `at_unix_ms`：只看某一刻。
 - `limit`：最多幾個點，預設 60，上限 500。
 
-輸出 `points[]`：`at_unix_ms`、`samples`、`cpu_percent`、`memory_in_use_bytes`、`disk_read_bytes_per_second`、`disk_write_bytes_per_second`、`network_send_bits_per_second`、`network_receive_bits_per_second`、`gpu_percent`、`top_cpu[]`、`top_memory[]`（同名的程式合併）。給 `at_unix_ms` 時回 `point`，那一刻沒有紀錄是 `null` 加 `reason`。
-點很多時照時間併成平均（照每筆實際涵蓋的時間加權，沒取樣的空白不算；`top_cpu`、`top_memory` 也一樣，但程式沒進前幾名的時段算 0，所以是下限；`merged` 是 `true`，`interval_ms` 是每一段的寬度，裡面可能有沒紀錄的空白；沒併時是 `null`）。MCP 回覆放不下時會自動併得更粗，整段時間都在，不會砍掉最新的；要看細一點就把時間範圍縮小。命令列不受這個字數限制。
+輸出 `points[]`：`at_unix_ms`、`samples`、`cpu_percent`、`memory_in_use_bytes`、`disk_read_bytes_per_second`、`disk_write_bytes_per_second`、`network_send_bits_per_second`、`network_receive_bits_per_second`、`gpu_percent`、`top_cpu[]`、`top_memory[]`、`top_disk[]`（`bytes_per_second`，讀加寫）、`top_network[]`（`bits_per_second`，收加送）、`top_gpu[]`（`gpu_percent`）（同名的程式合併）。`top_disk`、`top_network`、`top_gpu` 是 `null` 表示當時沒記（舊版的紀錄，或那時一個程式的數字都讀不到），空陣列表示沒有程式在用。查一段時間時另外回 `alerts[]`（`at_unix_ms`、`text`，這段時間 TM 提醒過的事，最多最新的 50 則，全部幾則在 `alerts_total`）。給 `at_unix_ms` 時回 `point`，那一刻沒有紀錄是 `null` 加 `reason`。
+點很多時照時間併成平均（照每筆實際涵蓋的時間加權，沒取樣的空白不算；各個 `top_*` 也一樣（沒記的時段不算進去），但程式沒進前幾名的時段算 0，所以是下限；`merged` 是 `true`，`interval_ms` 是每一段的寬度，裡面可能有沒紀錄的空白；沒併時是 `null`）。MCP 回覆放不下時會自動併得更粗，整段時間都在，不會砍掉最新的；要看細一點就把時間範圍縮小。命令列不受這個字數限制。
 程式沒開、睡眠、關機那段沒有點，不要當成閒置。暫停更新的視窗不記錄。系統時間往回調過的話，時間重疊的同一分鐘只回一筆。
 
 ### ports

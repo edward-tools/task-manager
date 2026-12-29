@@ -2,17 +2,19 @@
 安裝位置與設定資料夾也會是開發機的真實路徑。
 
 把原始碼複製到 target/tmp/patched-src（工作區的 crates/ 不動），只改示範資料：
-顯示卡改成休眠中的獨立顯示卡、長時間圖套一份假的開關機事件、路徑改成一般安裝的樣子，
+顯示卡改成休眠中的獨立顯示卡、長時間圖套一份假的開關機事件、路徑改成一般安裝的樣子、版號寫成手冊那一版，
 編出
 target/manual-shots/tm-patched.exe。這個執行檔只拿來截圖。
 """
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "target" / "tmp" / "patched-src"
+MANUAL_VERSION = "1.1.1"
 
 
 def patch(path, old, new):
@@ -30,6 +32,15 @@ def main():
         if (ROOT / name).is_dir():
             shutil.copytree(ROOT / name, SRC / name)
 
+    # 版號出版時才改；截圖裡的「關於」要先寫手冊那一版。
+    for name, pattern in (("Cargo.toml", r'(?m)^(version = ")[^"]+(")'),
+                          ("Cargo.lock", r'(name = "tm-[a-z-]+"\nversion = ")[^"]+(")')):
+        path = SRC / name
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        text, count = re.subn(pattern, rf"\g<1>{MANUAL_VERSION}\g<2>", text)
+        assert count, name
+        path.write_text(text, encoding="utf-8", newline="\n")
+
     demo = SRC / "crates" / "tm-app" / "src" / "demo.rs"
     patch(demo, "integrated: Reading::Value(gpu),", "integrated: Reading::Value(false),")
     patch(demo, "        let mut list = Vec::with_capacity(engines.len());\n",
@@ -38,6 +49,11 @@ def main():
     patch(demo, "asleep: false,\n            temperature_c: if gpu {",
           "asleep,\n            temperature_c: if asleep {\n                Reading::Unsupported\n            } else if gpu {")
     patch(demo, "\"AMD Radeon 8060S Graphics\",", "\"NVIDIA GeForce RTX 4070 Laptop GPU\",")
+    # 「為什麼慢」那一行：示範資料的記憶體不會不夠，設了這個變數才假裝快滿。
+    patch(demo, "let memory_percent = self.memory.next(&mut self.random);",
+          "let memory_percent = self.memory.next(&mut self.random);\n"
+          "        let memory_percent = if std::env::var_os(\"TM_SHOT_FULL_MEMORY\").is_some() {\n"
+          "            94.0\n        } else {\n            memory_percent\n        };")
     views = SRC / "crates" / "tm-app" / "src" / "views"
     patch(views / "mod.rs",
           """program_dir: std::env::current_exe()

@@ -7,6 +7,8 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use tm_core::curves::Who;
+use tm_core::format;
 use tm_core::rows::{self, Field};
 use tm_core::{Process, ProcessKey, Reading, Text};
 
@@ -104,6 +106,14 @@ fn top(processes: &[Process], by: Field) -> Vec<(Vec<usize>, Text)> {
         .collect()
 }
 
+/// 「CPU · 記憶體」；讀不到是「—」。
+fn usage(processes: &[Process], members: &[usize]) -> String {
+    let total = |field| rows::combined(members.iter().map(|&i| &processes[i]), field);
+    let cpu = total(Field::Cpu).text(|v| format::percent(*v));
+    let memory = total(Field::Memory).text(|v| format::megabytes(*v));
+    format!("{cpu}　{memory}")
+}
+
 /// 這一組要顯示的名稱與圖示來源、點了要跳到哪一個：（目標, 代表, 名稱）。
 fn represent(
     processes: &[Process],
@@ -179,6 +189,43 @@ impl Main {
         let list = Rc::new(list);
         *self.perf.top.borrow_mut() = Some((by, list.clone()));
         list
+    }
+
+    /// 小視窗用：CPU 最忙的幾個程式（同一個執行檔併一列），（名稱, 值）。
+    pub(super) fn busiest_lines(&self, count: usize) -> Vec<(String, String)> {
+        let processes = &self.snapshot.processes;
+        let parents = rows::parents(processes);
+        top(processes, Field::Cpu)
+            .into_iter()
+            .take(count)
+            .map(|(members, image)| {
+                let (.., name) = represent(processes, &parents, &members, &image, Field::Cpu);
+                (name, usage(processes, &members))
+            })
+            .collect()
+    }
+
+    /// 小視窗用：釘住的程式；沒在執行的照樣列出來。
+    pub(super) fn pinned_lines(&self) -> Vec<(String, String)> {
+        let processes = &self.snapshot.processes;
+        let parents = rows::parents(processes);
+        self.settings
+            .pinned
+            .iter()
+            .map(|path| {
+                let who = Who::Path(path.to_lowercase());
+                let members: Vec<usize> = (0..processes.len())
+                    .filter(|&i| who.matches(&processes[i]))
+                    .collect();
+                if members.is_empty() {
+                    let file = path.rsplit('\\').next().unwrap_or(path);
+                    return (file.to_owned(), "沒在執行".to_owned());
+                }
+                let image = rows::image_key(&processes[members[0]].info.image);
+                let (.., name) = represent(processes, &parents, &members, &image, Field::Cpu);
+                (name, usage(processes, &members))
+            })
+            .collect()
     }
 
     pub(super) fn top_panel(

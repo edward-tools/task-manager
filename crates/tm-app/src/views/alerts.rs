@@ -2,13 +2,17 @@
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::switch::Switch;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tm_core::alert::{Alert, AlertSettings, Kind, Watcher};
+use tm_core::action::Action;
+use tm_core::alert::{self, Alert, AlertSettings, Kind, Past, Watcher};
+use tm_core::model::Text;
 use tm_core::settings::UpdateSpeed;
+use tm_core::slow::{Cause, Judge, Slow};
 use tm_core::{ProcessKey, Snapshot, format};
 
 use super::settings::{card, heading};
-use super::{Command, Device, Main, Notified, Page};
+use super::{Command, Device, Dialog, Main, Notified, Page, longview};
 use crate::theme::Palette;
 use crate::ui::{popup, segment};
 
@@ -26,11 +30,22 @@ pub(super) enum Target {
     Disk(u32),
 }
 
+struct Line {
+    kind: Kind,
+    text: String,
+    /// 單一程式的提醒：執行檔路徑。
+    path: Option<Text>,
+}
+
 #[derive(Default)]
 pub(super) struct AlertUi {
     watcher: Watcher,
-    /// (對象, 一行字)。
-    lines: Vec<(Kind, String)>,
+    lines: Vec<Line>,
+    /// 過去的提醒，由舊到新。
+    pub past: Vec<Past>,
+    judge: Judge,
+    /// 「為什麼慢」那一行；正常時是 `None`。
+    pub slow: Option<Slow>,
     toasted_at: Option<u64>,
     /// 提醒列「查看」要去的地方。
     target: Option<Target>,
@@ -177,9 +192,14 @@ impl Main {
             return;
         };
         for alert in &alerts {
-            self.alerts.lines.retain(|(kind, _)| *kind != alert.kind);
-            self.alerts.lines.push((alert.kind, line(alert)));
+            self.alerts.lines.retain(|l| l.kind != alert.kind);
+            self.alerts.lines.push(Line {
+                kind: alert.kind,
+                text: line(alert),
+                path: alert.path.clone(),
+            });
         }
+        self.remember_alerts(&alerts, snapshot.at_ms, notify, cx);
         let extra = self.alerts.lines.len().saturating_sub(LINES);
         self.alerts.lines.drain(..extra);
         let first = target(first.kind);
@@ -208,9 +228,194 @@ impl Main {
             .alerts
             .lines
             .iter()
-            .map(|(_, text)| format!("提醒：{}", crate::ui::clean(text.clone(), false)))
+            .map(|l| format!("提醒：{}", crate::ui::clean(l.text.clone(), false)))
             .collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    /// 只有記錄歷史的那個視窗寫檔；示範模式只留在記憶體。
+    fn remember_alerts(
+        &mut self,
+        alerts: &[Alert],
+        at_ms: u64,
+        recording: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let new: Vec<Past> = alerts
+            .iter()
+            .map(|a| Past {
+                at_ms,
+                text: line(a),
+            })
+            .collect();
+        if recording
+            && self.real_data
+            && let Some(folder) = &self.history_dir
+            && let Err(error) = alert::add_past(folder, &new, at_ms)
+        {
+            self.notice = Some(format!("過去的提醒寫不進去：{error}").into());
+            cx.notify();
+        }
+        self.alerts.past.extend(new);
+        alert::trim_past(&mut self.alerts.past, at_ms);
+    }
+
+    /// 開啟時、看清單前讀一次：別的視窗寫的也看得到。
+    pub(super) fn load_past_alerts(&mut self) {
+        let Some(folder) = &self.history_dir else {
+            return;
+        };
+        let now = super::now_ms();
+        // 手上還沒寫進檔案的（別的視窗占著紀錄）不能被蓋掉。
+        if let Ok(mut past) = alert::read_past(folder, now) {
+            past.append(&mut self.alerts.past);
+            past.sort_by(|a, b| a.at_ms.cmp(&b.at_ms).then_with(|| a.text.cmp(&b.text)));
+            past.dedup();
+            alert::trim_past(&mut past, now);
+            self.alerts.past = past;
+        }
+    }
+
+    pub(super) fn past_alerts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_past_alerts();
+        let body = if self.alerts.past.is_empty() {
+            "還沒有提醒過。".to_owned()
+        } else {
+            self.alerts
+                .past
+                .iter()
+                .rev()
+                .map(|p| {
+                    format!(
+                        "{}　{}",
+                        longview::when(p.at_ms),
+                        crate::ui::clean(p.text.clone(), false)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut dialog = Dialog::new("過去的提醒", body, "", Command::Close);
+        dialog.cancel = "關閉";
+        self.ask(dialog, window, cx);
+    }
+
+    /// 圖上的記號：`now` 往前 `span` 秒內的提醒。
+    pub(super) fn alert_marks(&self, now: u64, span: f32) -> Vec<(f32, SharedString)> {
+        self.alerts
+            .past
+            .iter()
+            .filter(|p| p.at_ms <= now && (now - p.at_ms) as f32 / 1000. <= span)
+            .map(|p| {
+                let text = format!("提醒 {}　{}", longview::when(p.at_ms), p.text);
+                (
+                    (now - p.at_ms) as f32 / 1000.,
+                    crate::ui::clean(text, false),
+                )
+            })
+            .collect()
+    }
+
+    /// 提醒列的每一行；單一程式的那幾行可以直接處理。
+    pub(super) fn alert_lines(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for (index, line) in self.alerts.lines.iter().enumerate() {
+            let text = format!("提醒：{}", crate::ui::clean(line.text.clone(), false));
+            let mut row = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.))
+                .child(div().flex_1().min_w(px(240.)).child(text));
+            if let Kind::ProcessCpu(key) | Kind::ProcessMemory(key) = line.kind {
+                let button = |id: &'static str, label: &'static str, enabled: bool| {
+                    popup::button((id, index), label, false, colors)
+                        .h(px(22.))
+                        .min_w(px(64.))
+                        .px(px(8.))
+                        // 停用的不讓鍵盤停在上面。
+                        .when(enabled, |b| b.tab_index(0))
+                        .test_support()
+                };
+                let path = line.path.clone();
+                // 做不到的按鈕淡掉、按了沒有動作。
+                let process = self.process(key);
+                let efficient = process.is_some_and(|p| p.efficiency);
+                let gone = process.is_none();
+                let label = if efficient {
+                    "效率模式：已開啟"
+                } else {
+                    "效率模式"
+                };
+                fn off<E: Styled>(b: E) -> E {
+                    b.opacity(0.4)
+                }
+                row = row
+                    .child(
+                        button("alert-efficiency", label, !gone && !efficient).map(|b| {
+                            if gone || efficient {
+                                return off(b);
+                            }
+                            b.on_click(cx.listener(move |m, _, w, cx| {
+                                m.alert_act(Action::SetEfficiency { key, on: true }, w, cx);
+                            }))
+                        }),
+                    )
+                    .child(button("alert-end", "結束工作", !gone).map(|b| {
+                        if gone {
+                            return off(b);
+                        }
+                        b.on_click(cx.listener(move |m, _, w, cx| {
+                            m.alert_act(Action::EndProcess { key }, w, cx);
+                        }))
+                    }))
+                    .child(
+                        button("alert-ignore", "這個程式別再提醒", path.is_some()).map(|b| {
+                            if path.is_none() {
+                                return off(b);
+                            }
+                            b.on_click(cx.listener(move |m, _, _, cx| {
+                                m.ignore_program(path.clone(), cx);
+                            }))
+                        }),
+                    );
+            }
+            list = list.child(row);
+        }
+        list
+    }
+
+    /// 按下去之前核對還是同一個程序（PID 加啟動時間）；之後照平常的確認與保護。
+    fn alert_act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let (Action::SetEfficiency { key, .. } | Action::EndProcess { key }) = action else {
+            return;
+        };
+        if self.process(key).is_none() {
+            self.notice = Some("這個程式已經不在".into());
+            cx.notify();
+            return;
+        }
+        self.request(vec![action], window, cx);
+    }
+
+    fn ignore_program(&mut self, path: Option<Text>, cx: &mut Context<Self>) {
+        let Some(path) = path else {
+            self.notice = Some("讀不到這個程式的路徑，沒辦法加進忽略清單".into());
+            cx.notify();
+            return;
+        };
+        if !self.settings.alerts.is_ignored(&path) {
+            self.settings.alerts.ignored.push(path.to_string());
+        }
+        self.alerts.lines.retain(|l| {
+            l.path
+                .as_ref()
+                .is_none_or(|p| !p.eq_ignore_ascii_case(&path))
+        });
+        // 「查看」跳到剩下最後一行指的地方。
+        self.alerts.target = self.alerts.lines.last().map(|l| target(l.kind));
+        self.save(cx);
+        cx.notify();
     }
 
     pub(super) fn dismiss_alerts(&mut self, cx: &mut Context<Self>) {
@@ -230,6 +435,49 @@ impl Main {
     /// 暫停：持續時間重新起算。
     pub(super) fn interrupt_alerts(&mut self) {
         self.alerts.watcher.interrupt();
+        self.alerts.judge.reset();
+        self.alerts.slow = None;
+    }
+
+    /// 「為什麼慢」：跟提醒開不開無關；暫停中不判斷。
+    pub(super) fn judge_slow(&mut self, snapshot: &Snapshot, cx: &mut Context<Self>) {
+        if self.settings.speed == UpdateSpeed::Paused {
+            return;
+        }
+        let slow = self.alerts.judge.check(snapshot);
+        if slow != self.alerts.slow {
+            self.alerts.slow = slow;
+            cx.notify();
+        }
+    }
+
+    /// 點那一行：有占最多的程式就跳到它，不然看那張效能卡片。
+    fn open_slow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(slow) = &self.alerts.slow else {
+            return;
+        };
+        let target = match (slow.process, slow.cause) {
+            (Some(key), _) => Target::Process(key),
+            (None, Cause::Memory) => Target::Memory,
+            (None, Cause::Cpu | Cause::CpuLimit) => Target::Cpu,
+            (None, Cause::Disk(number)) => Target::Disk(number),
+        };
+        self.go_to_alert(target, window, cx);
+    }
+
+    /// 那一行的內容：整句可以點。
+    pub(super) fn slow_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let slow = self.alerts.slow.as_ref()?;
+        Some(
+            div()
+                .id("slow-go")
+                .cursor_pointer()
+                .tab_index(0)
+                .test_support()
+                .child(crate::ui::clean(slow.text.clone(), false))
+                .on_click(cx.listener(|m, _, w, cx| m.open_slow(w, cx)))
+                .into_any_element(),
+        )
     }
 
     /// 「查看」：回到最新那件事的頁面。
@@ -338,7 +586,21 @@ impl Main {
                 colors,
             ),
         ];
+        let past = card(
+            "過去的提醒",
+            "跟歷史紀錄一樣留 30 天",
+            segment("past-alerts", "查看", false, colors)
+                .tab_index(0)
+                .test_support()
+                .on_click(cx.listener(|m, _, w, cx| m.past_alerts(w, cx))),
+            colors,
+        );
         if !settings.enabled {
+            // 提醒關著也看得到紀錄、拿得掉忽略的程式。
+            if !settings.ignored.is_empty() {
+                list.push(self.ignored_card(colors, cx));
+            }
+            list.push(past);
             return list;
         }
         for limit in &LIMITS {
@@ -368,6 +630,46 @@ impl Main {
             );
         }
         list.push(card("持續多久才提醒", "短暫衝高不算", times, colors));
+        list.push(self.ignored_card(colors, cx));
+        list.push(past);
         list
+    }
+
+    fn ignored_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
+        let mut rows = div().flex().flex_col().gap(px(4.)).max_w(px(460.));
+        if self.settings.alerts.ignored.is_empty() {
+            rows = rows.child(div().text_color(colors.muted).child("沒有"));
+        }
+        for (index, path) in self.settings.alerts.ignored.iter().enumerate() {
+            let remove = path.clone();
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(crate::ui::clean(path.clone(), false)),
+                    )
+                    .child(
+                        popup::button(("unignore", index), "移除", false, colors)
+                            .h(px(24.))
+                            .min_w(px(56.))
+                            .tab_index(0)
+                            .test_support()
+                            .on_click(cx.listener(move |m, _, _, cx| {
+                                m.change_alerts(|a| a.ignored.retain(|p| *p != remove), cx);
+                            })),
+                    ),
+            );
+        }
+        card(
+            "不再提醒的程式",
+            "單一程式的提醒不算這些（照執行檔路徑）",
+            rows,
+            colors,
+        )
     }
 }

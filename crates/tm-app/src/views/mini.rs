@@ -28,6 +28,9 @@ pub enum MiniKind {
     Graph,
 }
 
+/// 小視窗能拉到的最小高度；存檔、還原、自動調整都不低於它。
+const MIN_HEIGHT: f32 = 130.;
+
 impl MiniKind {
     fn default_size(self) -> Size<Pixels> {
         match self {
@@ -46,6 +49,8 @@ pub(super) struct Opened {
 pub struct Mini {
     main: WeakEntity<Main>,
     pub kind: MiniKind,
+    /// 目前視窗高度裡有多少是清單段落。
+    extra: f32,
     pub(super) native: Option<isize>,
     menu: Option<Point<Pixels>>,
     menu_scroll: ScrollHandle,
@@ -66,6 +71,9 @@ struct Row {
     points: Vec<(f32, Option<f32>)>,
     max: Option<f32>,
 }
+
+/// 小視窗的一段程式清單：（代號, 小標, 每列的名稱與值）。
+type Section = (&'static str, &'static str, Vec<(String, String)>);
 
 fn largest(values: impl Iterator<Item = Option<f32>>) -> Option<f32> {
     values.flatten().reduce(f32::max)
@@ -158,6 +166,56 @@ impl Main {
             .collect()
     }
 
+    /// 指標以外可以加的兩段：（代號, 名稱, 有沒有開）。
+    pub(super) fn mini_extras(&self) -> [(&'static str, &'static str, bool); 2] {
+        [
+            ("top", "最忙的 3 個程式", self.settings.mini.top),
+            ("pinned", "釘住的程式", self.settings.mini.pinned),
+        ]
+    }
+
+    /// 開著的那幾段。
+    fn mini_programs(&self) -> Vec<Section> {
+        let mut sections = Vec::new();
+        if self.settings.mini.top {
+            sections.push(("top", "最忙的程式", self.busiest_lines(3)));
+        }
+        if self.settings.mini.pinned {
+            let mut lines = self.pinned_lines();
+            if lines.is_empty() {
+                lines.push(("還沒有釘住的程式".to_owned(), String::new()));
+            }
+            sections.push(("pinned", "釘住的程式", lines));
+        }
+        sections
+    }
+
+    /// 那幾段一共要多高（小標也算一列）。小視窗的高度另外加上它；存下來的高度不含。
+    fn mini_extra_height(&self) -> f32 {
+        let lines: usize = [
+            self.settings.mini.top.then_some(3),
+            self.settings
+                .mini
+                .pinned
+                .then(|| self.settings.pinned.len().max(1)),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|n| n + 1)
+        .sum();
+        lines as f32 * 22.
+    }
+
+    pub(super) fn toggle_mini_extra(&mut self, id: &str, cx: &mut Context<Self>) {
+        match id {
+            "top" => self.settings.mini.top = !self.settings.mini.top,
+            _ => self.settings.mini.pinned = !self.settings.mini.pinned,
+        }
+        self.save(cx);
+        // 開著的小視窗重畫時自己跟著長高或縮回。
+        self.notify_mini(cx);
+    }
+
     fn mini_menu(&self, kind: MiniKind) -> Vec<Item<Command>> {
         let mut items = Vec::new();
         match kind {
@@ -165,6 +223,9 @@ impl Main {
                 items.extend(MINI_ITEMS.iter().map(|&(id, label)| {
                     let shown = !self.settings.mini.hidden.iter().any(|h| h == id);
                     Item::new(label, Command::MiniItem(id)).checked(shown)
+                }));
+                items.extend(self.mini_extras().map(|(id, label, shown)| {
+                    Item::new(label, Command::MiniExtra(id)).checked(shown)
                 }));
             }
             MiniKind::Graph => {
@@ -191,11 +252,19 @@ impl Main {
             MiniKind::Panel => self.settings.mini.place,
             MiniKind::Graph => self.settings.mini.graph_place,
         };
-        let size = kind.default_size();
+        let extra = match kind {
+            MiniKind::Panel => px(self.mini_extra_height()),
+            MiniKind::Graph => px(0.),
+        };
+        let mut size = kind.default_size();
+        size.height += extra;
         if let Some(place) = saved {
             let bounds = Bounds::new(
                 point(px(place.x as f32), px(place.y as f32)),
-                gpui_kit::size(px(place.width as f32), px(place.height as f32)),
+                gpui_kit::size(
+                    px(place.width as f32),
+                    (px(place.height as f32) + extra).max(px(MIN_HEIGHT)),
+                ),
             );
             let grip = point(bounds.center().x, bounds.top() + px(10.));
             if cx.displays().iter().any(|d| d.bounds().contains(&grip)) {
@@ -228,10 +297,14 @@ impl Main {
         let main = cx.entity().downgrade();
         let pinned = !self.settings.mini.unpinned;
         let choice = self.theme();
+        let extra = match kind {
+            MiniKind::Panel => self.mini_extra_height(),
+            MiniKind::Graph => 0.,
+        };
         // 不搶焦點：截圖、量測時也不會打斷正在打字的人。
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(200.), px(130.))),
+            window_min_size: Some(size(px(200.), px(MIN_HEIGHT))),
             focus: false,
             is_minimizable: false,
             titlebar: Some(TitlebarOptions {
@@ -246,7 +319,7 @@ impl Main {
             let built = Rc::new(RefCell::new(None));
             let (owner, slot) = (main.clone(), built.clone());
             let opening = cx.open_window(options, move |window, cx| {
-                let mini = cx.new(|cx| Mini::new(owner, kind, window, cx));
+                let mini = cx.new(|cx| Mini::new(owner, kind, extra, window, cx));
                 theme::apply(choice, window, cx);
                 if let Some(native) = crate::native_handle(window) {
                     tm_win::window::keep_on_screen(native);
@@ -312,6 +385,7 @@ impl Main {
         match command {
             Command::MiniPin => self.toggle_mini_pin(cx),
             Command::MiniItem(id) => self.toggle_mini_item(id, cx),
+            Command::MiniExtra(id) => self.toggle_mini_extra(id, cx),
             Command::MiniClose if self.mini_kind == Some(MiniKind::Graph) => {
                 self.set_summary(Summary::Off, cx);
             }
@@ -415,6 +489,7 @@ impl Mini {
     fn new(
         main: WeakEntity<Main>,
         kind: MiniKind,
+        extra: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -441,6 +516,7 @@ impl Mini {
         Self {
             main,
             kind,
+            extra,
             native: None,
             menu: None,
             menu_scroll: ScrollHandle::new(),
@@ -460,7 +536,8 @@ impl Mini {
             x: f32::from(bounds.origin.x).round() as i32,
             y: f32::from(bounds.origin.y).round() as i32,
             width: f32::from(bounds.size.width).round() as i32,
-            height: f32::from(bounds.size.height).round() as i32,
+            // 視窗比清單還矮時是負的：重開加回清單的高度，才會跟關掉前一樣。
+            height: (f32::from(bounds.size.height) - self.extra).round() as i32,
             maximized: false,
         };
         if place.x <= -10_000 || place.width < 100 {
@@ -558,11 +635,32 @@ impl Render for Mini {
             return root;
         };
         let kind = self.kind;
-        let (title, pinned, rows, graph, items) = {
+        let extra = match kind {
+            MiniKind::Panel => main.read(cx).mini_extra_height(),
+            MiniKind::Graph => 0.,
+        };
+        // 段落變多變少：視窗跟著長高、縮回，指標那幾列不被擠掉。
+        if extra != self.extra {
+            let grow = extra - self.extra;
+            self.extra = extra;
+            let native = self.native;
+            window.defer(cx, move |window, _| {
+                let now = window.bounds().size;
+                window.resize(size(now.width, (now.height + px(grow)).max(px(MIN_HEIGHT))));
+                if let Some(native) = native {
+                    tm_win::window::keep_on_screen(native);
+                }
+            });
+        }
+        let (title, pinned, rows, programs, graph, items) = {
             let main = main.read(cx);
             let pinned = !main.settings.mini.unpinned;
             let rows = match kind {
                 MiniKind::Panel => main.mini_rows(colors),
+                MiniKind::Graph => Vec::new(),
+            };
+            let programs = match kind {
+                MiniKind::Panel => main.mini_programs(),
                 MiniKind::Graph => Vec::new(),
             };
             let graph = (kind == MiniKind::Graph).then(|| main.summary_spec(colors));
@@ -571,7 +669,7 @@ impl Render for Mini {
                 |g| format!("{}　{}", g.0, g.1),
             );
             let items = self.menu.map(|_| main.mini_menu(kind));
-            (title, pinned, rows, graph.map(|g| g.2), items)
+            (title, pinned, rows, programs, graph.map(|g| g.2), items)
         };
         let header = div()
             .flex_shrink_0()
@@ -642,14 +740,15 @@ impl Render for Mini {
                     )
             }
             None => {
-                let empty = rows.is_empty();
+                let empty = rows.is_empty() && programs.is_empty();
                 let narrow = f32::from(window.viewport_size().width) < 230.;
                 let mut list = div()
                     .id("mini-rows")
                     .test_support()
                     .flex_1()
                     .min_h_0()
-                    .overflow_hidden()
+                    // 真的放不下（視窗拉小、螢幕不夠高）時捲動。
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .px(px(10.))
@@ -675,6 +774,7 @@ impl Render for Mini {
                         clock: None,
                         shades: Vec::new(),
                         note: None,
+                        events: Vec::new(),
                     };
                     let area = self.area(slot);
                     list = list.child(
@@ -682,7 +782,8 @@ impl Render for Mini {
                             .id(SharedString::from(format!("mini-{}", row.id)))
                             .test_support()
                             .flex_1()
-                            .min_h_0()
+                            .flex_shrink_0()
+                            .min_h(px(36.))
                             .flex()
                             .items_center()
                             .gap(px(8.))
@@ -708,6 +809,27 @@ impl Render for Mini {
                                 )
                             }),
                     );
+                }
+                for (id, heading, lines) in programs {
+                    list = list.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(SMALL))
+                            .text_color(colors.muted)
+                            .child(heading),
+                    );
+                    for (at, (name, value)) in lines.into_iter().enumerate() {
+                        list = list.child(
+                            div()
+                                .id(SharedString::from(format!("mini-{id}-{at}")))
+                                .test_support()
+                                .flex_shrink_0()
+                                .flex()
+                                .gap(px(8.))
+                                .child(line(name).flex_1().min_w_0())
+                                .child(div().flex_shrink_0().text_size(px(SMALL)).child(value)),
+                        );
+                    }
                 }
                 list.when(empty, |this| {
                     this.child(div().text_color(colors.muted).child("按右鍵選要看哪些項目"))

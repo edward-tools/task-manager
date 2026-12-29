@@ -7,14 +7,18 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tm_core::daylog::{MINUTE_MS, Minute, Program};
 use tm_core::format;
-use tm_core::timeline::{Blank, Range, Timeline};
+use tm_core::history::Busy;
+use tm_core::reading::DASH;
+use tm_core::timeline::{Blank, Range, Timeline, live_record};
 
-use super::performance::Device;
+use super::performance::{Device, busy_rows};
 use super::{Main, Page, now_ms};
 use crate::theme::{self, Palette, SMALL};
 use crate::ui::chart::{ChartSpec, Curve, Series, chart, nice_max};
 use crate::ui::{line, segment};
 
+/// 舊版的紀錄沒有這一項。
+const NOT_RECORDED: &str = "當時沒記";
 /// 看著長範圍時多久重讀一次。
 const RELOAD_MS: u64 = MINUTE_MS;
 
@@ -29,12 +33,14 @@ pub struct LongState {
     pub error: Option<SharedString>,
 }
 
-fn when(at_ms: u64) -> String {
+pub(super) fn when(at_ms: u64) -> String {
     tm_win::window::local_time(at_ms).unwrap_or_else(|| "—".to_owned())
 }
 
 /// 一條線：名稱、顏色、要不要塗滿、從紀錄讀哪個數字。
 type Line = (&'static str, Hsla, bool, fn(&Minute) -> Option<f64>);
+/// 匯出表裡數值的寫法。
+type Unit = fn(f64) -> String;
 
 fn gib(m: &Minute) -> Option<f64> {
     m.memory_in_use_bytes.map(|v| v / format::GIB)
@@ -76,6 +82,8 @@ impl Main {
         if fresh && !force {
             return;
         }
+        // 別的視窗記的提醒也跟著讀進來。
+        self.load_past_alerts();
         self.long.loading = Some(range);
         self.long.tried = Some((range, now));
         self.long.generation += 1;
@@ -295,6 +303,7 @@ impl Main {
             clock: Some(now),
             shades,
             note: blank_note,
+            events: self.alert_marks(now, span),
         };
         let down = area.clone();
         let moved = area.clone();
@@ -359,14 +368,7 @@ impl Main {
                 when(start),
                 when(end)
             )))
-            .child(
-                segment("unpick", "清除", false, colors)
-                    .test_support()
-                    .on_click(cx.listener(|m, _, _, cx| {
-                        m.perf.picked = None;
-                        cx.notify();
-                    })),
-            );
+            .child(self.picked_buttons(record.is_some(), colors, cx));
         let frame = div()
             .id("picked")
             .test_support()
@@ -404,28 +406,67 @@ impl Main {
             text(record.network_send_bits_per_second, bit_text),
             text(record.gpu_percent, percent_text),
         );
-        let column = |title: &'static str, list: &[Program], memory: bool| {
+        type Value = fn(f64) -> String;
+        let column = |title: &'static str, list: Option<&[Program]>, value: Value, none: &str| {
             let mut column = div().flex_1().min_w(px(220.)).child(
                 div()
                     .text_color(colors.muted)
                     .text_size(px(SMALL))
                     .child(title),
             );
+            let Some(list) = list.filter(|l| !l.is_empty()) else {
+                let text = if list.is_some() { none } else { NOT_RECORDED };
+                return column.child(
+                    div()
+                        .id("picked-none")
+                        .test_support()
+                        .child(text.to_owned()),
+                );
+            };
             for program in list {
-                let value = if memory {
-                    format::megabytes(program.value)
-                } else {
-                    format::percent(program.value)
-                };
                 column = column.child(
                     div()
                         .flex()
                         .gap(px(8.))
                         .child(line(program.name.clone()).flex_1())
-                        .child(value),
+                        .child(value(program.value)),
                 );
             }
             column
+        };
+        let columns = match self.perf.device {
+            Device::Disk(_) => vec![column(
+                "讀寫最多的程式（所有磁碟）",
+                record.top_disk.as_deref(),
+                format::disk_rate,
+                "那段時間沒有程式在讀寫磁碟。",
+            )],
+            Device::Network(_) => vec![column(
+                "收送最多的程式（所有介面卡）",
+                record.top_network.as_deref(),
+                format::network_rate,
+                "那段時間沒有程式在用網路。",
+            )],
+            Device::Gpu(_) => vec![column(
+                "GPU 最忙的程式",
+                record.top_gpu.as_deref(),
+                format::percent,
+                "那段時間沒有程式在用 GPU。",
+            )],
+            _ => vec![
+                column(
+                    "CPU 最高的程式",
+                    Some(&record.top_cpu),
+                    format::percent,
+                    DASH,
+                ),
+                column(
+                    "記憶體最多的程式",
+                    Some(&record.top_memory),
+                    format::megabytes,
+                    DASH,
+                ),
+            ],
         };
         let minutes = record.duration_ms().div_ceil(MINUTE_MS);
         frame
@@ -438,14 +479,167 @@ impl Main {
                         "這一段有約 {minutes} 分鐘的紀錄，數值是平均；程式沒進前幾名的時段算 0。"
                     )),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(24.))
-                    .child(column("CPU 最高的程式", &record.top_cpu, false))
-                    .child(column("記憶體最多的程式", &record.top_memory, true)),
-            )
+            .child(div().flex().flex_wrap().gap(px(24.)).children(columns))
             .into_any_element()
+    }
+
+    /// 點住那一刻右上角的「匯出」「清除」。
+    /// `export`：點住的地方有紀錄才給匯出。
+    pub(super) fn picked_buttons(
+        &self,
+        export: bool,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .gap(px(6.))
+            .children(export.then(|| {
+                segment("export-picked", "匯出", false, colors)
+                    .test_support()
+                    .on_click(cx.listener(|m, _, w, cx| m.export_picked(w, cx)))
+            }))
+            .child(
+                segment("unpick", "清除", false, colors)
+                    .test_support()
+                    .on_click(cx.listener(|m, _, _, cx| {
+                        m.perf.picked = None;
+                        cx.notify();
+                    })),
+            )
+    }
+
+    /// 點住的那一段：（起, 迄, 那一段的彙整）。30 分鐘裡是那一刻。
+    fn picked_record(&self) -> Option<(u64, u64, Minute)> {
+        let picked = self.perf.picked?;
+        if self.perf.range.is_stored() {
+            let timeline = &self
+                .long
+                .data
+                .as_ref()
+                .filter(|d| d.0 == self.perf.range)?
+                .2;
+            let (start, record) = timeline.slot_at(picked)?;
+            return Some((start, timeline.slot_end(start), record?.clone()));
+        }
+        let point = self.shown_history().at(picked)?;
+        Some((point.at_ms, point.at_ms, live_record(point)))
+    }
+
+    /// 匯出點住那一段的 CSV 內容：（表頭, 各列）。
+    pub fn picked_table(&self) -> Option<(Vec<String>, Vec<Vec<String>>)> {
+        let (start, end, record) = self.picked_record()?;
+        let header = ["開始時間", "結束時間", "項目", "程式", "數值"]
+            .map(str::to_owned)
+            .to_vec();
+        // 30 分鐘圖點的是某一秒，同一分鐘裡的兩點要分得出來。
+        let point = (!self.perf.range.is_stored())
+            .then(|| self.shown_history().at(start))
+            .flatten();
+        let stamp = |at| match point {
+            Some(_) => tm_win::window::local_time_seconds(at).unwrap_or_else(|| "—".to_owned()),
+            None => when(at),
+        };
+        let (from, to) = (stamp(start), stamp(end));
+        let mut rows = Vec::new();
+        let mut add = |item: &str, program: &str, value: String| {
+            rows.push(vec![
+                from.clone(),
+                to.clone(),
+                item.to_owned(),
+                program.to_owned(),
+                value,
+            ]);
+        };
+        let whole: [(&str, Option<f64>, Unit); 7] = [
+            ("CPU", record.cpu_percent, format::percent),
+            ("記憶體", record.memory_in_use_bytes, format::megabytes),
+            (
+                "磁碟讀取",
+                record.disk_read_bytes_per_second,
+                format::disk_rate,
+            ),
+            (
+                "磁碟寫入",
+                record.disk_write_bytes_per_second,
+                format::disk_rate,
+            ),
+            (
+                "網路接收",
+                record.network_receive_bits_per_second,
+                format::network_rate,
+            ),
+            (
+                "網路傳送",
+                record.network_send_bits_per_second,
+                format::network_rate,
+            ),
+            ("GPU", record.gpu_percent, format::percent),
+        ];
+        for (item, value, unit) in whole {
+            add(
+                item,
+                "整台電腦",
+                value.map_or_else(|| DASH.to_owned(), unit),
+            );
+        }
+        let missing = if self.perf.range.is_stored() {
+            NOT_RECORDED
+        } else {
+            "讀不到"
+        };
+        let lists: [(&str, Option<&Vec<Program>>, Unit); 5] = [
+            ("CPU", Some(&record.top_cpu), format::percent),
+            ("記憶體", Some(&record.top_memory), format::megabytes),
+            ("磁碟讀寫", record.top_disk.as_ref(), format::disk_rate),
+            (
+                "網路收送",
+                record.top_network.as_ref(),
+                format::network_rate,
+            ),
+            ("GPU", record.top_gpu.as_ref(), format::percent),
+        ];
+        let Some(point) = point else {
+            for (item, list, unit) in lists {
+                match list {
+                    Some(list) => {
+                        for program in list {
+                            add(item, &program.name, unit(program.value));
+                        }
+                    }
+                    None => add(item, missing, DASH.to_owned()),
+                }
+            }
+            return Some((header, rows));
+        };
+        // 30 分鐘圖：跟畫面列的是同一份。
+        let lists: [(&str, Option<&[Busy]>, Unit); 5] = [
+            ("CPU", Some(&point.busy_cpu), format::percent),
+            ("記憶體", Some(&point.busy_memory), format::megabytes),
+            ("磁碟讀寫", point.busy_disk.as_deref(), format::disk_rate),
+            (
+                "網路收送",
+                point.busy_network.as_deref(),
+                format::network_rate,
+            ),
+            ("GPU", point.busy_gpu.as_deref(), format::percent),
+        ];
+        for (item, list, unit) in lists {
+            match list {
+                Some(list) => {
+                    for (program, value) in busy_rows(list, unit) {
+                        add(item, &program, value);
+                    }
+                }
+                None => add(item, missing, DASH.to_owned()),
+            }
+        }
+        Some((header, rows))
+    }
+
+    fn export_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((header, rows)) = self.picked_table() {
+            self.save_csv("歷史紀錄", header, rows, window, cx);
+        }
     }
 }

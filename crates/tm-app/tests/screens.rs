@@ -16,7 +16,7 @@ use tm_app::{DataSource, Main, Options, Page};
 use tm_core::daylog::{MINUTE_MS, Minute, Program};
 use tm_core::fake::FakeActions;
 use tm_core::hotkey::Hotkey;
-use tm_core::settings::{Settings, Store, Theme};
+use tm_core::settings::{Settings, Store, Theme, TrayIcon};
 use tm_core::timeline::Range;
 use tm_win::tray::Event;
 
@@ -29,6 +29,7 @@ struct Told {
     /// 這組快捷鍵假裝被別的程式占用。
     occupied: Option<Hotkey>,
     owner: bool,
+    bar: Option<f32>,
 }
 
 #[derive(Clone, Default)]
@@ -55,7 +56,8 @@ impl Shell for FakeShell {
         self.told().icon = Some(visible);
     }
 
-    fn status(&mut self, tip: String, _: Option<f32>) {
+    fn status(&mut self, tip: String, bar: Option<f32>) {
+        self.told().bar = bar;
         self.told().tip = tip;
     }
 
@@ -346,6 +348,68 @@ fn the_small_window_shows_chosen_items_and_remembers_them(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn the_small_window_can_list_busiest_and_pinned_programs(cx: &mut TestAppContext) {
+    let dir = folder("mini-programs");
+    let mut app = open(cx, Page::Performance, Some(dir.clone()));
+    app.run(Command::MiniOpen);
+    let mut mini = app.mini();
+    assert!(!found(&mut mini, "mini-top-0"));
+    let height = |mini: &mut VisualTestContext| {
+        mini.run_until_parked();
+        mini.update(|window, cx| {
+            window.render_frame(cx);
+            f32::from(window.bounds().size.height)
+        })
+    };
+    let before = height(&mut mini);
+    app.run(Command::MiniExtra("top"));
+    found(&mut mini, "mini-top-0");
+    assert_eq!(height(&mut mini), before + 88.);
+    mini.simulate_resize(gpui_kit::size(gpui_kit::px(260.), gpui_kit::px(60.)));
+    for id in ["mini-top-0", "mini-top-1", "mini-top-2"] {
+        assert!(found(&mut mini, id), "{id}");
+    }
+    assert!(!found(&mut mini, "mini-top-3"));
+    app.run(Command::MiniExtra("pinned"));
+    assert!(found(&mut mini, "mini-pinned-0"));
+    let shown = saved(&dir).mini;
+    assert!(shown.top && shown.pinned);
+    // 拉得比清單還矮：關掉再開一樣高，不會愈開愈高。
+    mini.simulate_resize(gpui_kit::size(gpui_kit::px(260.), gpui_kit::px(150.)));
+    app.run(Command::MiniClose);
+    app.run(Command::MiniOpen);
+    let mut mini = app.mini();
+    assert_eq!(height(&mut mini), 150.);
+    // 清單關掉後不會小於下限；這樣存下來的再開也一樣。
+    app.run(Command::MiniExtra("top"));
+    app.run(Command::MiniExtra("pinned"));
+    assert!(!found(&mut mini, "mini-pinned-0"));
+    assert_eq!(height(&mut mini), 130.);
+    app.run(Command::MiniClose);
+    app.run(Command::MiniOpen);
+    let mut mini = app.mini();
+    assert_eq!(height(&mut mini), 130.);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui_kit::test]
+fn the_tray_bar_shows_the_chosen_number(cx: &mut TestAppContext) {
+    let dir = folder("tray-icon");
+    let mut app = open(cx, Page::Settings, Some(dir.clone()));
+    let shell = FakeShell::owner();
+    app.attach(&shell);
+    let cpu = shell.told().bar;
+    app.update(|m, _, cx| m.set_tray_icon(TrayIcon::Memory, cx));
+    let memory = shell.told().bar;
+    assert!(memory.is_some() && memory != cpu, "{cpu:?} {memory:?}");
+    assert!(!shell.told().tip.contains("GPU"));
+    app.update(|m, _, cx| m.set_tray_icon(TrayIcon::Gpu, cx));
+    assert!(shell.told().tip.contains("\nGPU "));
+    assert_eq!(saved(&dir).tray_icon, TrayIcon::Gpu);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui_kit::test]
 fn closing_the_small_window_by_itself_is_noticed(cx: &mut TestAppContext) {
     let mut app = open(cx, Page::Performance, None);
     app.run(Command::MiniOpen);
@@ -376,6 +440,50 @@ fn graph_summary_is_only_the_chart_and_a_double_click_returns(cx: &mut TestAppCo
     app.wait_for(|app| app.read(|m| m.mini_kind().is_none()));
     assert_eq!(app.read(|m| m.perf.summary), Summary::Off);
     assert!(app.exists("perf-detail"));
+}
+
+/// 磁碟卡片點某一刻只列讀寫最多的程式；舊紀錄寫「當時沒記」；匯出的是那一段。
+#[gpui_kit::test]
+fn a_picked_moment_lists_the_programs_for_the_card_and_exports_them(cx: &mut TestAppContext) {
+    let dir = folder("picked");
+    write_history(&dir);
+    let mut app = open(cx, Page::Performance, Some(dir.clone()));
+    app.run(Command::Device(Device::Disk(0)));
+    app.click("span-30");
+    // 30 分鐘的圖右邊是現在：點 30 秒前。
+    let chart = app
+        .cx
+        .update(|window, _| window.find(("chart", 0usize)).bounds());
+    let at = point(
+        chart.right() - chart.size.width * (30. / 1800.),
+        chart.center().y,
+    );
+    app.cx.simulate_click(at, Modifiers::default());
+    app.settle();
+    assert!(app.exists("export-picked"));
+    assert!(!app.exists("picked-no-data"));
+    let (header, rows) = app.read(|m| m.picked_table()).unwrap();
+    assert_eq!(header, ["開始時間", "結束時間", "項目", "程式", "數值"]);
+    assert!(
+        rows.iter()
+            .any(|r| r[2] == "磁碟讀寫" && r[4].ends_with("MB/秒"))
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r[2] == "網路收送" && r[4].ends_with("Mbps"))
+    );
+    assert!(rows.iter().any(|r| r[2] == "GPU" && r[3] == "整台電腦"));
+    app.click("unpick");
+    app.click("span-day");
+    app.wait_for(|app| app.exists("long-since"));
+    app.click_hours_ago(6.5);
+    assert!(app.exists("picked-none"));
+    let (_, rows) = app.read(|m| m.picked_table()).unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r[2] == "磁碟讀寫" && r[3] == "當時沒記" && r[4] == "—")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 六到七小時前開過一小時，之後關著。
@@ -442,6 +550,8 @@ fn day_history_reads_the_files_and_leaves_closed_time_empty(cx: &mut TestAppCont
 
     app.click_hours_ago(12.);
     assert!(app.exists("picked-no-data"));
+    // 沒有紀錄的地方沒得匯出。
+    assert!(app.exists("unpick") && !app.exists("export-picked"));
     app.click_hours_ago(6.5);
     assert!(app.exists("picked"));
     assert!(!app.exists("picked-no-data"));

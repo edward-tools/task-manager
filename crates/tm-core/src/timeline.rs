@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::daylog::{self, MINUTE_MS, Minute};
-use crate::history::{History, Point};
+use crate::history::{Busy, History, Point};
 use crate::model::counted;
 
 /// 長範圍分成幾格：24 小時一格 3 分鐘、7 天 21 分鐘、30 天 90 分鐘。
@@ -109,26 +109,13 @@ pub fn live_record(point: &Point) -> Minute {
         })
     };
     let trace = &point.perf;
-    let programs = |list: &[crate::history::Busy], cpu: bool| {
-        let mut merged: Vec<daylog::Program> = Vec::new();
-        for busy in list {
-            let value = if cpu {
-                busy.cpu.get().map(|v| f64::from(*v))
-            } else {
-                busy.memory.get().map(|v| *v as f64)
-            };
-            let Some(value) = value else { continue };
-            match merged.iter_mut().find(|p| *p.name == *busy.name) {
-                Some(program) => program.value += value,
-                None => merged.push(daylog::Program {
-                    name: busy.name.to_string(),
-                    value,
-                }),
-            }
-        }
-        merged.sort_by(|a, b| b.value.total_cmp(&a.value));
-        merged.truncate(daylog::TOP);
-        merged
+    let programs = |list: &[Busy]| {
+        list.iter()
+            .map(|busy| daylog::Program {
+                name: busy.name.to_string(),
+                value: busy.value,
+            })
+            .collect::<Vec<_>>()
     };
     Minute {
         at_ms: point.at_ms,
@@ -150,8 +137,11 @@ pub fn live_record(point: &Point) -> Minute {
             .filter_map(|g| g.usage)
             .reduce(f32::max)
             .map(f64::from),
-        top_cpu: programs(&point.busy_cpu, true),
-        top_memory: programs(&point.busy_memory, false),
+        top_cpu: programs(&point.busy_cpu),
+        top_memory: programs(&point.busy_memory),
+        top_disk: point.busy_disk.as_deref().map(programs),
+        top_network: point.busy_network.as_deref().map(programs),
+        top_gpu: point.busy_gpu.as_deref().map(programs),
         slept_ms: point.slept_ms,
         started: point.started,
     }

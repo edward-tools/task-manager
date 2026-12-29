@@ -1,25 +1,40 @@
 //! 最近 30 分鐘：效能快照加上每一刻最忙的幾個程式。
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::model::{
-    AcceleratorSample, GpuEngineId, PerfSample, Process, ProcessKey, ProcessKind, Snapshot, Text,
+    AcceleratorSample, GpuEngineId, PerfSample, Process, ProcessKind, Snapshot, Text,
 };
 use crate::rate::{MAX_GAP_MS, covered_ms};
 use crate::reading::Reading;
+use crate::rows::combined_gpu;
 
 /// 保留多久。
 pub const SPAN_MS: u64 = 30 * 60 * 1000;
 /// 每一刻記幾個最忙的。
 pub const TOP: usize = 6;
 
+/// 清單的一列：同名的一般程序合起來。
 #[derive(Clone, Debug)]
 pub struct Busy {
-    pub key: ProcessKey,
     pub name: Text,
-    pub cpu: Reading<f32>,
-    pub memory: Reading<u64>,
+    /// 同名程序有幾個。
+    pub processes: usize,
+    /// 這份清單那一欄的合計：CPU、GPU 百分比，記憶體位元組，磁碟每秒位元組，
+    /// 網路每秒位元。
+    pub value: f64,
+}
+
+impl Busy {
+    /// 兩個程序以上在名稱後面寫幾個。
+    pub fn label(&self) -> String {
+        if self.processes > 1 {
+            format!("{} ({})", self.name, self.processes)
+        } else {
+            self.name.to_string()
+        }
+    }
 }
 
 /// 曲線只要數字：整份效能快照（名稱、位址、統計表）留 30 分鐘太占記憶體。
@@ -123,6 +138,10 @@ pub struct Point {
     pub perf: Trace,
     pub busy_cpu: Vec<Busy>,
     pub busy_memory: Vec<Busy>,
+    /// 磁碟、網路、GPU 有在用的；`None`＝那一刻一個程式的數字都讀不到。
+    pub busy_disk: Option<Vec<Busy>>,
+    pub busy_network: Option<Vec<Busy>>,
+    pub busy_gpu: Option<Vec<Busy>>,
 }
 
 /// 複製很便宜：點是共用的，只複製指標（「AI 連線」就是這樣拿同一份資料）。
@@ -133,31 +152,78 @@ pub struct History {
     pushed: bool,
 }
 
-/// 取前幾名；拿不到值的不列。
-fn top<K: PartialOrd + Copy>(
-    processes: &[Process],
-    key: impl Fn(&Process) -> Option<K>,
-) -> Vec<Busy> {
-    let mut best: Vec<(K, &Process)> = Vec::with_capacity(TOP + 1);
-    for process in processes
-        .iter()
-        .filter(|p| p.info.kind == ProcessKind::Normal)
-    {
-        let Some(k) = key(process) else { continue };
-        let at = best.partition_point(|(other, _)| *other >= k);
-        if at < TOP {
-            best.insert(at, (k, process));
-            best.truncate(TOP);
+/// 同名的一般程序。
+type Named<'a> = Vec<(&'a Text, Vec<&'a Process>)>;
+
+fn by_name(processes: &[Process]) -> Named<'_> {
+    let mut groups: HashMap<&Text, Vec<&Process>> = HashMap::new();
+    for process in processes {
+        if process.info.kind == ProcessKind::Normal {
+            groups.entry(&process.info.name).or_default().push(process);
         }
     }
-    best.into_iter()
-        .map(|(_, p)| Busy {
-            key: p.key,
-            name: p.info.name.clone(),
-            cpu: p.cpu,
-            memory: p.memory,
+    groups.into_iter().collect()
+}
+
+/// 照名稱合計排出前幾名。
+fn top(groups: &Named<'_>, total: impl Fn(&[&Process]) -> Option<f64>) -> Vec<Busy> {
+    let mut ranked: Vec<Busy> = groups
+        .iter()
+        .filter_map(|(name, members)| {
+            Some(Busy {
+                value: total(members)?,
+                name: (*name).clone(),
+                processes: members.len(),
+            })
         })
-        .collect()
+        .collect();
+    ranked.sort_by(|a, b| {
+        b.value
+            .total_cmp(&a.value)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    ranked.truncate(TOP);
+    ranked
+}
+
+fn summed(members: &[&Process], own: impl Fn(&Process) -> Option<f64>) -> Option<f64> {
+    members
+        .iter()
+        .filter_map(|p| own(p))
+        .fold(None, |a, b| Some(a.unwrap_or(0.0) + b))
+}
+
+/// 有在用（大於 0）的前幾名；一個程式的數字都讀不到是 `None`。
+fn active(
+    groups: &Named<'_>,
+    readable: impl Fn(&Process) -> Option<f64>,
+    total: impl Fn(&[&Process]) -> Option<f64>,
+) -> Option<Vec<Busy>> {
+    groups
+        .iter()
+        .flat_map(|(_, members)| members)
+        .any(|p| readable(p).is_some())
+        .then(|| top(groups, |m| total(m).filter(|v| *v > 0.0)))
+}
+
+fn cpu_of(p: &Process) -> Option<f64> {
+    p.cpu.get().map(|v| f64::from(*v))
+}
+
+fn memory_of(p: &Process) -> Option<f64> {
+    p.memory.get().map(|v| *v as f64)
+}
+
+fn disk_of(p: &Process) -> Option<f64> {
+    p.disk.get().map(|v| *v as f64)
+}
+
+fn network_of(p: &Process) -> Option<f64> {
+    p.network.get().map(|v| *v as f64)
+}
+
+fn gpu_of(p: &Process) -> Option<f64> {
+    p.gpu.get().map(|v| f64::from(*v))
 }
 
 impl History {
@@ -174,6 +240,12 @@ impl History {
             .points
             .back()
             .is_some_and(|last| snapshot.restarted || snapshot.at_ms - last.at_ms > MAX_GAP_MS);
+        let named = by_name(&snapshot.processes);
+        let gpu_total = |members: &[&Process]| {
+            combined_gpu(members.iter().map(|p| (p.gpu, &*p.gpu_engines)))
+                .get()
+                .copied()
+        };
         self.points.push_back(Arc::new(Point {
             at_ms: snapshot.at_ms,
             covered_ms: covered_ms(
@@ -185,8 +257,11 @@ impl History {
             slept_ms: snapshot.slept_ms,
             started: !std::mem::replace(&mut self.pushed, true),
             perf: Trace::new(&snapshot.perf),
-            busy_cpu: top(&snapshot.processes, |p| p.cpu.get().copied()),
-            busy_memory: top(&snapshot.processes, |p| p.memory.get().copied()),
+            busy_cpu: top(&named, |m| summed(m, cpu_of)),
+            busy_memory: top(&named, |m| summed(m, memory_of)),
+            busy_disk: active(&named, disk_of, |m| summed(m, disk_of)),
+            busy_network: active(&named, network_of, |m| summed(m, network_of)),
+            busy_gpu: active(&named, gpu_of, gpu_total),
         }));
         let oldest = snapshot.at_ms.saturating_sub(SPAN_MS);
         // 30 分鐘外最近的那一點留著：圖的線要從左邊緣進來。其他地方看不到它。
@@ -313,6 +388,37 @@ mod tests {
     }
 
     #[test]
+    fn a_program_of_many_processes_is_ranked_by_what_they_add_up_to() {
+        let mut processes: Vec<Process> = (1..=6)
+            .map(|i| {
+                let mut p = crate::rows::tests::process(i, 1, None, &format!("solo{i}"));
+                p.cpu = Reading::Value(10.0 + i as f32);
+                p
+            })
+            .collect();
+        processes.extend((10..20).map(|i| {
+            let mut p = crate::rows::tests::process(i, 1, None, "many");
+            p.cpu = Reading::Value(5.0);
+            p
+        }));
+        let mut history = History::default();
+        history.push(&Snapshot {
+            at_ms: 1000,
+            processes,
+            ..Snapshot::default()
+        });
+        let point = history.at(1000).unwrap();
+        assert_eq!(point.busy_cpu.len(), TOP);
+        let first = &point.busy_cpu[0];
+        assert_eq!(
+            (&*first.name, first.value, first.processes),
+            ("many", 50.0, 10)
+        );
+        assert_eq!(first.label(), "many (10)");
+        assert_eq!(point.busy_cpu[1].label(), "solo6");
+    }
+
+    #[test]
     fn keeps_thirty_minutes_and_top_busy() {
         let mut history = History::default();
         for second in 0..2000 {
@@ -321,8 +427,13 @@ mod tests {
         assert_eq!(history.len(), 1801);
         let point = history.at(1_500_400).unwrap();
         assert_eq!(point.at_ms, 1_500_000);
-        let pids: Vec<u32> = point.busy_cpu.iter().map(|b| b.key.pid).collect();
-        assert_eq!(pids, [9, 8, 7, 6, 5, 4]);
+        // 同名的十個合成一列；讀不到的那個也算在程序數裡。
+        let busy: Vec<(String, f64)> = point
+            .busy_cpu
+            .iter()
+            .map(|b| (b.label(), b.value))
+            .collect();
+        assert_eq!(busy, [("a (10)".to_owned(), 45.0)]);
         let series = history.series(60_000, |_| None);
         assert_eq!(series.len(), 61);
         assert_eq!(series[0], (60.0, None));

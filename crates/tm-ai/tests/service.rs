@@ -453,6 +453,25 @@ fn history_covers_live_seconds_and_stored_minutes() {
     assert_eq!(week["points"][0]["at_unix_ms"], day_ago);
     let few = data(service.handle(&ask("history", json!({"limit": 2}))));
     assert!(few["points"].as_array().unwrap().len() <= 2);
+    // 畫面在記曲線的程式，process 一併給。
+    let processes = world.lock().unwrap().processes.clone();
+    let who = tm_core::curves::Who::of(&processes[0]);
+    let curves = Arc::new(std::sync::Mutex::new(tm_core::curves::Curves::default()));
+    let watched = Snapshot {
+        at_ms: now,
+        processes,
+        ..Snapshot::default()
+    };
+    let plain = data(service.handle(&ask("process", json!({"pid": 100}))));
+    assert!(plain["curve"].is_null());
+    // 接上之後，畫面再記的不用另外送。
+    service.share_curves(curves.clone());
+    curves
+        .lock()
+        .unwrap()
+        .record(&watched, std::slice::from_ref(&who), None);
+    let followed = data(service.handle(&ask("process", json!({"pid": 100}))));
+    assert_eq!(followed["curve"][0]["cpu_percent"], 50.0);
     let moment = data(service.handle(&ask("history", json!({"at_unix_ms": day_ago + 500}))));
     assert_eq!(moment["point"]["cpu_percent"], 40.0);
     let nothing = data(service.handle(&ask("history", json!({"at_unix_ms": day_ago - 3_600_000}))));

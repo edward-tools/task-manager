@@ -5,6 +5,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 use tm_core::action::{Action, ActionError, Done, ServiceOp, SessionOp, Target, Tool, WindowOp};
 use tm_core::action::{Warning, pick_warning};
+use tm_core::curves::Who;
 use tm_core::rows::{self, Field};
 use tm_core::{
     HistoryKind, Priority, Process, ProcessInfo, ProcessKey, Service, ServiceState, StartupItem,
@@ -302,6 +303,20 @@ impl Main {
             [key] => Some(key),
             _ => None,
         }
+    }
+
+    /// 看曲線的對象：選一個，或選到的全是同一個執行檔（收合的同名列）。
+    fn curve_target(&self, cx: &App) -> Option<ProcessKey> {
+        let keys = self.targets(cx);
+        let first = *keys.first()?;
+        if keys.len() > 1 {
+            let who = Who::of(self.process(first)?);
+            let same = |k: &ProcessKey| self.process(*k).is_some_and(|p| who.matches(p));
+            if !matches!(who, Who::Path(_)) || !keys.iter().all(same) {
+                return None;
+            }
+        }
+        Some(first)
     }
 
     /// 有視窗可以切換的那一個：自己沒有就找子程序。
@@ -877,6 +892,10 @@ impl Main {
         items.extend([
             Item::Separator,
             item("移至詳細資料", single.map(Command::GoToDetails)),
+            item(
+                "看這個程式的曲線",
+                self.curve_target(cx).map(Command::ShowCurve),
+            ),
         ]);
         items.extend(self.shell_items(cx));
         items
@@ -913,6 +932,10 @@ impl Main {
             item("設定優先順序", single.map(Command::PriorityMenu)),
             item("設定親和性", single.map(Command::Affinity)),
             Item::Separator,
+            item(
+                "看這個程式的曲線",
+                self.curve_target(cx).map(Command::ShowCurve),
+            ),
             item("分析等待鏈結", single.map(Command::WaitChain)),
             self.debug_item(single),
             item("UAC 模擬", uac_action).checked(uac == Some(true)),

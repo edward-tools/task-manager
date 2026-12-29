@@ -285,7 +285,8 @@ impl Main {
                 self.apply_hotkey(cx);
             }
             self.sync_shell(cx);
-            cx.notify();
+            self.refresh_view(cx);
+            self.notify_mini(cx);
         }
         self.pump_ai(window, cx);
     }
@@ -419,7 +420,7 @@ impl Main {
 
     /// 內容卡片頂端的「AI 要求」與提醒。
     pub(super) fn message_bars(&self, colors: Palette, cx: &mut Context<Self>) -> Vec<Div> {
-        let bar = |id: &'static str, text: String, color: Hsla| {
+        let bar = |id: &'static str, content: AnyElement, height: f32, color: Hsla| {
             div()
                 .flex_shrink_0()
                 .flex()
@@ -439,10 +440,10 @@ impl Main {
                         .id(id)
                         .flex_1()
                         .min_w_0()
-                        .max_h(px(72.))
+                        .max_h(px(height))
                         .overflow_y_scroll()
                         .test_support()
-                        .child(text),
+                        .child(content),
                 )
         };
         let dismiss = |id: &'static str| {
@@ -452,6 +453,11 @@ impl Main {
                 .test_support()
         };
         let mut bars = Vec::new();
+        if matches!(self.page, super::Page::Processes | super::Page::Performance)
+            && let Some(line) = self.slow_line(cx)
+        {
+            bars.push(bar("slow-line", line, 72., colors.warning));
+        }
         if !self.ai.notes.is_empty() {
             // 裡面有別人取的名稱：看不見的控制字元先換掉。
             let lines: Vec<SharedString> = self
@@ -460,16 +466,25 @@ impl Main {
                 .iter()
                 .map(|(_, l)| crate::ui::clean(l.clone(), false))
                 .collect();
-            bars.push(bar("ai-note", lines.join("\n"), colors.accent).child(
+            let text = lines.join("\n").into_any_element();
+            bars.push(bar("ai-note", text, 72., colors.accent).child(
                 dismiss("ai-note-ok").on_click(cx.listener(|m, _, _, cx| {
                     m.ai.notes.clear();
                     cx.notify();
                 })),
             ));
         }
-        if let Some(text) = self.alert_text() {
+        if self.alert_text().is_some() {
+            let lines = self.alert_lines(colors, cx).into_any_element();
             bars.push(
-                bar("alert-note", text, colors.warning)
+                bar("alert-note", lines, 112., colors.warning)
+                    .child(
+                        popup::button("alert-past", "過去的提醒", false, colors)
+                            .h(px(24.))
+                            .tab_index(0)
+                            .test_support()
+                            .on_click(cx.listener(|m, _, w, cx| m.past_alerts(w, cx))),
+                    )
                     .child(
                         popup::button("alert-open", "查看", false, colors)
                             .h(px(24.))

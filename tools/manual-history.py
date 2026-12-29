@@ -34,6 +34,20 @@ def record(at, level, **extra):
             {"name": "Visual Studio Code", "value": round(cpu * 0.2, 1)},
         ],
         "top_memory": [{"name": "ComfyUI", "value": 2.4 * 1024**3}],
+        "top_disk": [
+            {"name": "Visual Studio Code", "value": cpu * 70_000},
+            {"name": "Google Chrome", "value": cpu * 40_000},
+            {"name": "LM Studio", "value": cpu * 15_000},
+        ],
+        "top_network": [
+            {"name": "Google Chrome", "value": cpu * 240_000},
+            {"name": "LINE", "value": cpu * 70_000},
+            {"name": "Microsoft Edge", "value": cpu * 30_000},
+        ],
+        "top_gpu": [
+            {"name": "ComfyUI", "value": round(cpu * 0.35, 1)},
+            {"name": "Google Chrome", "value": round(cpu * 0.1, 1)},
+        ],
     }
     base.update(extra)
     return base
@@ -70,6 +84,15 @@ def main():
     span(now - 2 * hour + MINUTE, now - 31 * MINUTE, 40)
 
     (folder / "pauses.jsonl").write_text(f"[{paused[0]},{paused[1]}]\n", encoding="utf-8", newline="\n")
+
+    # 過去的提醒：清單與圖上的記號用。
+    alerts = [
+        (now - int(9.2 * hour), "記憶體不足：已使用 92%，已超過 30 秒。占最多：llama.cpp 伺服器 4.5 GB、ComfyUI 2.6 GB"),
+        (now - 4 * hour, "CPU 使用率 93%，已超過 30 秒"),
+        (now - 90 * MINUTE, "llama.cpp 伺服器（PID 1056）使用記憶體 4.6 GB，已超過 30 秒"),
+    ]
+    text = "".join(json.dumps({"at_ms": at, "text": line}, ensure_ascii=False) + "\n" for at, line in alerts)
+    (folder / "alerts.jsonl").write_text(text, encoding="utf-8", newline="\n")
 
     days = {}
     for row in rows:

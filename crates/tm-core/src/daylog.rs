@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -17,9 +17,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{ProcessKind, Snapshot, Text};
+use crate::model::{Process, ProcessKind, Snapshot, Text};
 use crate::rate::covered_ms;
 use crate::reading::Reading;
+use crate::rows::combined_gpu;
 
 pub const MINUTE_MS: u64 = 60_000;
 const DAY_MS: u64 = 86_400_000;
@@ -63,6 +64,14 @@ pub struct Minute {
     pub gpu_percent: Option<f64>,
     pub top_cpu: Vec<Program>,
     pub top_memory: Vec<Program>,
+    /// 磁碟（每秒位元組）、網路（每秒位元）、GPU（百分比）用最多的。
+    /// `None`＝那時沒記（舊版的紀錄），或一個程式的數字都讀不到。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_disk: Option<Vec<Program>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_network: Option<Vec<Program>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_gpu: Option<Vec<Program>>,
     /// 這一分鐘的紀錄開始前電腦睡了多久（毫秒）。
     #[serde(skip_serializing_if = "is_zero")]
     pub slept_ms: u64,
@@ -117,10 +126,19 @@ pub struct Aggregator {
     slept: u64,
     totals: [Mean; 7],
     programs: HashMap<Text, Sums>,
+    /// 磁碟、網路、GPU 各自有讀到程式數字的時間：它們平均的分母。
+    read: [u64; 3],
 }
 
-/// 一個名稱的 (CPU 總和, 記憶體總和)。
-type Sums = (Option<f64>, Option<f64>);
+/// 一個名稱各項的總和；讀不到的是 `None`。
+#[derive(Default)]
+struct Sums {
+    cpu: Option<f64>,
+    memory: Option<f64>,
+    disk: Option<f64>,
+    network: Option<f64>,
+    gpu: Option<f64>,
+}
 
 /// 把讀得到的加起來；一個都讀不到是 `None`。
 fn known(values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
@@ -174,14 +192,41 @@ impl Aggregator {
         for (mean, value) in self.totals.iter_mut().zip(values) {
             mean.add_weighted(value, weight);
         }
+        // 同名程序的 GPU 照實體引擎合計，再記進這一分鐘。
+        let mut graphics: HashMap<&str, Vec<&Process>> = HashMap::new();
+        let mut read = [false; 3];
         for process in &snapshot.processes {
             if process.info.kind != ProcessKind::Normal {
                 continue;
             }
             let entry = self.programs.entry(process.info.name.clone()).or_default();
             let scaled = |value: Option<f64>| value.map(|v| v * weight as f64);
-            add(&mut entry.0, scaled(percent(process.cpu)));
-            add(&mut entry.1, scaled(bytes(process.memory)));
+            add(&mut entry.cpu, scaled(percent(process.cpu)));
+            add(&mut entry.memory, scaled(bytes(process.memory)));
+            add(&mut entry.disk, scaled(bytes(process.disk)));
+            add(&mut entry.network, scaled(bytes(process.network)));
+            read[0] |= process.disk.get().is_some();
+            read[1] |= process.network.get().is_some();
+            if let Some(value) = percent(process.gpu) {
+                read[2] = true;
+                if value > 0.0 {
+                    graphics
+                        .entry(&*process.info.name)
+                        .or_default()
+                        .push(process);
+                } else {
+                    add(&mut entry.gpu, Some(0.0));
+                }
+            }
+        }
+        for (name, list) in graphics {
+            let used = combined_gpu(list.into_iter().map(|p| (p.gpu, &*p.gpu_engines)));
+            if let Some(entry) = self.programs.get_mut(name) {
+                add(&mut entry.gpu, used.get().map(|v| v * weight as f64));
+            }
+        }
+        for (time, found) in self.read.iter_mut().zip(read) {
+            *time += if found { weight } else { 0 };
         }
         done
     }
@@ -193,6 +238,7 @@ impl Aggregator {
         let covered = std::mem::take(&mut self.covered);
         let totals = std::mem::take(&mut self.totals);
         let programs = std::mem::take(&mut self.programs);
+        let [disk_ms, network_ms, gpu_ms] = std::mem::take(&mut self.read);
         let top = |pick: fn(&Sums) -> Option<f64>| {
             let mut list: Vec<Program> = programs
                 .iter()
@@ -208,6 +254,26 @@ impl Aggregator {
             list.truncate(TOP);
             list
         };
+        // 磁碟、網路、GPU：只記真的有在用的，數字取到看得見的位數就好（檔案小很多）；
+        // 一個都讀不到是 `None`。
+        let busy = |pick: fn(&Sums) -> Option<f64>, digits: f64, time: u64| {
+            programs.values().any(|s| pick(s).is_some()).then(|| {
+                let mut list: Vec<Program> = programs
+                    .iter()
+                    .filter_map(|(name, sums)| {
+                        let value = pick(sums)? / time.max(1) as f64;
+                        Some(Program {
+                            name: name.to_string(),
+                            value: (value * digits).round() / digits,
+                        })
+                    })
+                    .filter(|p| p.value > 0.0)
+                    .collect();
+                list.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.name.cmp(&b.name)));
+                list.truncate(TOP);
+                list
+            })
+        };
         Some(Minute {
             at_ms: minute * MINUTE_MS,
             samples,
@@ -219,8 +285,11 @@ impl Aggregator {
             network_send_bits_per_second: totals[4].get(),
             network_receive_bits_per_second: totals[5].get(),
             gpu_percent: totals[6].get(),
-            top_cpu: top(|s| s.0),
-            top_memory: top(|s| s.1),
+            top_cpu: top(|s| s.cpu),
+            top_memory: top(|s| s.memory),
+            top_disk: busy(|s| s.disk, 1.0, disk_ms),
+            top_network: busy(|s| s.network, 1.0, network_ms),
+            top_gpu: busy(|s| s.gpu, 10.0, gpu_ms),
             slept_ms: std::mem::take(&mut self.slept),
             started: false,
         })
@@ -320,28 +389,31 @@ impl Writer {
         })
     }
 
-    fn write(&mut self, records: &[Minute], now: u64) -> io::Result<()> {
-        let mut days: Vec<(u64, Vec<Minute>)> = Vec::new();
+    /// 寫成功的才從 `pending` 拿掉，寫不進去的下次再寫。
+    fn write(&mut self, pending: &mut Vec<Minute>, now: u64) -> io::Result<()> {
         // 系統時間往回調時照常記；重疊的分鐘由 [`read`] 挑一筆。
-        for record in records {
-            let day = record.at_ms / DAY_MS;
-            match days.last_mut() {
-                Some((last, list)) if *last == day => list.push(record.clone()),
-                _ => days.push((day, vec![record.clone()])),
-            }
-        }
-        for (day, list) in days {
-            let mut file = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(self.folder.join(format!("day-{day}.jsonl")))?;
-            file.write_all(&lines(&list)?)?;
+        while let Some(day) = pending.first().map(|r| r.at_ms / DAY_MS) {
+            let count = pending
+                .iter()
+                .take_while(|r| r.at_ms / DAY_MS == day)
+                .count();
+            append(
+                &self.folder.join(format!("day-{day}.jsonl")),
+                &lines(&pending[..count])?,
+            )?;
+            pending.drain(..count);
         }
         self.prune(now)
     }
 
     /// 超過 30 天的、超過大小上限的舊檔刪掉。改名保留的壞檔一樣算。
     fn prune(&self, now: u64) -> io::Result<()> {
+        // 過去的提醒跟紀錄一起清；一邊失敗不擋另一邊。
+        let past = crate::alert::prune_past(&self.folder, now);
+        self.prune_days(now).and(past)
+    }
+
+    fn prune_days(&self, now: u64) -> io::Result<()> {
         let oldest = (now / DAY_MS).saturating_sub(KEEP_DAYS);
         let mut files: Vec<(u64, PathBuf, u64)> = fs::read_dir(&self.folder)?
             .flatten()
@@ -370,6 +442,40 @@ impl Writer {
         }
         Ok(())
     }
+}
+
+/// 接在檔尾。上次寫到一半留下的殘行先截掉；這次沒寫完也退回原來的長度。
+fn append(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    let mut end = file.seek(SeekFrom::End(0))?;
+    if end > 0 {
+        let mut last = [0];
+        file.seek(SeekFrom::Start(end - 1))?;
+        file.read_exact(&mut last)?;
+        if last != *b"\n" {
+            let mut all = Vec::new();
+            file.seek(SeekFrom::Start(0))?;
+            file.read_to_end(&mut all)?;
+            let start = all.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+            // 只差換行的完整紀錄補上換行留著；殘缺的才截掉。
+            if serde_json::from_slice::<Minute>(&all[start..]).is_ok_and(|m| m.at_ms > 0) {
+                file.write_all(b"\n")?;
+                end += 1;
+            } else {
+                end = start as u64;
+                file.set_len(end)?;
+            }
+        }
+    }
+    file.seek(SeekFrom::Start(end))?;
+    file.write_all(bytes).inspect_err(|_| {
+        let _ = file.set_len(end);
+    })
 }
 
 enum Message {
@@ -454,11 +560,10 @@ impl Recorder {
                         writer = open(&folder, size_limit, &mut problem);
                     }
                     if let Some(writer) = &mut writer
-                        && let Err(error) = writer.write(&pending, now_ms())
+                        && let Err(error) = writer.write(&mut pending, now_ms())
                     {
                         problem = Some(format!("跨日歷史寫不進去：{error}"));
                     }
-                    pending.clear();
                 }
                 if problem.is_some() {
                     *shared.lock().unwrap_or_else(PoisonError::into_inner) = problem;
@@ -718,6 +823,20 @@ pub fn downsample(records: Vec<Minute>, bucket_ms: u64, limit: usize) -> Vec<Min
         .collect()
 }
 
+/// 總和除以時間，由大到小取前 [`TOP`] 個。
+fn ranked(sums: HashMap<&str, f64>, covered: f64) -> Vec<Program> {
+    let mut list: Vec<Program> = sums
+        .into_iter()
+        .map(|(name, sum)| Program {
+            name: name.to_owned(),
+            value: sum / covered,
+        })
+        .collect();
+    list.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.name.cmp(&b.name)));
+    list.truncate(TOP);
+    list
+}
+
 pub(crate) fn merge(group: &[Minute]) -> Minute {
     let mean = |pick: fn(&Minute) -> Option<f64>| {
         let mut mean = Mean::default();
@@ -738,16 +857,26 @@ pub(crate) fn merge(group: &[Minute]) -> Minute {
                 *sums.entry(&program.name).or_default() += program.value * weight;
             }
         }
-        let mut list: Vec<Program> = sums
-            .into_iter()
-            .map(|(name, sum)| Program {
-                name: name.to_owned(),
-                value: sum / covered,
-            })
+        ranked(sums, covered)
+    };
+    // 沒記過這一項的紀錄不算進分母；整段都沒記就維持「沒記」。
+    let recorded = |pick: fn(&Minute) -> Option<&Vec<Program>>| {
+        let have: Vec<(&Minute, &[Program])> = group
+            .iter()
+            .filter_map(|r| Some((r, pick(r)?.as_slice())))
             .collect();
-        list.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.name.cmp(&b.name)));
-        list.truncate(TOP);
-        list
+        (!have.is_empty()).then(|| {
+            let mut sums: HashMap<&str, f64> = HashMap::new();
+            let mut covered = 0.0;
+            for (record, list) in &have {
+                let weight = record.duration_ms() as f64;
+                covered += weight;
+                for program in *list {
+                    *sums.entry(&program.name).or_default() += program.value * weight;
+                }
+            }
+            ranked(sums, covered)
+        })
     };
     Minute {
         at_ms: group[0].at_ms,
@@ -762,6 +891,9 @@ pub(crate) fn merge(group: &[Minute]) -> Minute {
         gpu_percent: mean(|r| r.gpu_percent),
         top_cpu: top(|r| r.cpu_percent, |r| &r.top_cpu),
         top_memory: top(|r| r.memory_in_use_bytes, |r| &r.top_memory),
+        top_disk: recorded(|r| r.top_disk.as_ref()),
+        top_network: recorded(|r| r.top_network.as_ref()),
+        top_gpu: recorded(|r| r.top_gpu.as_ref()),
         slept_ms: group.iter().map(|r| r.slept_ms).sum(),
         started: group.iter().any(|r| r.started),
     }
@@ -833,6 +965,92 @@ mod tests {
     }
 
     const BASE: u64 = 20_000 * DAY_MS;
+
+    #[test]
+    fn a_whole_record_without_its_newline_is_kept() {
+        let folder = folder("no-newline");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("day-1.jsonl");
+        let minute = |at_ms| Minute {
+            at_ms,
+            samples: 1,
+            ..Minute::default()
+        };
+        let mut first = lines(&[minute(MINUTE_MS)]).unwrap();
+        first.pop();
+        fs::write(&path, first).unwrap();
+        append(&path, &lines(&[minute(2 * MINUTE_MS)]).unwrap()).unwrap();
+        let (records, broken) = parse(&path).unwrap();
+        assert!(!broken);
+        assert_eq!(records, [minute(MINUTE_MS), minute(2 * MINUTE_MS)]);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn old_days_are_removed_even_when_the_alert_file_cannot_be_cleaned() {
+        let folder = folder("prune-both");
+        fs::create_dir_all(folder.join(crate::alert::PAST_FILE)).unwrap();
+        let old = folder.join("day-1.jsonl");
+        fs::write(&old, b"").unwrap();
+        let writer = Writer {
+            folder: folder.clone(),
+            size_limit: SIZE_LIMIT,
+        };
+        assert!(writer.prune(now_ms()).is_err());
+        assert!(!old.exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_failed_write_is_kept_and_a_half_line_is_cut_before_adding() {
+        let folder = folder("half-line");
+        fs::create_dir_all(&folder).unwrap();
+        let mut writer = Writer {
+            folder: folder.clone(),
+            size_limit: SIZE_LIMIT,
+        };
+        let now = now_ms() / MINUTE_MS * MINUTE_MS;
+        let minute = |at_ms| Minute {
+            at_ms,
+            samples: 1,
+            ..Minute::default()
+        };
+        let path = folder.join(format!("day-{}.jsonl", now / DAY_MS));
+        // 檔案的位置被資料夾占住：寫不進去。
+        fs::create_dir(&path).unwrap();
+        let mut pending = vec![minute(now)];
+        assert!(writer.write(&mut pending, now).is_err());
+        assert_eq!(pending.len(), 1);
+        fs::remove_dir(&path).unwrap();
+        // 上次寫到一半的殘行。
+        fs::write(&path, b"{\"at_ms\":12").unwrap();
+        writer.write(&mut pending, now).unwrap();
+        assert!(pending.is_empty());
+        let (records, broken) = parse(&path).unwrap();
+        assert!(!broken);
+        assert_eq!(records, [minute(now)]);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_rate_that_cannot_be_read_yet_does_not_lower_the_average() {
+        let mut aggregator = Aggregator::default();
+        let mut sample = |second: u64, disk: Reading<u64>| {
+            let mut process = crate::rows::tests::process(1, 1, None, "a");
+            process.disk = disk;
+            let snapshot = Snapshot {
+                at_ms: MINUTE_MS + second * 1000,
+                processes: vec![process],
+                ..Snapshot::default()
+            };
+            aggregator.push(&snapshot);
+        };
+        sample(0, Reading::Loading);
+        sample(1, Reading::Value(100));
+        sample(2, Reading::Value(100));
+        let top = aggregator.finish().unwrap().top_disk.unwrap();
+        assert_eq!(top[0].value, 100.0);
+    }
 
     #[test]
     fn a_minute_averages_known_values_and_merges_programs_by_name() {
@@ -938,7 +1156,7 @@ mod tests {
         let day = now / DAY_MS;
         writer
             .write(
-                &[
+                &mut vec![
                     record((day - 31) * DAY_MS),
                     record((day - 30) * DAY_MS),
                     record(now),
@@ -948,7 +1166,9 @@ mod tests {
             .unwrap();
         assert_eq!(days(&folder), [day - 30, day]);
         writer.size_limit = 1;
-        writer.write(&[record(now + MINUTE_MS)], now).unwrap();
+        writer
+            .write(&mut vec![record(now + MINUTE_MS)], now)
+            .unwrap();
         // 超過上限：舊的刪掉，正在寫的那一天留著。
         assert_eq!(days(&folder), [day]);
         fs::remove_dir_all(&folder).unwrap();
@@ -1310,5 +1530,110 @@ mod tests {
         let record = all.finish().unwrap();
         assert_eq!(record.network_send_bits_per_second, Some(1000.0));
         assert_eq!(record.network_receive_bits_per_second, Some(5000.0));
+    }
+
+    fn busy_snapshot(at_ms: u64, seed: u64) -> Snapshot {
+        const NAMES: [&str; 6] = [
+            "Antimalware Service Executable",
+            "Microsoft Edge WebView2",
+            "Google Chrome",
+            "Visual Studio Code",
+            "服務主機: 本機系統（網路受限）",
+            "Windows 檔案總管",
+        ];
+        let processes = (0..12u64)
+            .map(|i| {
+                let mut p = process(i as u32 + 1, 1, None, NAMES[(i as usize) % NAMES.len()]);
+                let v = seed * 7919 + i * 104_729;
+                p.cpu = Reading::Value((v % 997) as f32 / 37.0);
+                p.memory = Reading::Value(v * 1_234_567 % 3_000_000_000);
+                p.disk = Reading::Value(v * 7_654_321 % 90_000_000);
+                p.network = Reading::Value(v * 1_111_111 % 800_000_000);
+                p.gpu = Reading::Value((v % 911) as f32 / 13.0);
+                let engine = crate::GpuEngineId {
+                    adapter: 1,
+                    physical: 0,
+                    engine: (i % 2) as u32,
+                };
+                p.gpu_engines = [(engine, (v % 911) as f32 / 13.0)].into();
+                p
+            })
+            .collect();
+        Snapshot {
+            at_ms,
+            processes,
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn disk_network_and_gpu_programs_are_recorded_and_old_records_still_read() {
+        let mut all = Aggregator::default();
+        all.push(&busy_snapshot(BASE, 3));
+        let done = all.finish().unwrap();
+        for list in [&done.top_disk, &done.top_network, &done.top_gpu] {
+            let list = list.as_ref().unwrap();
+            assert_eq!(list.len(), TOP);
+            assert!(list.windows(2).all(|w| w[0].value >= w[1].value));
+        }
+        // 讀不到任何程式的數字＝沒記，不是 0。
+        let mut blind = snapshot(BASE, Reading::Value(1.0));
+        for p in &mut blind.processes {
+            p.disk = Reading::NeedsAdmin;
+            p.network = Reading::Unsupported;
+        }
+        let mut all = Aggregator::default();
+        all.push(&blind);
+        let blind = all.finish().unwrap();
+        assert_eq!((blind.top_disk, blind.top_network), (None, None));
+        // 有讀到但沒人在用是空清單。
+        let mut quiet = snapshot(BASE, Reading::Value(1.0));
+        for p in &mut quiet.processes {
+            p.disk = Reading::Value(0);
+        }
+        let mut all = Aggregator::default();
+        all.push(&quiet);
+        assert_eq!(all.finish().unwrap().top_disk, Some(Vec::new()));
+        // 舊版寫的行沒有這三欄。
+        let old: Minute = serde_json::from_str(
+            r#"{"at_ms":60000,"samples":1,"cpu_percent":2.0,"top_cpu":[{"name":"a","value":2.0}]}"#,
+        )
+        .unwrap();
+        assert_eq!(old.top_disk, None);
+        assert_eq!(merge(&[old.clone(), old.clone()]).top_gpu, None);
+        // 併在一起時，沒記的那幾筆不當成 0。
+        let merged = merge(&[old, done.clone()]);
+        assert_eq!(merged.top_disk, done.top_disk);
+        let line = serde_json::to_string(&done).unwrap();
+        let back: Minute = serde_json::from_str(&line).unwrap();
+        assert_eq!(back.top_disk, done.top_disk);
+        assert_eq!(back.top_network, done.top_network);
+        assert_eq!(back.top_gpu, done.top_gpu);
+    }
+
+    /// 一天的紀錄多大：30 天要放得進大小上限。
+    #[test]
+    fn a_month_of_busy_records_fits_the_size_limit() {
+        let mut all = Aggregator::default();
+        let mut day = Vec::new();
+        for minute in 0..=1440u64 {
+            let at = BASE + minute * MINUTE_MS;
+            day.extend(all.push(&busy_snapshot(at, minute + 1)));
+            day.extend(all.push(&busy_snapshot(at + 30_000, minute + 9)));
+        }
+        day.truncate(1440);
+        let new = lines(&day).unwrap().len();
+        let old: Vec<Minute> = day
+            .iter()
+            .map(|r| Minute {
+                top_disk: None,
+                top_network: None,
+                top_gpu: None,
+                ..r.clone()
+            })
+            .collect();
+        let old = lines(&old).unwrap().len();
+        println!("一天：舊欄位 {old} 位元組，加上磁碟、網路、GPU {new} 位元組");
+        assert!((new as u64) * KEEP_DAYS < SIZE_LIMIT, "{new}");
     }
 }

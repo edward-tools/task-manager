@@ -6,6 +6,7 @@ mod ai;
 mod alerts;
 mod chrome;
 mod columns;
+mod curveview;
 mod dialogs;
 mod lists;
 mod longview;
@@ -142,6 +143,8 @@ pub enum Command {
     GoToDetails(ProcessKey),
     /// 效能頁的前 5 名：到處理程序頁選那一列。
     ShowProcess(ProcessKey),
+    /// 清單下面打開這個程式的曲線。
+    ShowCurve(ProcessKey),
     /// 重設確認框按了確定。
     ResetSettings,
     Column(&'static str),
@@ -172,6 +175,8 @@ pub enum Command {
     MiniPin,
     /// 小視窗要不要看這一項。
     MiniItem(&'static str),
+    /// 小視窗的「最忙的 3 個程式」「釘住的程式」。
+    MiniExtra(&'static str),
     /// 叫出主視窗。
     OpenMain,
     /// AI 要求的確認框按了確定（值是工作編號）。
@@ -315,6 +320,9 @@ pub struct Main {
     config: Option<String>,
     ai: ai::AiUi,
     alerts: alerts::AlertUi,
+    curve_drawn: std::cell::RefCell<Option<curveview::Drawn>>,
+    curve_open: Option<curveview::Open>,
+    curve_areas: [crate::ui::chart::ChartArea; tm_core::curves::METRICS],
     /// 最後一則 Windows 通知講的是什麼（點它要去哪）。
     notified: Option<Notified>,
 }
@@ -544,6 +552,9 @@ impl Main {
             config: None,
             ai: Default::default(),
             alerts: Default::default(),
+            curve_drawn: Default::default(),
+            curve_open: None,
+            curve_areas: Default::default(),
             notified: None,
             requests,
             _receive: receive,
@@ -600,6 +611,7 @@ impl Main {
             _subscriptions: subscriptions,
         };
         theme::apply(main.theme(), window, cx);
+        main.load_past_alerts();
         main.sync_ai(cx);
         main.refresh_view(cx);
         main.focus_page(window, cx);
@@ -700,6 +712,8 @@ impl Main {
     fn apply_sample(&mut self, snapshot: Arc<Snapshot>, cx: &mut Context<Self>) {
         self.history.push(&snapshot);
         let recording = self.is_recorder();
+        // 先記曲線，AI 查到的曲線跟清單是同一刻。
+        self.record_curves(&snapshot);
         let ai_state = self.companion.ai_state();
         self.companion.publish(
             &snapshot,
@@ -717,6 +731,7 @@ impl Main {
         }
         self.record_cpu(&snapshot, cx);
         self.check_alerts(&snapshot, recording, cx);
+        self.judge_slow(&snapshot, cx);
         if self.frozen {
             self.held = Some(snapshot);
         } else {
@@ -964,8 +979,13 @@ impl Main {
     }
 
     pub fn set_speed(&mut self, speed: UpdateSpeed, cx: &mut Context<Self>) {
+        // 一般的速度之間切換，曲線照接。
+        let paused = [self.settings.speed, speed].contains(&UpdateSpeed::Paused);
         self.settings.speed = speed;
         let _ = self.requests.send(Request::Speed(speed));
+        if paused {
+            self.interrupt_curves();
+        }
         if speed == UpdateSpeed::Paused {
             // 圖上這段空白要寫「暫停紀錄」。
             self.companion.pause(now_ms());
@@ -1134,6 +1154,7 @@ impl Main {
                 frozen: frozen.as_ref().filter(|f| !f.is_empty()),
                 frozen_images: frozen_images.as_ref().filter(|f| !f.is_empty()),
                 network_percent: !details && self.settings.network_percent,
+                pinned: &self.settings.pinned,
             },
         ));
         let metas = columns::metas(&snapshot, &rows, &mut self.icons);
@@ -1660,6 +1681,7 @@ impl Main {
             }
             Command::GoToDetails(key) => self.show_details(key, window, cx),
             Command::ShowProcess(key) => self.show_process(key, window, cx),
+            Command::ShowCurve(key) => self.show_curve(key, cx),
             Command::ResetSettings => self.reset_settings(window, cx),
             Command::Column(id) => {
                 if let Some(table) = self.table() {
@@ -1686,6 +1708,7 @@ impl Main {
             }
             Command::MiniPin => self.toggle_mini_pin(cx),
             Command::MiniItem(id) => self.toggle_mini_item(id, cx),
+            Command::MiniExtra(id) => self.toggle_mini_extra(id, cx),
             Command::OpenMain => self.show_main(true, cx),
             Command::NetworkDetails => {
                 self.perf.table = !self.perf.table;
@@ -1800,10 +1823,22 @@ impl Main {
             return;
         };
         let (header, rows) = table.read(cx).export();
+        self.save_csv(self.page.label(), header, rows, window, cx);
+    }
+
+    /// 問要存哪裡，寫成 CSV。
+    fn save_csv(
+        &mut self,
+        name: &str,
+        header: Vec<String>,
+        rows: Vec<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let folder = std::env::var_os("USERPROFILE")
             .map(|p| PathBuf::from(p).join("Documents"))
             .unwrap_or_default();
-        let picked = cx.prompt_for_new_path(&folder, Some(&format!("{}.csv", self.page.label())));
+        let picked = cx.prompt_for_new_path(&folder, Some(&format!("{name}.csv")));
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(path))) = picked.await {
                 let path = path.display().to_string();

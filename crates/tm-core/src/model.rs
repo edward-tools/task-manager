@@ -410,6 +410,13 @@ pub struct NetworkSample {
     pub is_virtual: bool,
 }
 
+/// 兩個路徑是不是同一個（不分大小寫）。每秒要比很多次，不另外配置字串。
+pub fn same_path(a: &str, b: &str) -> bool {
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .eq(b.chars().flat_map(char::to_lowercase))
+}
+
 /// 合計流量要算哪幾張網卡：有實體網卡時不算虛擬的（它的流量也走實體那張）；
 /// 整台只有虛擬網卡（例如虛擬機）就照算。
 pub fn counted<T>(all: &[T], is_virtual: impl Fn(&T) -> bool) -> impl Iterator<Item = &T> {

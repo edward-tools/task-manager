@@ -137,6 +137,9 @@ pub struct Settings {
     pub alerts: AlertSettings,
     /// 系統匣圖示只在視窗藏起來時顯示（預設跟內建一樣：開著就顯示）。
     pub tray_only_when_hidden: bool,
+    pub tray_icon: TrayIcon,
+    /// 釘住的程式（執行檔路徑，小寫）。
+    pub pinned: Vec<String>,
     /// 叫出視窗的全域快捷鍵（「Ctrl+Alt+T」）；沒有就是沒設。
     pub hotkey: Option<String>,
     pub mini: MiniSettings,
@@ -162,6 +165,31 @@ pub struct MiniSettings {
     pub unpinned: bool,
     /// 不顯示的項目（代號）。
     pub hidden: Vec<String>,
+    /// 多顯示最忙的 3 個程式。
+    pub top: bool,
+    /// 多顯示釘住的程式。
+    pub pinned: bool,
+}
+
+/// 系統匣圖示裡的長條畫哪一個數字。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrayIcon {
+    #[default]
+    Cpu,
+    Memory,
+    Gpu,
+}
+
+impl TrayIcon {
+    pub const ALL: [Self; 3] = [Self::Cpu, Self::Memory, Self::Gpu];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cpu => "CPU",
+            Self::Memory => "記憶體",
+            Self::Gpu => "GPU",
+        }
+    }
 }
 
 /// 讀設定檔的內容。舊版用兩個開關記 CPU 圖（兩個都開時畫的是 NUMA 節點），換成單一欄位。
@@ -200,7 +228,23 @@ impl Store {
 
     /// 只看內容、不改任何檔案；讀不到或讀不懂是 `None`。
     pub fn peek(&self) -> Option<Settings> {
-        parse(&fs::read(self.file()).ok()?).ok()
+        self.parse_file(&fs::read(self.file()).ok()?).ok()
+    }
+
+    /// 舊版會把整份設定檔改寫成它認得的欄位，所以新欄位另外存一份在它不碰的檔案；
+    /// 主檔缺的從那裡補回來。
+    fn parse_file(&self, bytes: &[u8]) -> serde_json::Result<Settings> {
+        let settings = parse(bytes)?;
+        let Some(extra) = fs::read(self.folder.join(EXTRA_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            return Ok(settings);
+        };
+        let mut value = serde_json::to_value(&settings)?;
+        keep_missing(&mut value, &serde_json::from_slice(bytes)?, &extra);
+        // 那份檔案的內容怪怪的就當沒有。
+        Ok(serde_json::from_value(value).unwrap_or(settings))
     }
 
     /// 只把從 `base` 到 `current` 改過的項目寫進檔案，別的視窗存的其他項目保留。
@@ -209,10 +253,17 @@ impl Store {
         let _lock = self.lock()?;
         let (disk, warning) = self.read()?;
         let value = |s: &Settings| serde_json::to_value(s).map_err(io::Error::other);
+        let raw: Value = fs::read(self.file())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or(Value::Null);
         let mut merged = value(&disk)?;
         apply_changes(&mut merged, &value(base)?, &value(current)?);
-        let merged: Settings = serde_json::from_value(merged).map_err(io::Error::other)?;
-        self.write(&merged)?;
+        let checked: Settings = serde_json::from_value(merged).map_err(io::Error::other)?;
+        let mut out = value(&checked)?;
+        // 比我們新的版本寫的欄位原樣留著。
+        keep_unknown(&mut out, &raw);
+        self.write(&out)?;
         Ok(warning)
     }
 
@@ -243,7 +294,7 @@ impl Store {
             }
             Err(error) => return Err(error),
         };
-        match parse(&bytes) {
+        match self.parse_file(&bytes) {
             Ok(settings) => Ok((settings, None)),
             Err(_) => {
                 let stamp = SystemTime::now()
@@ -263,17 +314,92 @@ impl Store {
         self.write(settings)
     }
 
-    fn write(&self, settings: &Settings) -> io::Result<()> {
+    fn write(&self, settings: &impl Serialize) -> io::Result<()> {
         let temp = self
             .folder
             .join(format!("{FILE_NAME}.{}.tmp", std::process::id()));
+        let value = serde_json::to_value(settings).map_err(io::Error::other)?;
         let json = serde_json::to_vec_pretty(settings).map_err(io::Error::other)?;
         fs::write(&temp, json)?;
-        fs::rename(&temp, self.file())
+        fs::rename(&temp, self.file())?;
+        let mut extra = serde_json::json!({ "alerts": {}, "mini": {} });
+        for (parent, key) in ADDED {
+            let from = if parent.is_empty() {
+                Some(&value)
+            } else {
+                value.get(parent)
+            };
+            let Some(found) = from.and_then(|v| v.get(key)) else {
+                continue;
+            };
+            if parent.is_empty() {
+                extra[key] = found.clone();
+            } else {
+                extra[parent][key] = found.clone();
+            }
+        }
+        fs::write(&temp, extra.to_string())?;
+        fs::rename(&temp, self.folder.join(EXTRA_FILE))
+    }
+}
+
+/// 新欄位的另一份（見 [`Store::parse_file`]）。
+const EXTRA_FILE: &str = "settings-new.json";
+
+/// 1.1.1 加的欄位：(上一層, 欄位)。
+const ADDED: [(&str, &str); 5] = [
+    ("", "tray_icon"),
+    ("", "pinned"),
+    ("alerts", "ignored"),
+    ("mini", "top"),
+    ("mini", "pinned"),
+];
+
+/// 主檔原文（`raw`）沒有的新欄位，用 `known` 的值。
+fn keep_missing(value: &mut Value, raw: &Value, known: &Value) {
+    if !raw.is_object() {
+        return;
+    }
+    for (parent, key) in ADDED {
+        let path = if parent.is_empty() {
+            format!("/{key}")
+        } else {
+            format!("/{parent}/{key}")
+        };
+        if raw.pointer(&path).is_none()
+            && let (Some(slot), Some(kept)) = (value.pointer_mut(&path), known.pointer(&path))
+        {
+            *slot = kept.clone();
+        }
+    }
+}
+
+/// 把 `raw` 有、`out` 沒有的欄位（這個版本不認得的）補進 `out`。
+/// `tables` 只補還在的那幾頁，拿掉的頁面不能又冒出來。
+fn keep_unknown(out: &mut Value, raw: &Value) {
+    let (Value::Object(out), Value::Object(raw)) = (out, raw) else {
+        return;
+    };
+    for (key, old) in raw {
+        match out.get_mut(key) {
+            None => {
+                out.insert(key.clone(), old.clone());
+            }
+            Some(found) if key == "alerts" || key == "mini" => keep_unknown(found, old),
+            Some(Value::Object(tables)) if key == "tables" => {
+                for (page, table) in tables {
+                    if let Some(before) = old.get(page) {
+                        keep_unknown(table, before);
+                    }
+                }
+            }
+            Some(_) => {}
+        }
     }
 }
 
 /// 三方合併：改過的套到 `disk` 上；`tables` 再分頁面、`alerts`、`mini` 再分項目逐一比。
+/// 釘住與忽略清單照「加了哪些、拿掉哪些」套，兩個視窗各加各的都留著。
 fn apply_changes(disk: &mut Value, base: &Value, current: &Value) {
     let (Value::Object(disk), Some(base), Some(current)) =
         (disk, base.as_object(), current.as_object())
@@ -288,6 +414,19 @@ fn apply_changes(disk: &mut Value, base: &Value, current: &Value) {
         match disk.get_mut(key) {
             Some(found) if ["tables", "alerts", "mini"].contains(&key.as_str()) => {
                 apply_changes(found, old.unwrap_or(&Value::Null), new);
+            }
+            // `mini.pinned` 是開關（不是清單），走下面整個換掉。
+            Some(Value::Array(found))
+                if (key == "pinned" || key == "ignored") && new.is_array() =>
+            {
+                let old = old.and_then(Value::as_array).cloned().unwrap_or_default();
+                let new = new.as_array().cloned().unwrap_or_default();
+                found.retain(|v| !old.contains(v) || new.contains(v));
+                for added in new {
+                    if !old.contains(&added) && !found.contains(&added) {
+                        found.push(added);
+                    }
+                }
             }
             _ => {
                 disk.insert(key.clone(), new.clone());
@@ -308,6 +447,91 @@ mod tests {
             .join(format!("{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         folder
+    }
+
+    /// 1.1.0 寫出來的檔案：沒有 1.1.1 加的任何欄位。
+    fn written_by_1_1_0(store: &Store) {
+        let old = br#"{"theme":"Dark","alerts":{"enabled":true,"cpu_percent":90.0,
+            "memory_percent":90.0,"process_cpu_percent":80.0,"process_memory_bytes":null,
+            "disk_free_bytes":null,"for_seconds":60},"tray_only_when_hidden":false,
+            "hotkey":null,"mini":{"place":null,"graph_place":null,"unpinned":true,"hidden":[]}}"#;
+        fs::write(store.file(), old).unwrap();
+    }
+
+    #[test]
+    fn a_file_rewritten_by_the_previous_version_does_not_reset_the_new_settings() {
+        let folder = folder("settings-old-writer");
+        let store = Store::new(&folder);
+        let mut ours = Settings {
+            tray_icon: TrayIcon::Gpu,
+            pinned: vec![r"c:\apps\a.exe".into()],
+            ..Settings::default()
+        };
+        ours.alerts.ignored = vec![r"C:\Apps\b.exe".into()];
+        (ours.mini.top, ours.mini.pinned) = (true, true);
+        store.save_changes(&Settings::default(), &ours).unwrap();
+        written_by_1_1_0(&store);
+        // 我們的視窗關掉了才重開也一樣：舊版改的照它的，它不認得的還在。
+        let store = Store::new(&folder);
+        let found = store.peek().unwrap();
+        assert_eq!(found.theme, Theme::Dark);
+        assert!(found.alerts.enabled && found.mini.unpinned);
+        assert_eq!(found.tray_icon, TrayIcon::Gpu);
+        assert_eq!(found.pinned, ours.pinned);
+        assert_eq!(found.alerts.ignored, ours.alerts.ignored);
+        assert!(found.mini.top && found.mini.pinned);
+        // 下次存檔補回檔案。
+        let mut next = ours.clone();
+        next.tree_view = true;
+        store.save_changes(&ours, &next).unwrap();
+        let saved = store.load().unwrap().0;
+        assert_eq!(saved.theme, Theme::Dark);
+        assert!(saved.tree_view && saved.mini.top && saved.mini.pinned);
+        assert_eq!(saved.tray_icon, TrayIcon::Gpu);
+        assert_eq!(saved.pinned, ours.pinned);
+        assert_eq!(saved.alerts.ignored, ours.alerts.ignored);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn saving_keeps_fields_this_version_does_not_know() {
+        let folder = folder("settings-newer");
+        let store = Store::new(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            store.file(),
+            br#"{"later":{"a":1},"mini":{"later":2},"alerts":{"later":3},"pinned":[]}"#,
+        )
+        .unwrap();
+        let next = Settings {
+            tree_view: true,
+            ..Default::default()
+        };
+        store.save_changes(&Settings::default(), &next).unwrap();
+        let raw: Value = serde_json::from_slice(&fs::read(store.file()).unwrap()).unwrap();
+        assert_eq!(raw["later"]["a"], 1);
+        assert_eq!(raw["mini"]["later"], 2);
+        assert_eq!(raw["alerts"]["later"], 3);
+        assert_eq!(raw["tree_view"], true);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn pins_from_two_windows_are_both_kept() {
+        let folder = folder("settings-pins");
+        let store = Store::new(&folder);
+        let base = Settings::default();
+        let pins = |list: &[&str]| Settings {
+            pinned: list.iter().map(|p| (*p).to_owned()).collect(),
+            ..Settings::default()
+        };
+        store.save_changes(&base, &pins(&["a"])).unwrap();
+        store.save_changes(&base, &pins(&["b"])).unwrap();
+        assert_eq!(store.load().unwrap().0.pinned, ["a", "b"]);
+        // 第一個視窗取消自己的：另一個的留著。
+        store.save_changes(&pins(&["a"]), &base).unwrap();
+        assert_eq!(store.load().unwrap().0.pinned, ["b"]);
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

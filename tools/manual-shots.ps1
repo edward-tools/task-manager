@@ -4,7 +4,7 @@
 # Per shot: page, steps, theme, width/height, extra (tm.exe arguments), history (true: fill the
 # config folder with made-up long-term records first, see manual-history.py), settings
 # (written as settings.json before the start), patched (use tm-patched.exe; build it first with
-# python tools/manual-patched-exe.py).
+# python tools/manual-patched-exe.py), env (name of a variable to set for the patched build).
 param([Parameter(ValueFromRemainingArguments)][string[]]$Only)
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +18,7 @@ if (-not $cargo) { $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe' }
 $exe = Join-Path $out 'tm-manual.exe'
 Push-Location $root
 try {
-    & $cargo build --release --locked -p tm-app -j 10
+    & $cargo build --release --locked -p tm-app -j 8
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
     Copy-Item -Force (Join-Path $root 'target\release\tm.exe') $exe
 } finally {
@@ -74,7 +74,10 @@ foreach ($shot in $shots) {
     $arguments = "--$theme", '--no-activate', '--page', $shot.page, '--config-dir', "`"$config`"", '--demo', '--prefill', '1800'
     if ($shot.extra) { $arguments += $shot.extra }
     $run = if ($shot.patched) { Join-Path $out 'tm-patched.exe' } else { $exe }
+    # "env": a variable only the patched build reads (see manual-patched-exe.py).
+    if ($shot.env) { Set-Item "env:$($shot.env)" '1' }
     $process = Start-Process $run -ArgumentList $arguments -PassThru
+    if ($shot.env) { Remove-Item "env:$($shot.env)" }
     try {
         $window = Wait-Window $process
         # Always the same size: the menu positions below depend on it.

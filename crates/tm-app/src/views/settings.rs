@@ -4,7 +4,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{Sizable as _, switch::Switch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tm_core::settings::{Settings, Theme, UpdateSpeed};
+use tm_core::settings::{Settings, Theme, TrayIcon, UpdateSpeed};
 
 use super::{Command, Dialog, Main, Page};
 use crate::theme::{self, Palette, SMALL};
@@ -195,6 +195,22 @@ impl Main {
                 ),
                 colors,
             ))
+            .child({
+                let mut choices = row();
+                for value in TrayIcon::ALL {
+                    choices = choices.child(
+                        segment(
+                            SharedString::from(format!("tray-icon-{value:?}")),
+                            value.label(),
+                            s.tray_icon == value,
+                            colors,
+                        )
+                        .test_support()
+                        .on_click(cx.listener(move |m, _, _, cx| m.set_tray_icon(value, cx))),
+                    );
+                }
+                card("系統匣圖示的長條", "圖示裡畫哪一個用量", choices, colors)
+            })
             .child(self.hotkey_card(colors, cx))
             .child(heading("小視窗"))
             .child(card(
@@ -209,6 +225,7 @@ impl Main {
                 colors,
             ))
             .child(self.mini_card(colors, cx))
+            .child(self.pinned_card(colors, cx))
             .child(heading("其他選項"))
             .child(card(
                 "顯示完整的帳戶名稱",
@@ -348,6 +365,18 @@ impl Main {
                 .on_click(cx.listener(move |m, _, _, cx| m.toggle_mini_item(id, cx))),
             );
         }
+        for (id, label, shown) in self.mini_extras() {
+            items = items.child(
+                segment(
+                    SharedString::from(format!("mini-extra-{id}")),
+                    label,
+                    shown,
+                    colors,
+                )
+                .test_support()
+                .on_click(cx.listener(move |m, _, _, cx| m.toggle_mini_extra(id, cx))),
+            );
+        }
         items = items.child(
             popup::button("mini-show", "開啟小視窗", false, colors)
                 .h(px(26.))
@@ -355,6 +384,37 @@ impl Main {
                 .on_click(cx.listener(|m, _, w, cx| m.run(Command::MiniOpen, w, cx))),
         );
         card("小視窗顯示哪些", "亮著的會顯示", items, colors)
+    }
+
+    fn pinned_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
+        let mut rows = div().flex().flex_col().gap(px(4.)).max_w(px(460.));
+        if self.settings.pinned.is_empty() {
+            rows = rows.child(div().text_color(colors.muted).child("沒有"));
+        }
+        for (index, path) in self.settings.pinned.iter().enumerate() {
+            let remove = path.clone();
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(crate::ui::clean(path.clone(), false)),
+                    )
+                    .child(
+                        popup::button(("unpin", index), "移除", false, colors)
+                            .h(px(24.))
+                            .min_w(px(56.))
+                            .tab_index(0)
+                            .test_support()
+                            .on_click(cx.listener(move |m, _, _, cx| m.unpin(&remove, cx))),
+                    ),
+            );
+        }
+        card("釘住的程式", "排在清單最上面（照執行檔路徑）", rows, colors)
     }
 
     pub(super) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -368,7 +428,15 @@ impl Main {
         self.apply_window_settings();
         self.apply_hotkey(cx);
         self.apply_mini_pin(cx);
+        // 提示文字可能沒變，圖示的長條還是要重畫。
+        self.sent.2 = None;
         self.sync_shell(cx);
+        self.curve_open = None;
+        self.curve_drawn.take();
+        let snapshot = self.latest_snapshot();
+        self.record_curves(&snapshot);
+        self.refresh_view(cx);
+        self.notify_mini(cx);
         self.notice = Some("重設完成".into());
         self.overwrite_settings();
         self.sync_ai(cx);

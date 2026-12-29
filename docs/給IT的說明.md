@@ -1,10 +1,14 @@
-# 工作管理員 TM 1.1.0：給 IT 的說明
+# 工作管理員 TM 1.1.1：給 IT 的說明
 
 依程式原始碼與 release 執行檔的匯入表整理。
 
 ## 是什麼
 
 自行開發的 Windows 工作管理員（Rust，畫面用 GPUI），x64。看程式與效能、結束程式、管理服務與開機啟動項目，另有給 AI 工具用的本機連線（預設關閉）。
+
+## 取得方式
+
+下載位置：`https://github.com/edward-tools/task-manager/releases`。有安裝檔（`.msi`）與免安裝版（檔名結尾 `-portable.zip`，整個解壓縮後執行 `tm.exe`，不寫安裝登記、不建捷徑；設定與紀錄位置跟安裝版一樣）。下面講的安裝與移除指安裝檔。
 
 ## 安裝位置與移除
 
@@ -15,17 +19,19 @@
 
 | 動作 | 指令 |
 |---|---|
-| 靜默安裝 | `msiexec /i 工作管理員TM-1.1.0-x64.msi /qn` |
-| 靜默移除 | `msiexec /x 工作管理員TM-1.1.0-x64.msi /qn` |
-| 只解開看內容 | `msiexec /a 工作管理員TM-1.1.0-x64.msi TARGETDIR=C:\暫存 /qn` |
+| 靜默安裝 | `msiexec /i task-manager-tm-1.1.1-x64.msi /qn` |
+| 靜默移除 | `msiexec /x task-manager-tm-1.1.1-x64.msi /qn` |
+| 只解開看內容 | `msiexec /a task-manager-tm-1.1.1-x64.msi TARGETDIR=C:\暫存 /qn` |
 
 安裝程式不會關掉使用者開著的程式，也不會自動重開機。升級時工作管理員開著也裝得上，開著的舊程式繼續跑，關掉再開才是新版。安裝成功的回傳碼可能是 0，也可能是 3010，兩個都算成功。開著升級時常見 3010：重開機只是清掉改名留下的舊檔，不重開也不影響使用。移除不刪使用者的設定與紀錄（見下）。
 
 從 1.0.2 或更早的版本升上來：先把工作管理員整個關掉（含右下角系統匣圖示）再裝。沒關而使用者同意過 Windows 確認視窗時（`tm-admin.exe` 占著 `tm-dump.exe`），互動安裝會出現錯誤 1310 或「檢查您是否有權限」，按取消、關掉工作管理員再裝；靜默安裝回傳 1603，舊版原封不動。
 
+從 1.1.0 升級後，舊的工作管理員視窗還開著的話，新版的提醒只看得到、不會存檔，也不會事後補存；把舊視窗全部關掉（含系統匣圖示），之後的提醒就會存檔。
+
 另一個會回傳 1603 的情況：正在**用系統管理員權限**建立傾印檔，等寫完重裝。一般權限建立的傾印不影響安裝。
 
-用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.1.0 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
+用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.1.1 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
 
 ## 四個執行檔
 
@@ -55,7 +61,7 @@
 
 ## 比較敏感的 Windows API 與原因
 
-匯入表以 release 版 `dumpbin /imports` 查得。
+匯入表以 release 版 `dumpbin /imports` 查得。表裡列的是本程式自己呼叫的；匯入表另外看得到 `SendInput`、`GetKeyboardState`、剪貼簿函式、`DuplicateHandle`、`RegisterSuspendResumeNotification`、`GetLogicalDrives`，是視窗框架（GPUI）與 Rust 標準程式庫帶入的（「複製」功能經由框架使用剪貼簿）。
 
 | API | 在哪個執行檔 | 原因 |
 |---|---|---|
@@ -63,22 +69,27 @@
 | `ReadProcessMemory`、`WriteProcessMemory`、`CreateRemoteThread` | 四個都沒有匯入 | 打包腳本另外檢查 `tm.exe`、`tm-ai.exe` 不含這些名稱與 `MiniDumpWriteDump` |
 | `OpenProcess`、`TerminateProcess` | `tm.exe`、`tm-admin.exe` | 查程式資訊、「結束工作」。另兩個執行檔的匯入表也有（Rust 標準程式庫帶入） |
 | `SetPriorityClass`、`SetProcessAffinityMask`、`SetProcessInformation` | `tm.exe`、`tm-admin.exe` | 優先順序、親和性、效率模式 |
-| `AdjustTokenPrivileges`、`SetTokenInformation` | `tm.exe`、`tm-admin.exe` | 開 `SeDebugPrivilege`（小程式）、提高基本優先順序的權限（設即時時）、UAC 虛擬化開關 |
+| `OpenProcessToken`、`LookupPrivilegeValueW`、`AdjustTokenPrivileges`、`SetTokenInformation` | `tm.exe`、`tm-admin.exe`（`OpenProcessToken` 另有 `tm-ai.exe`） | 查程式是不是以系統管理員身分執行、確認管道另一端是誰；開 `SeDebugPrivilege`（小程式）、提高基本優先順序的權限（設即時時）、UAC 虛擬化開關 |
 | `OpenSCManagerW`、`OpenServiceW`、`StartServiceW`、`ControlService` | `tm.exe`、`tm-admin.exe` | 服務清單與啟停。不建立、不改服務設定 |
 | `RegCreateKeyExW`、`RegSetValueExW` | `tm.exe`、`tm-admin.exe` | 啟用／停用開機啟動項目（`Explorer\StartupApproved` 與市集應用程式的啟動狀態） |
 | `ShellExecuteExW` | `tm.exe`、`tm-admin.exe` | 「執行新工作」、開啟檔案位置、提權啟動 |
 | `WTSDisconnectSession`、`WTSLogoffSession`、`WTSSendMessageW`、`WTSConnectSessionW` | `tm.exe`、`tm-admin.exe` | 「使用者」頁的中斷連線、登出、傳訊息、連線 |
 | `GetThreadWaitChain` | `tm.exe`、`tm-admin.exe` | 「分析等待鏈結」 |
 | `RmStartSession`、`RmGetList` | `tm.exe` | 「誰占用檔案」 |
-| `DuplicateHandle`、`NtQuerySystemInformation`、`NtQueryInformationProcess`、`DeviceIoControl` | `tm.exe` 等 | 程式清單、效能數值、磁碟資訊 |
+| `NtQuerySystemInformation`、`NtQueryInformationProcess`、`DeviceIoControl` | `tm.exe` 等 | 程式清單、效能數值、磁碟資訊 |
 | `SruQueryStatsEx`、`SruFreeRecordSet`（`srumapi.dll`，執行時只從 System32 載入） | `tm.exe` | 「應用程式歷程記錄」的 CPU 時間：向 Windows 查目前使用者的使用紀錄，不提權、只讀 |
-| `GetLogicalDrives`、`GetDiskFreeSpaceExW`、`GetDevicePowerState`、`DeviceIoControl`（儲存裝置查詢） | `tm.exe` | 磁碟剩餘空間與溫度；有人在看時才每 30 秒查一次，另外開了「磁碟剩不到」提醒時，沒人在看也會每 30 秒查一次剩餘空間（不查溫度）。先看硬碟是不是醒著，休眠的不查；傳統硬碟最近 30 秒內有讀寫才問溫度，不叫醒它。不需要系統管理員 |
+| `GetDiskFreeSpaceExW`、`GetDevicePowerState`、`DeviceIoControl`（儲存裝置查詢） | `tm.exe` | 磁碟剩餘空間與溫度；有人在看時才每 30 秒查一次，另外開了「磁碟剩不到」提醒時，沒人在看也會每 30 秒查一次剩餘空間（不查溫度）。先看硬碟是不是醒著，休眠的不查；傳統硬碟最近 30 秒內有讀寫才問溫度，不叫醒它。磁碟代號從效能計數器的實例名稱取得。不需要系統管理員 |
 | `PdhOpenQueryW` 等效能計數器、`CallNtPowerInformation` | `tm.exe` | 使用率、CPU 功耗（Energy Meter 計數器）、效能上限、各核心時脈。不需要系統管理員、不裝驅動 |
-| `RegisterSuspendResumeNotification`、`QueryInterruptTimePrecise`、`QueryUnbiasedInterruptTimePrecise` | `tm.exe` | 分辨跨日紀錄的空白是不是電腦睡眠 |
+| `PowerSettingRegisterNotification` | `tm.exe` | 知道螢幕關了沒有，螢幕關閉時暫停取樣 |
+| `QueryInterruptTimePrecise`、`QueryUnbiasedInterruptTimePrecise` | `tm.exe` | 分辨跨日紀錄的空白是不是電腦睡眠 |
 | `EvtQuery`、`EvtNext`、`EvtRender`（`wevtapi.dll`） | `tm.exe` | 看 24 小時、7 天、30 天的圖時，讀 Windows「系統」事件記錄裡的開機、關機、睡眠事件（最近 32 天），用來標出「電腦關機」。一般帳號就能讀、只讀不寫、不外傳 |
 | `CreateNamedPipeW`、`CreateMutexW` | `tm.exe` | 提權小程式與 AI 連線的管道；避免多個視窗重複記錄 |
 | `RegisterHotKey`、`Shell_NotifyIconW` | `tm.exe` | 自訂的叫出視窗快捷鍵（預設不設）、系統匣圖示與通知 |
-| `SendInput`、`GetKeyboardState`、剪貼簿函式 | `tm.exe` | 視窗框架（GPUI）帶入與「複製」功能 |
+| `GetExtendedTcpTable`、`GetExtendedUdpTable` | `tm.exe` | 「連線」頁與 AI 工具查連接埠：列出本機的 TCP／UDP 連線與所屬程式。只讀 |
+| `EnumWindows`、`InternalGetWindowText`、`ShowWindowAsync`、`SetForegroundWindow` | `tm.exe`、`tm-admin.exe` | 分出「應用程式」、讀視窗標題、「切換至」等視窗操作，以及把自己的視窗叫到前面 |
+| `WinVerifyTrust`、`CertGetNameStringW` | `tm.exe` | 驗程式的數位簽章、取得發行者名稱；只用本機快取，不連網路 |
+| `WTSEnumerateSessionsExW`、`WTSQuerySessionInformationW`、`WTSEnumerateProcessesExW` | `tm.exe`、`tm-admin.exe`（`WTSEnumerateSessionsExW` 只在 `tm.exe`，`WTSEnumerateProcessesExW` 只在 `tm-admin.exe`） | 「使用者」頁的登入工作階段與帳戶名稱；小程式查別的使用者的程式屬於哪個帳戶 |
+| `CreateToolhelp32Snapshot`、`QueryFullProcessImageNameW`、`GetNamedPipeServerProcessId` | `tm-ai.exe`、`tm.exe`、`tm-admin.exe`（`GetNamedPipeServerProcessId` 只在 `tm-ai.exe`、`tm-admin.exe`） | AI 連線與提權小程式：找工作管理員有沒有開著、確認管道另一端是不是本程式 |
 
 ## 子行程與管道
 
@@ -89,10 +100,13 @@
 
 | 位置 | 內容 |
 |---|---|
-| `%LOCALAPPDATA%\TaskManagerTm\settings.json` | 設定（壞掉時改名成 `settings.broken-*.json`） |
-| `%LOCALAPPDATA%\TaskManagerTm\history\` | 跨日紀錄：每分鐘整台總量與當時最忙的幾個程式名稱，保留 30 天、上限 64 MB |
+| `%LOCALAPPDATA%\TaskManagerTm\settings.json` | 設定（壞掉時改名成 `settings.broken-*.json`）。含使用者釘住、不再提醒的程式的完整路徑（路徑裡可能有使用者名稱） |
+| `%LOCALAPPDATA%\TaskManagerTm\settings-new.json` | 1.1.1 新增那幾項設定的另一份（系統匣長條、釘住清單、不再提醒清單、小視窗多顯示的內容），讓舊版視窗改寫 `settings.json` 之後還找得回來 |
+| `%LOCALAPPDATA%\TaskManagerTm\history\` | 跨日紀錄：每分鐘整台總量與當時 CPU、記憶體、磁碟、網路、GPU 用最多的幾個程式名稱，保留 30 天、上限 64 MB |
+| `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | 過去的提醒：時間與提醒文字（含程式名稱、PID、用量）。保留 30 天、最多 2000 則，不加密、不外傳；AI 連線開著時 AI 工具查紀錄會一起拿到 |
 | `%LOCALAPPDATA%\TaskManagerTm\cpu-history.json`、`history-since.txt` | 應用程式歷程記錄 |
 | `%TEMP%\tm-whats-new.html` | 按「看更新內容」時寫的小網頁，只負責跳到手冊的那一段 |
+| 只在記憶體 | 單一程式曲線（最近 30 分鐘），關掉程式就沒了 |
 | 使用者自己選的位置 | 匯出的 CSV（預設「文件」）、傾印檔（含該程式的完整記憶體，可能有密碼等機密） |
 
 移除程式後要清乾淨，刪除 `%LOCALAPPDATA%\TaskManagerTm\`。
@@ -103,7 +117,7 @@
 
 ## 核對雜湊
 
-`Get-FileHash <檔案> -Algorithm SHA256`，跟 Releases 頁上那一版的 `發佈清單.txt` 比對。
+`Get-FileHash <檔案> -Algorithm SHA256`，跟 Releases 頁上那一版的 `SHA256SUMS.txt` 比對。
 
 ## 被防毒或 EDR 擋下時
 

@@ -17,6 +17,7 @@ use tm_ai::server::Server;
 use tm_ai::service::{Config, Event, Service};
 use tm_core::Snapshot;
 use tm_core::action::Actions;
+use tm_core::curves::Curves;
 use tm_core::daylog::{self, Recorder};
 use tm_core::history::History;
 
@@ -59,6 +60,8 @@ pub struct Companion {
     /// 測試改用別的管道名稱。
     pipe: Option<String>,
     problem: Option<String>,
+    /// 單一程式的曲線。畫面記、AI 服務讀，同一份。
+    pub curves: Arc<Mutex<Curves>>,
 }
 
 impl Companion {
@@ -81,6 +84,7 @@ impl Companion {
             wake: async_channel::bounded(1),
             pipe,
             problem: None,
+            curves: Arc::default(),
         }
     }
 
@@ -126,6 +130,7 @@ impl Companion {
             }),
         });
         service.publish(history);
+        service.share_curves(self.curves.clone());
         match Server::start(Arc::new(service), self.pipe.as_deref()) {
             Ok(Some(server)) => {
                 self.server = Some(server);
