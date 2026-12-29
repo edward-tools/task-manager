@@ -1,0 +1,12 @@
+[package]
+name = "mkicon"
+version = "1.0.0"
+edition = "2024"
+description = "把 assets 裡的 SVG 轉成 .ico 與預覽圖（只在改圖示時跑）"
+publish = false
+
+[dependencies]
+resvg = "0.51"
+
+# 這個工具自成一個 workspace：不進發佈程式，也不影響主程式的相依套件。
+[workspace]

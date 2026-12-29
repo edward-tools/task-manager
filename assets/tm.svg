@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 工作管理員 TM 的圖示（原創）。跟檔案總管 FM 同一套顏色與圓角，面板裡是一條效能曲線。32 px 以上用這一份。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <path fill="#0d7580" d="M32 24 H224 Q240 24 240 40 V200 H16 V40 Q16 24 32 24 Z"/>
+  <rect x="8" y="60" width="240" height="172" rx="20" fill="#1fb5a8"/>
+  <rect x="36" y="36" width="56" height="12" rx="6" fill="#ffffff"/>
+  <rect x="36" y="116" width="184" height="5" rx="2.5" fill="#ffffff" opacity="0.35"/>
+  <rect x="36" y="160" width="184" height="5" rx="2.5" fill="#ffffff" opacity="0.35"/>
+  <path fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"
+        d="M36 180 L72 180 L104 104 L136 196 L168 132 L188 160 L214 108"/>
+  <circle cx="214" cy="108" r="18" fill="#ffb02e"/>
+</svg>

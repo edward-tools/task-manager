@@ -1,0 +1,18 @@
+[package]
+name = "mkmsi"
+version = "1.0.0"
+edition = "2024"
+description = "產生工作管理員 TM 的 MSI 與發佈清單"
+publish = false
+
+[dependencies]
+# 都是 MIT 或 MIT/Apache-2.0。cfb 是 msi 本來就在用的版本，直接用它改寫摘要串流與時間。
+cab = "0.6"
+cfb = "0.16"
+msi = "0.11"
+sha2 = "0.11"
+time = "0.3"
+uuid = { version = "1", features = ["v5"] }
+
+# 這個工具自成一個 workspace：不進發佈程式，也不影響主程式的相依套件。
+[workspace]

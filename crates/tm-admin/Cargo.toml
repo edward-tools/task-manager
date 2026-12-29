@@ -1,0 +1,25 @@
+[package]
+name = "tm-admin"
+version.workspace = true
+edition = "2024"
+description = "工作管理員 TM：要系統管理員的事（按了才啟動）"
+publish = false
+
+[dependencies]
+tm-core = { path = "../tm-core" }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+tm-win = { path = "../tm-win" }
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Threading",
+]
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "=0.1.34"

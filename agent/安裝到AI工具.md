@@ -1,0 +1,130 @@
+# 把工作管理員接到 AI 工具
+
+AI 工具接上之後，可以看這台電腦哪些程式最忙、CPU／記憶體／磁碟／網路／GPU 的狀態與過去 30 天的紀錄、誰占用連接埠或檔案、服務與開機啟動項目；你要求時也可以結束程式、改優先順序、啟停服務、停用啟動項目。系統關鍵程式與即時（`realtime`）優先順序要你在工作管理員的畫面上確認；需要系統管理員權限時，Windows 的確認視窗要你自己按。
+
+如果工作管理員（`tm.exe`）是以系統管理員身分開著的，AI 要求的動作**不會再跳 Windows 的確認視窗**，會直接做；系統關鍵程式與 `realtime` 仍要你在工作管理員的畫面上同意。
+
+在 Windows 的確認視窗同意過一次系統管理員權限之後，提權小程式 `tm-admin.exe` 會留到工作管理員 TM 關掉為止；這段時間內需要系統管理員權限的動作（包括 AI 要求的）**不會再跳 Windows 的確認視窗**。要收回就關掉工作管理員 TM。
+
+注意：程式名稱、路徑、命令列（裡面可能有密碼或金鑰）與視窗標題會送進 AI 工具（也就是送到它背後的模型服務）。
+
+## 先在工作管理員打開
+
+打開工作管理員 TM 的「AI 連線」。關著的時候任何 AI 工具都連不到。用 AI 工具時工作管理員要開著（最小化、收進系統匣都可以）。
+
+## 兩種接法
+
+- **MCP**：建議。AI 直接看到全部工具。
+- **技能檔**（`SKILL.md`）：讓 AI 知道什麼時候該用，沒有接 MCP 時改跑命令列。可以跟 MCP 一起裝。
+
+下面的設定檔都由你自己改，工作管理員與 `tm-ai` 不會替你改。安裝位置是 `%LOCALAPPDATA%\Programs\TaskManagerTm\`，附的說明在它底下的 `agent\`。指令在 PowerShell 執行。
+
+自己編輯設定檔時要填完整路徑，用這一行查：
+
+```powershell
+(Get-Item "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe").FullName
+```
+
+## Claude Code
+
+接上：
+
+```powershell
+claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
+```
+
+拿掉：`claude mcp remove tm --scope user`
+
+技能檔：
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills\task-manager-tm"
+Copy-Item "$env:LOCALAPPDATA\Programs\TaskManagerTm\agent\SKILL.md" "$env:USERPROFILE\.claude\skills\task-manager-tm\"
+```
+
+## Codex
+
+接上：
+
+```powershell
+codex mcp add tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
+```
+
+拿掉：`codex mcp remove tm`
+
+技能檔：
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.agents\skills\task-manager-tm"
+Copy-Item "$env:LOCALAPPDATA\Programs\TaskManagerTm\agent\SKILL.md" "$env:USERPROFILE\.agents\skills\task-manager-tm\"
+```
+
+Codex CLI 0.176.0 起，技能清單預設只給名稱、不給說明。要讓它依說明自動使用，在 `%USERPROFILE%\.codex\config.toml` 加上下面這段（已經有 `[features]` 就只加那一行）；不改也可以直接說「用 task-manager-tm 技能」。
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
+Codex 的沙盒可能讓命令列連不到工作管理員（回 `not_running`），請用 MCP。
+
+## Antigravity（agy）
+
+接上：
+
+```powershell
+agy mcp add tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
+```
+
+拿掉：`agy mcp remove tm`
+
+技能檔跟 Codex 同一個位置，上面複製過就不用再做。
+
+用 `agy -p` 這種不能互動的跑法時，要在 `%USERPROFILE%\.gemini\antigravity-cli\settings.json` 的 `permissions.allow` 加上 `mcp(tm/*)`。這等於同意它不用問你就能結束程式、停服務；只在需要時加。
+
+## 其他支援 MCP 的工具
+
+加一個標準輸入輸出（stdio）的 MCP 伺服器：名稱 `tm`、指令是 `tm-ai.exe` 的完整路徑、參數 `mcp`。不支援 MCP、但能跑指令的工具，把 `tm-ai.exe guide` 印出的說明給它。
+
+## 能做的事
+
+<!-- tools -->
+| 工具 | 命令列 |
+|---|---|
+| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
+| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>]` |
+| `performance` | `tm-ai performance` |
+| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>]` |
+| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>]` |
+| `who_locks` | `tm-ai who-locks --path <path>` |
+| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>]` |
+| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
+| `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime>` |
+| `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority>` |
+| `service_control` | `tm-ai service-control --name <name> --op <op>` |
+| `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled>` |
+| `job` | `tm-ai job --id <id>` |
+<!-- /tools -->
+
+## 錯誤代碼
+
+<!-- errors -->
+| 代碼 | 意思與下一步 |
+|---|---|
+| `not_running` | 工作管理員 TM 沒有開。請使用者打開它。 |
+| `ai_off` | 「AI 連線」沒有打開。請使用者在工作管理員 TM 打開。 |
+| `busy` | 忙碌中或超過時間。等幾秒再試一次。 |
+| `bad_request` | 參數缺少或不對。照 message 修正參數。 |
+| `not_found` | 找不到指定的服務、啟動項目、檔案或工作。先用查詢工具重新取得。 |
+| `gone` | 那個程式已經結束。不用再做。 |
+| `replaced` | 這個 PID 現在是別的程式，沒有動它。重新用 processes 查。 |
+| `needs_admin` | 需要系統管理員權限而沒有拿到。請使用者自己處理。 |
+| `user_declined` | 使用者按了否或沒有回應，什麼都沒改。不要重做，先問使用者。 |
+| `denied` | Windows 不允許（受保護的程式或系統擋下）。 |
+| `unsupported` | 這個項目或這台電腦不支援。 |
+| `failed` | 其他失敗，原因在 message。 |
+<!-- /errors -->
+
+## 全部關掉
+
+在工作管理員關掉「AI 連線」，任何 AI 工具就都連不到了。

@@ -1,0 +1,110 @@
+# 工作管理員 TM 1.1.0：給 IT 的說明
+
+依程式原始碼與 release 執行檔的匯入表整理。
+
+## 是什麼
+
+自行開發的 Windows 工作管理員（Rust，畫面用 GPUI），x64。看程式與效能、結束程式、管理服務與開機啟動項目，另有給 AI 工具用的本機連線（預設關閉）。
+
+## 安裝位置與移除
+
+- 只裝給目前使用者：`%LOCALAPPDATA%\Programs\TaskManagerTm\`。MSI 不需要系統管理員。
+- 內容：`tm.exe`、`tm-admin.exe`、`tm-dump.exe`、`tm-ai.exe`、`agent\`（三份文字說明）、`docs\使用說明.html`、`docs\THIRD-PARTY-LICENSES.html`（兩個都是單一檔案的本機網頁，不載入外部資源）。移除時一起移除。
+- 另外只建立開始功能表與桌面各一個捷徑，以及安裝紀錄用的 `HKCU\Software\TaskManagerTm`。
+- 沒有驅動程式、沒有 Windows 服務、沒有排程工作、沒有開機自動啟動、沒有全域鍵盤或滑鼠掛鉤。
+
+| 動作 | 指令 |
+|---|---|
+| 靜默安裝 | `msiexec /i 工作管理員TM-1.1.0-x64.msi /qn` |
+| 靜默移除 | `msiexec /x 工作管理員TM-1.1.0-x64.msi /qn` |
+| 只解開看內容 | `msiexec /a 工作管理員TM-1.1.0-x64.msi TARGETDIR=C:\暫存 /qn` |
+
+安裝程式不會關掉使用者開著的程式，也不會自動重開機。升級時工作管理員開著也裝得上，開著的舊程式繼續跑，關掉再開才是新版。安裝成功的回傳碼可能是 0，也可能是 3010，兩個都算成功。開著升級時常見 3010：重開機只是清掉改名留下的舊檔，不重開也不影響使用。移除不刪使用者的設定與紀錄（見下）。
+
+從 1.0.2 或更早的版本升上來：先把工作管理員整個關掉（含右下角系統匣圖示）再裝。沒關而使用者同意過 Windows 確認視窗時（`tm-admin.exe` 占著 `tm-dump.exe`），互動安裝會出現錯誤 1310 或「檢查您是否有權限」，按取消、關掉工作管理員再裝；靜默安裝回傳 1603，舊版原封不動。
+
+另一個會回傳 1603 的情況：正在**用系統管理員權限**建立傾印檔，等寫完重裝。一般權限建立的傾印不影響安裝。
+
+用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.1.0 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
+
+## 四個執行檔
+
+| 檔案 | 做什麼 | 什麼時候執行 | 權限 |
+|---|---|---|---|
+| `tm.exe` | 主程式（畫面、取樣、紀錄、系統匣、AI 連線的服務端） | 使用者開啟 | 一般使用者；只有使用者按「以系統管理員身分執行」才以提權方式重開自己 |
+| `tm-admin.exe` | 提權小程式，替主程式做需要系統管理員權限的動作與讀取 | 做到需要權限的事時，由 `tm.exe` 用 `runas` 啟動（跳 Windows 確認視窗）。「誰讓電腦不能睡眠」也是由它執行 `powercfg.exe /requests` | 系統管理員 |
+| `tm-dump.exe` | 建立指定程式的記憶體傾印檔 | 使用者在右鍵選單選「建立傾印檔案」時 | 跟啟動它的程式相同 |
+| `tm-ai.exe` | 給 AI 工具的命令列與 MCP 介面，透過具名管道跟 `tm.exe` 講話 | AI 工具呼叫時 | 一般使用者 |
+
+### 提權會持續到什麼時候（請留意）
+
+使用者在 Windows 確認視窗同意一次之後，`tm-admin.exe` **會一直留到 `tm.exe` 結束為止**。這段時間內，需要系統管理員權限的動作（包括已開啟 AI 連線時 AI 工具要求的）**不會再跳 Windows 確認視窗**。要收回權限就關掉工作管理員 TM。`tm.exe` 本身以系統管理員身分開著時也一樣不會再跳。系統關鍵程式與 `realtime` 優先順序的 AI 要求，仍要使用者在工作管理員畫面上確認。
+
+`tm-admin.exe` 啟動與執行期間會開啟 `SeDebugPrivilege`。原因：提權時用的若是另一個管理員帳號，沒有這個權限打不開原本登入者的程式。
+
+`tm-admin.exe` 的自我限制：啟動時記下同資料夾 `tm-dump.exe` 的內容，建傾印時內容一樣才執行，傾印期間別的程式改不了它；父程式必須是還活著的那一個、且與它放在同一個資料夾；管道名稱是 128 位元亂數、管道只收一個本機連線，它會核對管道另一端是父程式；父程式結束它就結束。
+
+## 網路
+
+- `tm.exe`、`tm-admin.exe`、`tm-dump.exe`、`tm-ai.exe` 的匯入表沒有 `ws2_32`、`winhttp`、`wininet` 等網路程式庫，程式不會自己連外、沒有更新檢查、沒有回報。使用者（或已開啟連線的 AI 工具）指定網路共用上的路徑時，Windows 會去連那個共用。
+- 「使用說明」「看更新內容」「看套件授權」是用預設瀏覽器打開安裝資料夾裡的本機網頁。
+- 「線上搜尋」是把搜尋網址（`https://www.bing.com/search?q=名稱`）交給預設瀏覽器，只在使用者按下時。
+- `tm.exe` 匯入 `iphlpapi`（連線與連接埠清單）與 `wlanapi`（Wi-Fi 名稱與訊號強度），只讀本機狀態。
+- 檔案簽章查驗用 `WinVerifyTrust` 的「只用快取」模式，不連線查撤銷。
+- AI 工具連上後拿到的資料（含程式名稱、路徑、命令列）由那個 AI 工具送往它的模型服務；這一段不在本程式內，AI 連線預設關閉。
+
+## 比較敏感的 Windows API 與原因
+
+匯入表以 release 版 `dumpbin /imports` 查得。
+
+| API | 在哪個執行檔 | 原因 |
+|---|---|---|
+| `MiniDumpWriteDump` | 只在 `tm-dump.exe` | 「建立傾印檔案」功能（與內建工作管理員相同） |
+| `ReadProcessMemory`、`WriteProcessMemory`、`CreateRemoteThread` | 四個都沒有匯入 | 打包腳本另外檢查 `tm.exe`、`tm-ai.exe` 不含這些名稱與 `MiniDumpWriteDump` |
+| `OpenProcess`、`TerminateProcess` | `tm.exe`、`tm-admin.exe` | 查程式資訊、「結束工作」。另兩個執行檔的匯入表也有（Rust 標準程式庫帶入） |
+| `SetPriorityClass`、`SetProcessAffinityMask`、`SetProcessInformation` | `tm.exe`、`tm-admin.exe` | 優先順序、親和性、效率模式 |
+| `AdjustTokenPrivileges`、`SetTokenInformation` | `tm.exe`、`tm-admin.exe` | 開 `SeDebugPrivilege`（小程式）、提高基本優先順序的權限（設即時時）、UAC 虛擬化開關 |
+| `OpenSCManagerW`、`OpenServiceW`、`StartServiceW`、`ControlService` | `tm.exe`、`tm-admin.exe` | 服務清單與啟停。不建立、不改服務設定 |
+| `RegCreateKeyExW`、`RegSetValueExW` | `tm.exe`、`tm-admin.exe` | 啟用／停用開機啟動項目（`Explorer\StartupApproved` 與市集應用程式的啟動狀態） |
+| `ShellExecuteExW` | `tm.exe`、`tm-admin.exe` | 「執行新工作」、開啟檔案位置、提權啟動 |
+| `WTSDisconnectSession`、`WTSLogoffSession`、`WTSSendMessageW`、`WTSConnectSessionW` | `tm.exe`、`tm-admin.exe` | 「使用者」頁的中斷連線、登出、傳訊息、連線 |
+| `GetThreadWaitChain` | `tm.exe`、`tm-admin.exe` | 「分析等待鏈結」 |
+| `RmStartSession`、`RmGetList` | `tm.exe` | 「誰占用檔案」 |
+| `DuplicateHandle`、`NtQuerySystemInformation`、`NtQueryInformationProcess`、`DeviceIoControl` | `tm.exe` 等 | 程式清單、效能數值、磁碟資訊 |
+| `SruQueryStatsEx`、`SruFreeRecordSet`（`srumapi.dll`，執行時只從 System32 載入） | `tm.exe` | 「應用程式歷程記錄」的 CPU 時間：向 Windows 查目前使用者的使用紀錄，不提權、只讀 |
+| `GetLogicalDrives`、`GetDiskFreeSpaceExW`、`GetDevicePowerState`、`DeviceIoControl`（儲存裝置查詢） | `tm.exe` | 磁碟剩餘空間與溫度；有人在看時才每 30 秒查一次，另外開了「磁碟剩不到」提醒時，沒人在看也會每 30 秒查一次剩餘空間（不查溫度）。先看硬碟是不是醒著，休眠的不查；傳統硬碟最近 30 秒內有讀寫才問溫度，不叫醒它。不需要系統管理員 |
+| `PdhOpenQueryW` 等效能計數器、`CallNtPowerInformation` | `tm.exe` | 使用率、CPU 功耗（Energy Meter 計數器）、效能上限、各核心時脈。不需要系統管理員、不裝驅動 |
+| `RegisterSuspendResumeNotification`、`QueryInterruptTimePrecise`、`QueryUnbiasedInterruptTimePrecise` | `tm.exe` | 分辨跨日紀錄的空白是不是電腦睡眠 |
+| `EvtQuery`、`EvtNext`、`EvtRender`（`wevtapi.dll`） | `tm.exe` | 看 24 小時、7 天、30 天的圖時，讀 Windows「系統」事件記錄裡的開機、關機、睡眠事件（最近 32 天），用來標出「電腦關機」。一般帳號就能讀、只讀不寫、不外傳 |
+| `CreateNamedPipeW`、`CreateMutexW` | `tm.exe` | 提權小程式與 AI 連線的管道；避免多個視窗重複記錄 |
+| `RegisterHotKey`、`Shell_NotifyIconW` | `tm.exe` | 自訂的叫出視窗快捷鍵（預設不設）、系統匣圖示與通知 |
+| `SendInput`、`GetKeyboardState`、剪貼簿函式 | `tm.exe` | 視窗框架（GPUI）帶入與「複製」功能 |
+
+## 子行程與管道
+
+- 子行程：`tm-admin.exe`、`tm-dump.exe`；另外只有使用者操作時開啟的系統工具（資源監視器、服務管理畫面、檔案位置、瀏覽器、設定頁、系統登錄的偵錯工具）。`tm-admin.exe`（或以系統管理員身分開著的 `tm.exe`）在使用者按「誰讓電腦不能睡眠」時執行系統目錄的 `powercfg.exe /requests`，只讀。
+- 具名管道（都拒絕遠端連線）：`\\.\pipe\tm-admin-<PID>-<亂數>`（提權小程式）、`\\.\pipe\TaskManagerTm.AI.<使用者 SID>`（AI 連線，開著時才有）。
+
+## 資料存在哪
+
+| 位置 | 內容 |
+|---|---|
+| `%LOCALAPPDATA%\TaskManagerTm\settings.json` | 設定（壞掉時改名成 `settings.broken-*.json`） |
+| `%LOCALAPPDATA%\TaskManagerTm\history\` | 跨日紀錄：每分鐘整台總量與當時最忙的幾個程式名稱，保留 30 天、上限 64 MB |
+| `%LOCALAPPDATA%\TaskManagerTm\cpu-history.json`、`history-since.txt` | 應用程式歷程記錄 |
+| `%TEMP%\tm-whats-new.html` | 按「看更新內容」時寫的小網頁，只負責跳到手冊的那一段 |
+| 使用者自己選的位置 | 匯出的 CSV（預設「文件」）、傾印檔（含該程式的完整記憶體，可能有密碼等機密） |
+
+移除程式後要清乾淨，刪除 `%LOCALAPPDATA%\TaskManagerTm\`。
+
+## 沒有數位簽章
+
+安裝檔與執行檔都沒有簽章，Windows 可能顯示「不明的發行者」或 SmartScreen 警告。請用下面的雜湊核對。
+
+## 核對雜湊
+
+`Get-FileHash <檔案> -Algorithm SHA256`，跟 Releases 頁上那一版的 `發佈清單.txt` 比對。
+
+## 被防毒或 EDR 擋下時
+
+本程式的行為（列舉行程、結束行程、讀寫啟動項目、提權小程式、記憶體傾印）容易被行為偵測標記。需要放行時請以那一版的雜湊與安裝路徑為準。

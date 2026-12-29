@@ -1,0 +1,37 @@
+[package]
+name = "tm-app"
+version.workspace = true
+edition = "2024"
+description = "工作管理員 TM：畫面"
+publish = false
+
+[lib]
+name = "tm_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tm"
+path = "src/main.rs"
+
+[dependencies]
+async-channel = "2"
+image = { version = "0.25", default-features = false }
+smallvec = "1"
+serde_json = "1"
+tm-core = { path = "../tm-core" }
+tm-ai = { path = "../tm-ai" }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+tm-win = { path = "../tm-win" }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "test-support"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "=0.1.34"
+
+[target.'cfg(windows)'.dev-dependencies]
+# 只有 tests\end_session.rs 用：對自己開的視窗送訊息。
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging"] }

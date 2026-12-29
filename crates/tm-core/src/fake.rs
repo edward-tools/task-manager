@@ -1,0 +1,183 @@
+//! 假的動作實作：畫面測試與示範模式用。不碰任何東西，只記下被叫了什麼。
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::action::*;
+use crate::model::ProcessKey;
+
+type Answer = Box<dyn Fn(&Action) -> Result<Done, ActionError> + Send>;
+
+#[derive(Default)]
+pub struct FakeActions {
+    log: Mutex<Vec<Action>>,
+    answer: Mutex<Option<Answer>>,
+    /// 做過「讀取需要權限的資料」。
+    loaded: AtomicBool,
+    /// 系統管理員確認按了「否」。
+    refused: AtomicBool,
+}
+
+impl FakeActions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 每個動作的結果由這個函式決定（預設全部成功）。
+    pub fn answer_with(
+        &self,
+        answer: impl Fn(&Action) -> Result<Done, ActionError> + Send + 'static,
+    ) {
+        *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(answer));
+    }
+
+    /// 之後要系統管理員的查詢都當作按了「否」。
+    pub fn refuse_power_requests(&self) {
+        self.refused.store(true, Ordering::Relaxed);
+    }
+
+    /// 收到過的動作。
+    pub fn performed(&self) -> Vec<Action> {
+        self.log
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn run(&self, action: Action) -> Result<Done, ActionError> {
+        let result = match &*self.answer.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some(answer) => answer(&action),
+            None => Ok(match &action {
+                Action::SetPriority { priority, .. } => Done::Priority(*priority),
+                Action::EndTree { .. } => Done::TreeEnded { count: 3 },
+                Action::DeleteAppHistory => Done::HistoryCleared { since: 0 },
+                Action::LoadElevatedData => Done::ElevatedDataLoaded,
+                Action::ExportCsv { path, rows, .. } => Done::Exported {
+                    path: path.clone(),
+                    rows: rows.len(),
+                },
+                _ => Done::Ok,
+            }),
+        };
+        if result == Ok(Done::ElevatedDataLoaded) {
+            self.loaded.store(true, Ordering::SeqCst);
+        }
+        self.log
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(action);
+        result
+    }
+}
+
+impl Actions for FakeActions {
+    fn perform(&self, action: Action) -> Pending<Done> {
+        Pending::ready(self.run(action))
+    }
+
+    fn dump(&self, _key: ProcessKey, path: String) -> DumpJob {
+        DumpJob {
+            result: Pending::ready(Ok(Done::Dumped {
+                path,
+                bytes: 1 << 20,
+            })),
+            written: Arc::new(AtomicU64::new(1 << 20)),
+            estimate: Arc::new(AtomicU64::new(1 << 20)),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn tree(&self, key: ProcessKey) -> Pending<Vec<TreeMember>> {
+        let member = |pid, name: &str, depth| TreeMember {
+            key: ProcessKey {
+                pid,
+                created: key.created,
+            },
+            name: name.to_owned(),
+            depth,
+        };
+        Pending::ready(Ok(vec![
+            member(key.pid, "示範程式.exe", 0),
+            member(key.pid.wrapping_add(4), "子程式.exe", 1),
+            member(key.pid.wrapping_add(8), "孫程式.exe", 2),
+        ]))
+    }
+
+    fn affinity(&self, _key: ProcessKey) -> Pending<AffinityInfo> {
+        Pending::ready(Ok(AffinityInfo {
+            groups: vec![ProcessorGroup {
+                group: 0,
+                cpus: (0..16).map(|number| Cpu { number, node: 0 }).collect(),
+            }],
+            current: Affinity {
+                group: 0,
+                mask: 0xffff,
+            },
+        }))
+    }
+
+    fn power_requests(&self) -> Pending<String> {
+        if self.refused.load(Ordering::Relaxed) {
+            return Pending::ready(Err(ActionError::Cancelled));
+        }
+        Pending::ready(Ok(
+            "SYSTEM:\r\n[PROCESS] \\Device\\HarddiskVolume3\\示範\\player.exe\r\n正在播放影片\r\n"
+                .to_owned(),
+        ))
+    }
+
+    fn wait_chain(&self, key: ProcessKey) -> Pending<Vec<WaitThread>> {
+        Pending::ready(Ok(vec![WaitThread {
+            tid: key.pid.wrapping_add(1),
+            nodes: vec![WaitNode {
+                kind: "執行緒".to_owned(),
+                status: "正常執行中".to_owned(),
+                pid: Some(key.pid),
+                process: Some(key),
+                tid: Some(key.pid.wrapping_add(1)),
+                name: None,
+                wait_ms: Some(0),
+            }],
+            deadlock: false,
+        }]))
+    }
+
+    fn elevated_status(&self) -> ElevatedStatus {
+        ElevatedStatus {
+            loaded: self.loaded.load(Ordering::SeqCst),
+            ..ElevatedStatus::default()
+        }
+    }
+
+    fn debugger_available(&self) -> bool {
+        false
+    }
+
+    fn suggest_dump_path(&self, image: &str) -> String {
+        format!(r"C:\Temp\{image}.DMP")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_and_answers() {
+        let fake = FakeActions::new();
+        let key = ProcessKey { pid: 8, created: 1 };
+        assert_eq!(
+            fake.perform(Action::EndProcess { key }).wait(),
+            Ok(Done::Ok)
+        );
+        fake.answer_with(|_| Err(ActionError::Cancelled));
+        assert_eq!(
+            fake.perform(Action::LoadElevatedData).wait(),
+            Err(ActionError::Cancelled)
+        );
+        assert_eq!(
+            fake.performed(),
+            [Action::EndProcess { key }, Action::LoadElevatedData]
+        );
+    }
+}

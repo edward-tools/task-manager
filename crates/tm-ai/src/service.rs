@@ -1,0 +1,1504 @@
+//! 主程式端處理 AI 的要求。資料來源與動作由外面給（測試用假的）。
+//!
+//! - 資料從 [`Feed`] 來：主程式裡就是畫面那套取樣結果，有要求才拿。
+//! - 動作先用剛取的清單核對對象，再交給 `tm_core::Actions`（它會在同一個控制代碼上再核對一次）。
+//! - 危險判斷沿用 `tm_core::action::warning`：預設按鈕是「取消」的那幾種，要使用者在畫面上確認。
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use tm_core::action::{Action, ActionError, Actions, Done, Pending, ServiceOp, warning};
+use tm_core::daylog::{self, Minute, Program};
+use tm_core::history::History;
+use tm_core::rate::MAX_GAP_MS;
+use tm_core::search::Query;
+use tm_core::source::Readings;
+use tm_core::timeline::live_record;
+use tm_core::*;
+
+use crate::feed::{Feed, Shot, now_ms};
+use crate::tools::{self, Code};
+
+/// 一個要求。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Ask {
+    pub tool: String,
+    #[serde(default)]
+    pub args: Map<String, Value>,
+}
+
+/// 回覆：`{"data":…}` 或 `{"error":{"code","message"}}`。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Data(Value),
+    Error { code: Code, message: String },
+}
+
+impl Answer {
+    pub fn error(code: Code, message: impl Into<String>) -> Self {
+        Self::Error {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+type Reply = Result<Value, Answer>;
+
+fn fail(code: Code, message: impl Into<String>) -> Answer {
+    Answer::error(code, message)
+}
+
+/// 主程式要知道的事。畫面照這些標「AI 要求」、跳確認框。
+#[derive(Clone, Debug)]
+pub enum Event {
+    /// AI 要求了什麼；`refused` 是沒做的原因。
+    Log {
+        what: String,
+        refused: Option<String>,
+    },
+    /// 要使用者在畫面上確認；按完呼叫 [`Service::answer`]。
+    Confirm {
+        job: u64,
+        what: String,
+        title: String,
+        body: String,
+        confirm: &'static str,
+    },
+    /// 一個動作做完而且成功（畫面可以馬上重讀）。
+    Done(Action),
+    /// AI 要求的動作現在怎麼樣了（畫面標「AI 要求」）。`job` 沒有值：根本沒開始做。
+    Action {
+        job: Option<u64>,
+        what: String,
+        state: ActionState,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ActionState {
+    /// 還沒做完（通常在等使用者按 Windows 的確認視窗）。
+    Waiting,
+    Done,
+    /// 沒有做，附原因。
+    Failed(String),
+}
+
+pub type Factory = Box<dyn FnOnce() -> Box<dyn Source> + Send>;
+pub type Events = Box<dyn Fn(Event) + Send + Sync>;
+
+pub struct Config {
+    pub source: Arc<dyn Feed>,
+    pub actions: Arc<dyn Actions>,
+    /// 跨日歷史的資料夾（`daylog::folder_in`）。
+    pub history_dir: Option<PathBuf>,
+    pub events: Events,
+}
+
+/// 兩次取樣至少隔這麼久，CPU 等用量才有意義。
+const SAMPLE_MS: u64 = 1000;
+/// 手上的資料在這之內就直接用（畫面「標準」速度每秒一份，不另外取）。
+const REUSE_MS: u64 = 1500;
+/// 資料來源最多等這麼久。
+const FEED_WAIT: Duration = Duration::from_secs(10);
+/// 第一次最多為了顯示卡多取幾次。
+const COLD_SAMPLES: u32 = 5;
+/// 動作最多等這麼久；還沒完就回工作編號。
+const ACTION_WAIT: Duration = Duration::from_secs(8);
+/// 背景才查得到的清單最多等這麼久。
+const LIST_WAIT: Duration = Duration::from_secs(8);
+const FILE_WAIT: Duration = Duration::from_secs(10);
+const IMPACT_NOT_READ: &str =
+    "還沒讀取。請使用者在「啟動應用程式」頁按「讀取啟動影響」（需要系統管理員權限）。";
+/// 畫面上的確認框最多等這麼久。
+const CONFIRM_WAIT: Duration = Duration::from_secs(300);
+/// 記住幾個工作。
+const JOBS: usize = 50;
+
+struct Backend {
+    /// 暖機過了（之後重新起算不用再為顯示卡多等）。
+    warmed: bool,
+}
+
+fn not_ready() -> Answer {
+    fail(Code::Busy, "資料還沒準備好，等幾秒再試。")
+}
+
+/// 等待時多久看一次「AI 連線」是不是關了。
+const CHECK: Duration = Duration::from_millis(20);
+
+/// 可以被「關掉」打斷的睡眠。
+fn nap(stopped: &AtomicBool, time: Duration) -> Result<(), Answer> {
+    let started = Instant::now();
+    loop {
+        if stopped.load(Ordering::SeqCst) {
+            return Err(not_ready());
+        }
+        let left = time.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            return Ok(());
+        }
+        thread::sleep(left.min(CHECK));
+    }
+}
+
+/// 可以被「關掉」打斷的等回覆；`None`：超過時間、對方不回或已經關掉。
+fn receive<T>(stopped: &AtomicBool, from: &Receiver<T>, time: Duration) -> Option<T> {
+    let started = Instant::now();
+    while !stopped.load(Ordering::SeqCst) {
+        let left = time.saturating_sub(started.elapsed());
+        match from.recv_timeout(left.min(CHECK)) {
+            Ok(value) => return Some(value),
+            Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
+            Err(_) => break,
+        }
+    }
+    None
+}
+
+impl Backend {
+    /// 夠新、而且不早於 `after`（上一個動作做完）的清單；用量要兩次取樣才算得出來。
+    /// 兩次取樣要隔多久由資料來源管。
+    fn snapshot(
+        &mut self,
+        feed: &dyn Feed,
+        stopped: &AtomicBool,
+        after: u64,
+    ) -> Result<Arc<Snapshot>, Answer> {
+        let not_before = now_ms().saturating_sub(REUSE_MS).max(after);
+        let mut shot = feed.sample(not_before).ok_or_else(not_ready)?;
+        // 上限只是防來源每次都說重新起算。
+        for _ in 0..COLD_SAMPLES + 2 {
+            if self.warm(&shot) {
+                break;
+            }
+            nap(stopped, Duration::from_millis(SAMPLE_MS))?;
+            shot = feed.sample(shot.snapshot.at_ms + 1).ok_or_else(not_ready)?;
+        }
+        self.warmed = true;
+        Ok(shot.snapshot)
+    }
+
+    /// 顯示卡是背景查的、晚一拍，所以重新起算後要取到第三次；第一次還沒查到顯示卡就多等幾次
+    /// （沒有顯示卡的電腦只有第一次多等）。
+    fn warm(&self, shot: &Shot) -> bool {
+        shot.run >= 3
+            && (self.warmed || !shot.snapshot.perf.gpus.is_empty() || shot.run >= COLD_SAMPLES + 2)
+    }
+}
+
+/// 在資料來源上做一件事，等結果。
+/// AI 當下查溫度與剩餘空間最多等多久。
+const HARDWARE_WAIT: Duration = Duration::from_secs(2);
+const LATE: &str = "這次讀不到";
+
+fn ask_source<T: Send + 'static>(
+    feed: &dyn Feed,
+    stopped: &AtomicBool,
+    job: impl FnOnce(&mut dyn Source) -> T + Send + 'static,
+) -> Result<T, Answer> {
+    let (send, done) = mpsc::sync_channel(1);
+    feed.run(Box::new(move |source| {
+        let _ = send.send(job(source));
+    }));
+    receive(stopped, &done, FEED_WAIT).ok_or_else(not_ready)
+}
+
+enum JobState {
+    /// 等使用者在畫面上確認。
+    Confirm(Instant),
+    Running(Pending<Done>),
+    Finished(Result<Done, ActionError>),
+}
+
+struct Job {
+    id: u64,
+    tool: &'static str,
+    what: String,
+    action: Action,
+    state: JobState,
+}
+
+#[derive(Default)]
+struct Jobs {
+    next: u64,
+    list: Vec<Job>,
+}
+
+pub struct Service {
+    source: Arc<dyn Feed>,
+    backend: Mutex<Backend>,
+    actions: Arc<dyn Actions>,
+    /// 主程式手上的最近 30 分鐘（點是共用的，不另存一份）。
+    live: Mutex<History>,
+    /// 清單要不早於這個時間（上一個動作做完之後）。
+    changed_at: AtomicU64,
+    history_dir: Option<PathBuf>,
+    jobs: Mutex<Jobs>,
+    events: Events,
+    stopped: AtomicBool,
+    action_wait: Duration,
+    confirm_wait: Duration,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 沒開始做就被拒絕的動作，畫面上怎麼稱呼它。
+fn describe(tool: &str, args: &Map<String, Value>) -> String {
+    let pid = number(args, "pid").unwrap_or_default();
+    let name: String = word(args, "name")
+        .unwrap_or_default()
+        .chars()
+        .take(80)
+        .collect();
+    match tool {
+        "end_process" => format!("結束 PID {pid}"),
+        "set_priority" => format!("改 PID {pid} 的優先順序"),
+        "service_control" => match word(args, "op") {
+            Some("start") => format!("啟動服務 {name}"),
+            Some("stop") => format!("停止服務 {name}"),
+            _ => format!("重新啟動服務 {name}"),
+        },
+        _ => format!("變更啟動項目 {name}"),
+    }
+}
+
+fn emit_state(events: &Events, job: Option<u64>, what: &str, state: ActionState) {
+    events(Event::Action {
+        job,
+        what: what.to_owned(),
+        state,
+    });
+}
+
+/// 一個物件；拿不到的欄位是 null，原因放在 `unavailable`。
+#[derive(Default)]
+struct Row {
+    fields: Map<String, Value>,
+    unavailable: Map<String, Value>,
+}
+
+impl Row {
+    fn set(&mut self, name: &str, value: impl Into<Value>) -> &mut Self {
+        self.fields.insert(name.to_owned(), value.into());
+        self
+    }
+
+    fn read<T: Clone + Into<Value>>(&mut self, name: &str, value: &Reading<T>) -> &mut Self {
+        match value {
+            Reading::Value(value) => self.set(name, value.clone()),
+            other => {
+                let why = other.reason().unwrap_or("拿不到");
+                self.unavailable.insert(name.to_owned(), why.into());
+                self.set(name, Value::Null)
+            }
+        }
+    }
+
+    fn text(&mut self, name: &str, value: &Reading<Text>) -> &mut Self {
+        self.read(name, &value.clone().map(|t| t.to_string()))
+    }
+
+    /// 拿不到的欄位，原因自己給。
+    fn missing(&mut self, name: &str, why: &str) -> &mut Self {
+        self.unavailable.insert(name.to_owned(), why.into());
+        self.set(name, Value::Null)
+    }
+
+    /// 百分比取一位小數。
+    fn percent(&mut self, name: &str, value: Reading<f32>) -> &mut Self {
+        self.read(name, &value.map(|v| (f64::from(v) * 10.0).round() / 10.0))
+    }
+
+    fn done(&mut self) -> Value {
+        let mut fields = std::mem::take(&mut self.fields);
+        if !self.unavailable.is_empty() {
+            let unavailable = std::mem::take(&mut self.unavailable);
+            fields.insert("unavailable".to_owned(), unavailable.into());
+        }
+        fields.into()
+    }
+}
+
+fn number(args: &Map<String, Value>, name: &str) -> Option<u64> {
+    args.get(name).and_then(Value::as_u64)
+}
+
+fn word<'a>(args: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+    args.get(name).and_then(Value::as_str)
+}
+
+/// 切出一頁：`{<名稱>: […], total, offset, has_more, next_offset}`。只組要回的那幾列。
+fn page<T>(
+    name: &str,
+    items: &[T],
+    args: &Map<String, Value>,
+    default: u64,
+    most: u64,
+    row: impl FnMut(&T) -> Value,
+) -> Map<String, Value> {
+    let total = items.len();
+    let offset = number(args, "offset").map_or(0, |n| n as usize);
+    let limit = number(args, "limit").unwrap_or(default).clamp(1, most) as usize;
+    let shown: Vec<Value> = items.iter().skip(offset).take(limit).map(row).collect();
+    let end = offset + shown.len();
+    let mut out = Map::new();
+    out.insert(name.to_owned(), shown.into());
+    out.insert("total".into(), total.into());
+    out.insert("offset".into(), offset.into());
+    out.insert("has_more".into(), (end < total).into());
+    let next = if end < total { json!(end) } else { Value::Null };
+    out.insert("next_offset".into(), next);
+    out
+}
+
+fn status_name(status: Status) -> &'static str {
+    match status {
+        Status::Running => "running",
+        Status::Suspended => "suspended",
+        Status::NotResponding => "not_responding",
+    }
+}
+
+fn category_name(category: Category) -> &'static str {
+    match category {
+        Category::App => "app",
+        Category::Background => "background",
+        Category::Windows => "windows",
+    }
+}
+
+fn priority_name(priority: Priority) -> &'static str {
+    tools::PRIORITIES[priority as usize]
+}
+
+fn priority_from(name: &str) -> Option<Priority> {
+    [
+        Priority::Low,
+        Priority::BelowNormal,
+        Priority::Normal,
+        Priority::AboveNormal,
+        Priority::High,
+        Priority::Realtime,
+    ]
+    .into_iter()
+    .find(|p| priority_name(*p) == name)
+}
+
+fn process_row(p: &Process) -> Row {
+    let mut row = Row::default();
+    row.set("pid", p.key.pid)
+        .set("created_filetime", p.key.created.to_string())
+        .set("name", p.info.display_name().into_owned())
+        .set("image", p.info.image.to_string())
+        .set("category", category_name(p.info.category))
+        .set("status", status_name(p.status))
+        .percent("cpu_percent", p.cpu)
+        .read("memory_bytes", &p.memory)
+        .read("disk_bytes_per_second", &p.disk)
+        .read("network_bits_per_second", &p.network)
+        .percent("gpu_percent", p.gpu)
+        .percent("npu_percent", p.npu)
+        .set("ports", p.ports.to_vec());
+    row
+}
+
+/// 排序：拿不到的排最後。
+fn sort(list: &mut [&Process], by: &str) {
+    let value = |p: &Process| -> Option<f64> {
+        match by {
+            "memory" => p.memory.get().map(|v| *v as f64),
+            "disk" => p.disk.get().map(|v| *v as f64),
+            "network" => p.network.get().map(|v| *v as f64),
+            "gpu" => p.gpu.get().map(|v| f64::from(*v)),
+            "npu" => p.npu.get().map(|v| f64::from(*v)),
+            _ => p.cpu.get().map(|v| f64::from(*v)),
+        }
+    };
+    match by {
+        "name" => list.sort_by_cached_key(|p| (p.info.display_name().to_lowercase(), p.key.pid)),
+        "pid" => list.sort_by_key(|p| p.key.pid),
+        _ => list.sort_by(|a, b| {
+            let rank = |p| value(p).unwrap_or(f64::NEG_INFINITY);
+            rank(b).total_cmp(&rank(a)).then(a.key.pid.cmp(&b.key.pid))
+        }),
+    }
+}
+
+fn real(p: &Process) -> bool {
+    p.info.kind == ProcessKind::Normal
+}
+
+/// 清單裡找那一個程式；`created` 給了就要一樣。
+fn find_process<'a>(
+    snapshot: &'a Snapshot,
+    pid: u64,
+    created: Option<&str>,
+) -> Result<&'a Process, Answer> {
+    let found = snapshot
+        .processes
+        .iter()
+        .find(|p| real(p) && u64::from(p.key.pid) == pid);
+    let Some(process) = found else {
+        return Err(fail(
+            Code::Gone,
+            format!("PID {pid} 的程式已經結束（或不存在）。用 processes 重新查。"),
+        ));
+    };
+    if let Some(created) = created
+        && created.parse() != Ok(process.key.created)
+    {
+        return Err(fail(
+            Code::Replaced,
+            format!(
+                "PID {pid} 現在是 {}，建立時間跟給的不一樣，沒有動它。用 processes 重新查。",
+                process.info.display_name()
+            ),
+        ));
+    }
+    Ok(process)
+}
+
+fn action_failure(error: &ActionError) -> (Code, String) {
+    let code = match error {
+        ActionError::Gone => Code::Gone,
+        ActionError::Replaced => Code::Replaced,
+        ActionError::NeedsAdmin => Code::NeedsAdmin,
+        ActionError::Cancelled => Code::UserDeclined,
+        ActionError::Denied => Code::Denied,
+        ActionError::Unsupported => Code::Unsupported,
+        ActionError::Failed(_) => Code::Failed,
+    };
+    let message = match error {
+        ActionError::Cancelled => "使用者沒有同意，什麼都沒改。".to_owned(),
+        other => other.message(),
+    };
+    (code, message)
+}
+
+fn done_value(done: &Done) -> Value {
+    match done {
+        Done::Priority(priority) => json!({"changed": true, "priority": priority_name(*priority)}),
+        Done::OpenedSettings => json!({
+            "changed": false,
+            "note": "這個項目要在 Windows 的設定頁改，已經替使用者打開，請使用者在那裡改。",
+        }),
+        _ => json!({"changed": true}),
+    }
+}
+
+impl Job {
+    fn value(&self) -> Value {
+        let mut out = json!({"id": self.id, "tool": self.tool, "target": self.what});
+        let (status, message) = match &self.state {
+            JobState::Confirm(_) => (
+                "waiting_user",
+                "等使用者在工作管理員 TM 的視窗按確認。用 job 查結果，不要重做。".to_owned(),
+            ),
+            JobState::Running(_) => (
+                "waiting_user",
+                "還沒做完，通常是在等使用者按 Windows 的確認視窗（服務停得慢也會這樣）。用 job 查結果，不要重做。"
+                    .to_owned(),
+            ),
+            JobState::Finished(Ok(done)) => {
+                out["result"] = done_value(done);
+                ("done", "完成。".to_owned())
+            }
+            JobState::Finished(Err(error)) => {
+                let (code, message) = action_failure(error);
+                out["error"] = json!({"code": code, "message": message});
+                ("failed", message)
+            }
+        };
+        out["status"] = status.into();
+        out["message"] = message.into();
+        json!({ "job": out })
+    }
+
+    fn unfinished(&self) -> bool {
+        !matches!(self.state, JobState::Finished(_))
+    }
+}
+
+impl Service {
+    pub fn new(config: Config) -> Self {
+        Self::with_waits(config, ACTION_WAIT, CONFIRM_WAIT)
+    }
+
+    /// 測試可以把等待時間縮短。
+    pub fn with_waits(config: Config, action_wait: Duration, confirm_wait: Duration) -> Self {
+        Self {
+            source: config.source,
+            backend: Mutex::new(Backend { warmed: false }),
+            changed_at: AtomicU64::new(0),
+            actions: config.actions,
+            live: Mutex::default(),
+            history_dir: config.history_dir,
+            jobs: Mutex::default(),
+            events: config.events,
+            stopped: AtomicBool::new(false),
+            action_wait,
+            confirm_wait,
+        }
+    }
+
+    /// 主程式開管道時與每次取樣叫一次：給它手上最近 30 分鐘的紀錄。
+    pub fn publish(&self, history: &History) {
+        lock(&self.live).clone_from(history);
+    }
+
+    /// 「AI 連線」關掉：之後什麼都不做，等著確認的也丟掉。
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        lock(&self.jobs).list.clear();
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// 使用者在畫面的確認框按了確定或取消。
+    pub fn answer(&self, job: u64, allow: bool) {
+        let mut jobs = lock(&self.jobs);
+        if self.stopped() {
+            return;
+        }
+        self.advance(&mut jobs);
+        let Some(job) = jobs.list.iter_mut().find(|j| j.id == job) else {
+            return;
+        };
+        if !matches!(job.state, JobState::Confirm(_)) {
+            return;
+        }
+        let (state, shown) = if allow {
+            (
+                JobState::Running(self.actions.perform(job.action.clone())),
+                ActionState::Waiting,
+            )
+        } else {
+            (
+                JobState::Finished(Err(ActionError::Cancelled)),
+                ActionState::Failed("使用者沒有同意，什麼都沒改。".to_owned()),
+            )
+        };
+        job.state = state;
+        emit_state(&self.events, Some(job.id), &job.what, shown);
+    }
+
+    /// 收做完的、讓過期的確認過期（畫面定時叫，不必等 AI 來問）。回傳還有沒有沒做完的。
+    pub fn poll(&self) -> bool {
+        let mut jobs = lock(&self.jobs);
+        if self.stopped() {
+            return false;
+        }
+        self.advance(&mut jobs);
+        jobs.list.iter().any(Job::unfinished)
+    }
+
+    pub fn handle(&self, ask: &Ask) -> Answer {
+        let off = || {
+            fail(
+                Code::AiOff,
+                "「AI 連線」已經關閉。請使用者在工作管理員 TM 打開。",
+            )
+        };
+        if self.stopped() {
+            return off();
+        }
+        let checked = tools::find(&ask.tool)
+            .ok_or_else(|| format!("沒有 {} 這個工具。", ask.tool))
+            .and_then(|tool| Ok((tool, tools::check(tool, ask.args.clone())?)));
+        let (tool, args) = match checked {
+            Ok(found) => found,
+            Err(message) => return fail(Code::BadRequest, message),
+        };
+        let reply = match tool.name {
+            "processes" => self.processes(&args),
+            "process" => self.process(&args),
+            "performance" => self.performance(),
+            "history" => self.history(&args),
+            "ports" => self.ports(&args),
+            "who_locks" => self.who_locks(&args),
+            "services" => self.services(&args),
+            "startup" => self.startup(&args),
+            "end_process" | "set_priority" => self.process_action(tool.name, &args),
+            "service_control" => self.service_control(&args),
+            "startup_set" => self.startup_set(&args),
+            "job" => self.job(&args),
+            other => Err(fail(Code::BadRequest, format!("{other} 還沒有做。"))),
+        };
+        if self.stopped() {
+            return off();
+        }
+        let answer = reply.map_or_else(|error| error, Answer::Data);
+        let refused = match &answer {
+            Answer::Error { message, .. } => Some(message.clone()),
+            Answer::Data(_) => None,
+        };
+        if let Some(why) = &refused
+            && tool.effect == tools::Effect::Act
+        {
+            let shown = describe(tool.name, &args);
+            emit_state(&self.events, None, &shown, ActionState::Failed(why.clone()));
+        }
+        let what = if args.is_empty() {
+            tool.name.to_owned()
+        } else {
+            format!("{} {}", tool.name, Value::Object(args))
+        };
+        (self.events)(Event::Log {
+            what: what.chars().take(200).collect(),
+            refused,
+        });
+        answer
+    }
+
+    /// 鎖住資料端，取一份清單。
+    fn backend(&self) -> Result<(MutexGuard<'_, Backend>, Arc<Snapshot>), Answer> {
+        // 先收做完但還沒人問過的動作，清單才不會比它舊。
+        self.advance(&mut lock(&self.jobs));
+        let mut backend = lock(&self.backend);
+        let after = self.changed_at.load(Ordering::SeqCst);
+        let snapshot = backend.snapshot(&*self.source, &self.stopped, after)?;
+        Ok((backend, snapshot))
+    }
+
+    fn snapshot(&self) -> Result<Arc<Snapshot>, Answer> {
+        Ok(self.backend()?.1)
+    }
+
+    fn processes(&self, args: &Map<String, Value>) -> Reply {
+        let snapshot = self.snapshot()?;
+        let query = Query::new(word(args, "filter").unwrap_or(""));
+        let mut list: Vec<&Process> = snapshot
+            .processes
+            .iter()
+            .filter(|p| real(p) && query.matches(p))
+            .collect();
+        sort(&mut list, word(args, "sort").unwrap_or("cpu"));
+        let mut out = page("processes", &list, args, 30, 200, |p| process_row(p).done());
+        out.insert("at_unix_ms".into(), snapshot.at_ms.into());
+        Ok(out.into())
+    }
+
+    fn process(&self, args: &Map<String, Value>) -> Reply {
+        let snapshot = self.snapshot()?;
+        let pid = number(args, "pid").unwrap_or_default();
+        let p = find_process(&snapshot, pid, word(args, "created_filetime"))?;
+        let info = &p.info;
+        let c = &p.counters;
+        let mut row = process_row(p);
+        match info.parent_pid {
+            Some(parent) => row.set("parent_pid", parent),
+            None => row.set("parent_pid", Value::Null),
+        };
+        row.text("publisher", &info.publisher)
+            .text("description", &info.description)
+            .text("path", &info.path)
+            .text("command_line", &info.command_line)
+            .text("user", &info.user)
+            .text("architecture", &info.architecture)
+            .read("elevated", &info.traits.elevated)
+            .read(
+                "priority",
+                &c.base_priority.map(|p| priority_name(p).to_owned()),
+            )
+            .set("efficiency_mode", p.efficiency)
+            .read("threads", &p.threads)
+            .read("handles", &p.handles)
+            .read("cpu_seconds", &p.cpu_seconds)
+            .read("working_set_bytes", &p.working_set)
+            .read("commit_bytes", &p.commit)
+            .text("gpu_engine", &p.gpu_engine)
+            .text("npu_engine", &p.npu_engine)
+            .read(
+                "power_estimate",
+                &p.power.map(|level| level.label().to_owned()),
+            )
+            .set(
+                "window_titles",
+                p.windows.iter().map(|w| w.to_string()).collect::<Vec<_>>(),
+            )
+            .set(
+                "services",
+                p.services
+                    .iter()
+                    .map(|s| s.0.to_string())
+                    .collect::<Vec<_>>(),
+            );
+        Ok(json!({"process": row.done(), "at_unix_ms": snapshot.at_ms}))
+    }
+
+    fn performance(&self) -> Reply {
+        let snapshot = self.snapshot()?;
+        let perf = &snapshot.perf;
+        let hardware = &snapshot.hardware;
+        // 沒人看畫面時不查溫度與剩餘空間；AI 開口要就當下查一次（鎖已放掉，也不占取樣
+        // 執行緒）。驅動程式卡住時不拖住整個回應。
+        let query = ask_source(&*self.source, &self.stopped, |s| s.hardware_query())?;
+        let (send, done) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = send.send(query());
+        });
+        let found = done.recv_timeout(HARDWARE_WAIT);
+        let late = found.is_err();
+        let found: Readings = found.unwrap_or_default();
+        let cpu = {
+            let c = &perf.cpu;
+            let mut row = Row::default();
+            row.set("name", hardware.cpu_name.to_string())
+                .set("logical_processors", hardware.logical)
+                .percent("total_percent", c.total)
+                .percent("kernel_percent", c.kernel)
+                .read("speed_ghz", &c.speed_ghz.map(f64::from))
+                .set(
+                    "logical_processors_ghz",
+                    c.core_ghz
+                        .iter()
+                        .map(|ghz| {
+                            ghz.filter(|g| *g > 0.0)
+                                .map(|g| (f64::from(g) * 100.0).round() / 100.0)
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .read("package_watts", &c.package_watts.map(f64::from))
+                .read(
+                    "performance_limit_percent",
+                    &c.performance_limit.map(f64::from),
+                )
+                .read("processes", &c.processes)
+                .read("threads", &c.threads)
+                .read("handles", &c.handles)
+                .read("uptime_seconds", &c.uptime_seconds);
+            row.done()
+        };
+        let memory = {
+            let m = &perf.memory;
+            let mut row = Row::default();
+            row.set("total_bytes", hardware.memory_total)
+                .read("in_use_bytes", &m.in_use)
+                .read("available_bytes", &m.available)
+                .read("committed_bytes", &m.committed)
+                .read("commit_limit_bytes", &m.commit_limit)
+                .read("cached_bytes", &m.cached)
+                .read("compressed_bytes", &m.compressed)
+                .read("paged_pool_bytes", &m.paged_pool)
+                .read("nonpaged_pool_bytes", &m.nonpaged_pool);
+            row.done()
+        };
+        let disks: Vec<Value> = perf
+            .disks
+            .iter()
+            .map(|d| {
+                let mut row = Row::default();
+                row.set("number", d.disk_number)
+                    .set("name", d.name.to_string())
+                    .set("model", d.model.to_string())
+                    .text("kind", &d.kind)
+                    .read("capacity_bytes", &d.capacity)
+                    .percent("active_percent", d.active)
+                    .read("read_bytes_per_second", &d.read)
+                    .read("write_bytes_per_second", &d.write)
+                    .read("response_ms", &d.response_ms.map(f64::from));
+                let now = found.disks.get(&d.disk_number);
+                let temperature = now.map_or(d.temperature_c, |n| n.temperature_c);
+                let volumes = now.map_or(&d.volumes, |n| &n.volumes);
+                row.read("temperature_celsius", &temperature.map(f64::from))
+                    .set("sleeping", now.map_or(d.asleep, |n| n.asleep));
+                if late && temperature.get().is_none() {
+                    row.missing("temperature_celsius", LATE);
+                }
+                if late && volumes.is_empty() {
+                    row.missing("volumes", LATE);
+                } else {
+                    row.set(
+                        "volumes",
+                        volumes
+                            .iter()
+                            .map(|v| {
+                                json!({
+                                    "letter": v.letter.to_string(),
+                                    "free_bytes": v.free,
+                                    "total_bytes": v.total,
+                                    "bitlocker_locked": v.locked,
+                                })
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                }
+                row.done()
+            })
+            .collect();
+        let networks: Vec<Value> = perf
+            .networks
+            .iter()
+            .map(|n| {
+                let mut row = Row::default();
+                row.set("name", n.name.to_string())
+                    .set("adapter", n.adapter.to_string())
+                    .set("connected", n.connected)
+                    .read("send_bits_per_second", &n.send_bps)
+                    .read("receive_bits_per_second", &n.receive_bps)
+                    .text("ipv4", &n.ipv4)
+                    .text("ipv6", &n.ipv6)
+                    .text("ssid", &n.ssid);
+                row.done()
+            })
+            .collect();
+        let accelerator = |a: &AcceleratorSample| {
+            let mut row = Row::default();
+            row.set("name", a.name.to_string())
+                .set("model", a.model.to_string())
+                .percent("utilization_percent", a.utilization)
+                .read("dedicated_used_bytes", &a.dedicated_used)
+                .read("dedicated_total_bytes", &a.dedicated_total)
+                .read("shared_used_bytes", &a.shared_used)
+                .read("shared_total_bytes", &a.shared_total)
+                .text("driver_version", &a.driver_version);
+            let now = found.gpus.get(&a.adapter_id);
+            let temperature = now.map_or(a.temperature_c, |n| n.temperature_c);
+            let asleep = now.map_or(a.asleep, |n| n.asleep);
+            row.read("temperature_celsius", &temperature.map(f64::from))
+                .set("sleeping", asleep);
+            if temperature.get().is_none() {
+                if asleep {
+                    row.missing("temperature_celsius", "顯示卡休眠中，沒有叫醒它");
+                } else if late {
+                    row.missing("temperature_celsius", LATE);
+                }
+            }
+            row.done()
+        };
+        Ok(json!({
+            "at_unix_ms": snapshot.at_ms,
+            "cpu": cpu,
+            "memory": memory,
+            "disks": disks,
+            "networks": networks,
+            "gpus": perf.gpus.iter().map(accelerator).collect::<Vec<_>>(),
+            "npus": perf.npus.iter().map(accelerator).collect::<Vec<_>>(),
+        }))
+    }
+
+    fn history(&self, args: &Map<String, Value>) -> Reply {
+        let folder = self.history_dir.as_deref();
+        if let Some(at) = number(args, "at_unix_ms") {
+            // 先放掉鎖再讀硬碟。
+            let near = lock(&self.live)
+                .at(at)
+                .filter(|p| p.at_ms.abs_diff(at) <= MAX_GAP_MS)
+                .map(live_record);
+            return history_at(near, folder, at);
+        }
+        let now = now_ms();
+        let to = number(args, "to_unix_ms").unwrap_or(now);
+        let minutes = number(args, "minutes")
+            .unwrap_or(30)
+            .clamp(1, daylog::KEEP_DAYS * 24 * 60);
+        let from = number(args, "from_unix_ms")
+            .unwrap_or_else(|| to.saturating_sub(minutes * daylog::MINUTE_MS));
+        if from >= to {
+            return Err(fail(Code::BadRequest, "from_unix_ms 要比 to_unix_ms 早。"));
+        }
+        let limit = number(args, "limit").unwrap_or(60).clamp(1, 500);
+        // 每一分鐘秒級紀錄涵蓋多久（看整個記憶體裡的，不受要求的範圍限制）。
+        let mut seconds: HashMap<u64, u64> = HashMap::new();
+        let mut recent: Vec<Minute> = Vec::new();
+        for point in lock(&self.live).points() {
+            *seconds.entry(point.at_ms / daylog::MINUTE_MS).or_default() += point.covered_ms;
+            if (from..=to).contains(&point.at_ms) {
+                recent.push(live_record(point));
+            }
+        }
+        // 同一分鐘兩邊都有時，用涵蓋得多的那一份（一樣多用秒級的）。
+        let mut warning = None;
+        let mut records = Vec::new();
+        if let Some(folder) = folder {
+            let (found, problem) = daylog::read(folder, from, to).map_err(read_failed)?;
+            warning = problem;
+            records = found
+                .into_iter()
+                .filter(|r| {
+                    let live = seconds.get(&(r.at_ms / daylog::MINUTE_MS));
+                    live.is_none_or(|&live| r.duration_ms() > live)
+                })
+                .collect();
+        }
+        let older = !records.is_empty();
+        let stored: HashSet<u64> = records
+            .iter()
+            .map(|r| r.at_ms / daylog::MINUTE_MS)
+            .collect();
+        recent.retain(|r| !stored.contains(&(r.at_ms / daylog::MINUTE_MS)));
+        // 分鐘紀錄的時間是那一分鐘的開頭，結尾要再加一分鐘；秒級的時間就是結尾。
+        let end = records
+            .iter()
+            .map(|r| r.at_ms + daylog::MINUTE_MS)
+            .chain(recent.iter().map(|r| r.at_ms + 1))
+            .max();
+        records.extend(recent);
+        records.sort_by_key(|r| r.at_ms);
+        let total = records.len();
+        // 照實際有紀錄的那段分，不是照要求的範圍：只有後面幾分鐘有資料時才不會併得太粗。
+        let span = match (records.first(), end) {
+            (Some(first), Some(end)) => end - first.at_ms,
+            _ => 1,
+        };
+        let bucket = span.div_ceil(limit);
+        let records = daylog::downsample(records, bucket, limit as usize);
+        let points: Vec<Value> = records.iter().map(point_value).collect();
+        let merged = points.len() < total;
+        let mut out = json!({
+            "interval_ms": merged.then_some(bucket),
+            "from_unix_ms": from,
+            "to_unix_ms": to,
+            "points": points,
+            "records": total,
+            "merged": merged,
+            "includes_minute_records": older,
+        });
+        if total == 0 {
+            out["reason"] =
+                "這段時間沒有紀錄（工作管理員沒開、睡眠、關機，或超過保留期限）。".into();
+        }
+        if let Some(warning) = warning {
+            out["warning"] = warning.into();
+        }
+        Ok(out)
+    }
+
+    fn connections(&self) -> Result<(Arc<Snapshot>, ConnectionSample), Answer> {
+        let (_backend, snapshot) = self.backend()?;
+        match ask_source(&*self.source, &self.stopped, |s| s.connections_sample())? {
+            Reading::Value(sample) => match sample.table_error {
+                Some(code) => Err(fail(
+                    Code::Failed,
+                    format!("Windows 查不到連線清單（錯誤 {code}）。"),
+                )),
+                None => Ok((snapshot, sample)),
+            },
+            other => Err(fail(
+                Code::Failed,
+                format!("查不到連線清單：{}", other.reason().unwrap_or("拿不到")),
+            )),
+        }
+    }
+
+    fn ports(&self, args: &Map<String, Value>) -> Reply {
+        let (snapshot, sample) = self.connections()?;
+        let port = number(args, "port");
+        let pid = number(args, "pid");
+        let listening = args.get("listening").and_then(Value::as_bool) == Some(true);
+        let mut items: Vec<&Connection> = sample
+            .items
+            .iter()
+            .filter(|c| port.is_none_or(|p| u64::from(c.local_port) == p))
+            .filter(|c| pid.is_none_or(|p| u64::from(c.pid) == p))
+            .filter(|c| !listening || c.remote.is_none())
+            .collect();
+        items.sort_by_key(|c| (c.local_port, c.pid));
+        let mut out = page("connections", &items, args, 50, 500, |c| {
+            let owner = c
+                .process_key
+                .and_then(|key| snapshot.processes.iter().find(|p| p.key == key));
+            let mut row = Row::default();
+            row.set("protocol", c.protocol.to_string())
+                .set("local_address", c.local_address.to_string())
+                .set("local_port", c.local_port)
+                .set("state", c.state.to_string())
+                .set("pid", c.pid);
+            match &c.remote {
+                Some((address, port)) => row
+                    .set("remote_address", address.to_string())
+                    .set("remote_port", *port),
+                None => row
+                    .set("remote_address", Value::Null)
+                    .set("remote_port", Value::Null),
+            };
+            match owner {
+                Some(p) => row
+                    .set("created_filetime", p.key.created.to_string())
+                    .set("name", p.info.display_name().into_owned()),
+                None => {
+                    let why = Value::from("擁有者已經結束或查不到");
+                    row.unavailable.insert("name".into(), why.clone());
+                    row.unavailable.insert("created_filetime".into(), why);
+                    row.set("created_filetime", Value::Null)
+                        .set("name", Value::Null)
+                }
+            };
+            row.done()
+        });
+        out.insert("complete".into(), sample.complete.into());
+        Ok(out.into())
+    }
+
+    fn who_locks(&self, args: &Map<String, Value>) -> Reply {
+        let path = word(args, "path").unwrap_or_default().to_owned();
+        if !Path::new(&path).is_absolute() {
+            return Err(fail(Code::BadRequest, "path 要給完整路徑。"));
+        }
+        if !Path::new(&path).exists() {
+            return Err(fail(Code::NotFound, "找不到這個檔案（或沒有權限看它）。"));
+        }
+        let (mut query, snapshot) = {
+            let (_backend, snapshot) = self.backend()?;
+            let query = ask_source(&*self.source, &self.stopped, |s| s.file_user_query())?;
+            (query, snapshot)
+        };
+        let (send, done) = mpsc::sync_channel(1);
+        let asked = path.clone();
+        thread::spawn(move || {
+            let _ = send.send(query(&asked));
+        });
+        let users = match receive(&self.stopped, &done, FILE_WAIT) {
+            Some(Ok(users)) => users,
+            Some(Err(why)) => return Err(fail(Code::Failed, format!("查不到：{why}"))),
+            None => return Err(fail(Code::Busy, "查不到：Windows 查詢超過時間。")),
+        };
+        let rows: Vec<Value> = users
+            .iter()
+            .map(|u| {
+                let name = snapshot
+                    .processes
+                    .iter()
+                    .find(|p| p.key == u.key)
+                    .map_or_else(
+                        || u.name.to_string(),
+                        |p| p.info.display_name().into_owned(),
+                    );
+                json!({
+                    "pid": u.key.pid,
+                    "created_filetime": u.key.created.to_string(),
+                    "name": name,
+                    "status": match u.status {
+                        FileUserStatus::Active => "active",
+                        FileUserStatus::Ended => "ended",
+                        FileUserStatus::Unverified => "unverified",
+                    },
+                })
+            })
+            .collect();
+        Ok(json!({"path": path, "processes": rows}))
+    }
+
+    /// 背景才查得到的清單：還在讀就等一下。
+    fn wait_list<T: Send + 'static>(
+        &self,
+        what: &str,
+        read: fn(&mut dyn Source) -> Reading<T>,
+    ) -> Result<T, Answer> {
+        // 服務與啟動項目的「執行中」要先有程序清單。
+        let (_backend, _) = self.backend()?;
+        let started = Instant::now();
+        loop {
+            match ask_source(&*self.source, &self.stopped, read)? {
+                Reading::Value(value) => return Ok(value),
+                Reading::Loading if started.elapsed() < LIST_WAIT => {
+                    nap(&self.stopped, Duration::from_millis(100))?;
+                }
+                Reading::Loading => {
+                    return Err(fail(Code::Busy, format!("{what}還在讀取，等幾秒再試。")));
+                }
+                other => {
+                    let why = other.reason().unwrap_or("拿不到");
+                    return Err(fail(Code::Failed, format!("讀不到{what}：{why}")));
+                }
+            }
+        }
+    }
+
+    fn services(&self, args: &Map<String, Value>) -> Reply {
+        let list = self.wait_list("服務清單", |s| s.services())?;
+        let query = Query::new(word(args, "filter").unwrap_or(""));
+        let state = word(args, "state");
+        let found: Vec<_> = list
+            .iter()
+            .filter(|s| query.matches_texts(&[&s.name, &s.description, &s.group]))
+            .filter(|s| match state {
+                Some("running") => s.state == ServiceState::Running,
+                Some("stopped") => s.state == ServiceState::Stopped,
+                _ => true,
+            })
+            .collect();
+        Ok(page("services", &found, args, 50, 500, |s| service_value(s)).into())
+    }
+
+    fn startup_items(&self) -> Result<Vec<StartupItem>, Answer> {
+        let sample = self.wait_list("啟動項目", |s| s.startup_sample())?;
+        Ok(sample.items)
+    }
+
+    fn startup(&self, args: &Map<String, Value>) -> Reply {
+        let items = self.startup_items()?;
+        let query = Query::new(word(args, "filter").unwrap_or(""));
+        let found: Vec<_> = items
+            .iter()
+            .filter(|item| {
+                let publisher = item.publisher.get().map_or("", |p| p);
+                let command = item.command_line.get().map_or("", |c| c);
+                let entry = item.source.entry_name();
+                query.matches_texts(&[&item.name, publisher, command, entry])
+            })
+            .collect();
+        Ok(page("items", &found, args, 50, 500, |item| {
+            let mut row = Row::default();
+            row.set("source", item.source.key().to_string())
+                .set("name", item.name.to_string())
+                .set("enabled", item.enabled)
+                .set("kind", item.kind.to_string())
+                .set("running", item.running)
+                .text("publisher", &item.publisher)
+                .text("command_line", &item.command_line)
+                .read(
+                    "impact",
+                    &item.impact.map(|i| {
+                        match i {
+                            StartupImpact::None => "none",
+                            StartupImpact::NotMeasured => "not_measured",
+                            StartupImpact::Low => "low",
+                            StartupImpact::Medium => "medium",
+                            StartupImpact::High => "high",
+                        }
+                        .to_owned()
+                    }),
+                )
+                .read("startup_disk_bytes", &item.disk_bytes)
+                .read("startup_cpu_ms", &item.cpu_ms);
+            // 有權限也要使用者按了才會讀。
+            for (name, unread) in [
+                ("impact", matches!(item.impact, Reading::NeedsAdmin)),
+                (
+                    "startup_disk_bytes",
+                    matches!(item.disk_bytes, Reading::NeedsAdmin),
+                ),
+                ("startup_cpu_ms", matches!(item.cpu_ms, Reading::NeedsAdmin)),
+            ] {
+                if unread {
+                    row.unavailable.insert(name.into(), IMPACT_NOT_READ.into());
+                }
+            }
+            row.done()
+        })
+        .into())
+    }
+
+    fn process_action(&self, tool: &'static str, args: &Map<String, Value>) -> Reply {
+        let snapshot = self.snapshot()?;
+        let pid = number(args, "pid").unwrap_or_default();
+        let created = word(args, "created_filetime").unwrap_or_default();
+        let process = find_process(&snapshot, pid, Some(created))?;
+        let key = process.key;
+        let name = process.info.display_name();
+        let (action, what) = if tool == "end_process" {
+            (
+                Action::EndProcess { key },
+                format!("結束 {name}（PID {pid}）"),
+            )
+        } else {
+            let wanted = word(args, "priority").unwrap_or_default();
+            let priority =
+                priority_from(wanted).ok_or_else(|| fail(Code::BadRequest, "priority 不對。"))?;
+            (
+                Action::SetPriority { key, priority },
+                format!("把 {name}（PID {pid}）的優先順序設為{}", priority.label()),
+            )
+        };
+        let needs_user = warning(&action, Some(&process.info)).filter(|w| w.default_cancel);
+        Ok(self.run(tool, what, action, needs_user))
+    }
+
+    fn service_control(&self, args: &Map<String, Value>) -> Reply {
+        let wanted = word(args, "name").unwrap_or_default();
+        let list = self.wait_list("服務清單", |s| s.services())?;
+        let Some(service) = list.iter().find(|s| s.name.eq_ignore_ascii_case(wanted)) else {
+            return Err(fail(
+                Code::NotFound,
+                format!("沒有叫 {wanted} 的服務。用 services 查服務名稱（不是顯示名稱）。"),
+            ));
+        };
+        let (op, label) = match word(args, "op") {
+            Some("start") => (ServiceOp::Start, "啟動"),
+            Some("stop") => (ServiceOp::Stop, "停止"),
+            _ => (ServiceOp::Restart, "重新啟動"),
+        };
+        let name = service.name.to_string();
+        let what = format!("{label}服務 {name}");
+        Ok(self.run("service_control", what, Action::Service { name, op }, None))
+    }
+
+    fn startup_set(&self, args: &Map<String, Value>) -> Reply {
+        let source = word(args, "source").unwrap_or_default();
+        let name = word(args, "name").unwrap_or_default();
+        let enable = args.get("enabled").and_then(Value::as_bool) == Some(true);
+        let items = self.startup_items()?;
+        let found = items.iter().find(|i| &*i.source.key() == source);
+        let Some(item) = found.filter(|i| &*i.name == name) else {
+            return Err(fail(
+                Code::NotFound,
+                "找不到 source 與 name 都符合的啟動項目，沒有改任何東西。用 startup 重新查。",
+            ));
+        };
+        let label = if enable { "啟用" } else { "停用" };
+        let action = Action::Startup {
+            source: item.source.clone(),
+            enable,
+        };
+        Ok(self.run(
+            "startup_set",
+            format!("{label}啟動項目 {name}"),
+            action,
+            None,
+        ))
+    }
+
+    /// 開始一個動作（或等使用者確認），回工作的狀態。
+    fn run(
+        &self,
+        tool: &'static str,
+        what: String,
+        action: Action,
+        confirm: Option<tm_core::action::Warning>,
+    ) -> Value {
+        let mut jobs = lock(&self.jobs);
+        self.advance(&mut jobs);
+        // 同一件事還沒做完：回同一個工作，不重複跳視窗。
+        if let Some(job) = jobs
+            .list
+            .iter()
+            .find(|j| j.action == action && j.unfinished())
+        {
+            return job.value();
+        }
+        if self.stopped() {
+            return Value::Null;
+        }
+        jobs.next += 1;
+        let id = jobs.next;
+        let state = match &confirm {
+            Some(_) => JobState::Confirm(Instant::now()),
+            None => JobState::Running(self.actions.perform(action.clone())),
+        };
+        jobs.list.push(Job {
+            id,
+            tool,
+            what: what.clone(),
+            action,
+            state,
+        });
+        if jobs.list.len() > JOBS
+            && let Some(at) = jobs.list.iter().position(|j| !j.unfinished())
+        {
+            jobs.list.remove(at);
+        }
+        drop(jobs);
+        if let Some(warning) = confirm {
+            (self.events)(Event::Confirm {
+                job: id,
+                what,
+                title: warning.title,
+                body: warning.body,
+                confirm: warning.confirm,
+            });
+            return self.wait_job(id);
+        }
+        let value = self.wait_job(id);
+        let jobs = lock(&self.jobs);
+        if let Some(job) = jobs.list.iter().find(|j| j.id == id)
+            && matches!(job.state, JobState::Running(_))
+        {
+            emit_state(&self.events, Some(id), &job.what, ActionState::Waiting);
+        }
+        value
+    }
+
+    /// 做得快的直接回結果。等的時候不佔著鎖，畫面那邊不會跟著卡住。
+    fn wait_job(&self, id: u64) -> Value {
+        let started = Instant::now();
+        loop {
+            let mut jobs = lock(&self.jobs);
+            self.advance(&mut jobs);
+            let Some(job) = jobs.list.iter().find(|j| j.id == id) else {
+                return Value::Null;
+            };
+            if !matches!(job.state, JobState::Running(_)) || started.elapsed() >= self.action_wait {
+                return job.value();
+            }
+            drop(jobs);
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn finish(
+        &self,
+        id: u64,
+        what: &str,
+        action: &Action,
+        result: Result<Done, ActionError>,
+    ) -> JobState {
+        // 做過動作後清單舊了；同一毫秒取的也不算。
+        self.changed_at.fetch_max(now_ms() + 1, Ordering::SeqCst);
+        let shown = match &result {
+            Ok(_) => {
+                self.source.applied(action);
+                (self.events)(Event::Done(action.clone()));
+                ActionState::Done
+            }
+            Err(error) => {
+                if action.may_be_half_done(error) {
+                    self.source.applied(action);
+                }
+                ActionState::Failed(action_failure(error).1)
+            }
+        };
+        emit_state(&self.events, Some(id), what, shown);
+        JobState::Finished(result)
+    }
+
+    /// 收做完的、讓等太久的確認過期。
+    fn advance(&self, jobs: &mut Jobs) {
+        for job in &mut jobs.list {
+            match &mut job.state {
+                JobState::Confirm(since) if since.elapsed() >= self.confirm_wait => {
+                    job.state = JobState::Finished(Err(ActionError::Cancelled));
+                    let why = "等太久沒有回應，當作不同意，什麼都沒改。".to_owned();
+                    emit_state(
+                        &self.events,
+                        Some(job.id),
+                        &job.what,
+                        ActionState::Failed(why),
+                    );
+                }
+                JobState::Running(pending) => {
+                    if let Some(result) = pending.try_take() {
+                        job.state = self.finish(job.id, &job.what, &job.action, result);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn job(&self, args: &Map<String, Value>) -> Reply {
+        let id = number(args, "id").unwrap_or_default();
+        let mut jobs = lock(&self.jobs);
+        self.advance(&mut jobs);
+        jobs.list
+            .iter()
+            .find(|j| j.id == id)
+            .map(Job::value)
+            .ok_or_else(|| {
+                fail(
+                    Code::NotFound,
+                    format!("沒有工作 {id}（「AI 連線」關過就清掉了）。"),
+                )
+            })
+    }
+}
+
+fn service_value(s: &tm_core::Service) -> Value {
+    let state = match s.state {
+        ServiceState::Running => "running",
+        ServiceState::Stopped => "stopped",
+        ServiceState::Starting => "starting",
+        ServiceState::Stopping => "stopping",
+        ServiceState::Continuing => "continuing",
+        ServiceState::Pausing => "pausing",
+        ServiceState::Paused => "paused",
+    };
+    let mut row = Row::default();
+    row.set("name", s.name.to_string())
+        .set("description", s.description.to_string())
+        .set("group", s.group.to_string())
+        .set("state", state);
+    // 沒有在跑的服務就是沒有 PID，不是查不到。
+    row.set("pid", s.pid.map_or(Value::Null, Value::from)).set(
+        "created_filetime",
+        s.process_key
+            .map_or(Value::Null, |k| k.created.to_string().into()),
+    );
+    row.done()
+}
+
+fn read_failed(error: std::io::Error) -> Answer {
+    fail(Code::Failed, format!("讀不到跨日歷史：{error}"))
+}
+
+/// 秒級的一點轉成跟每分鐘紀錄一樣的形狀。
+fn point_value(record: &Minute) -> Value {
+    let mut row = Row::default();
+    row.set("at_unix_ms", record.at_ms)
+        .set("samples", record.samples);
+    let values = [
+        ("cpu_percent", record.cpu_percent),
+        ("memory_in_use_bytes", record.memory_in_use_bytes),
+        (
+            "disk_read_bytes_per_second",
+            record.disk_read_bytes_per_second,
+        ),
+        (
+            "disk_write_bytes_per_second",
+            record.disk_write_bytes_per_second,
+        ),
+        (
+            "network_send_bits_per_second",
+            record.network_send_bits_per_second,
+        ),
+        (
+            "network_receive_bits_per_second",
+            record.network_receive_bits_per_second,
+        ),
+        ("gpu_percent", record.gpu_percent),
+    ];
+    for (name, value) in values {
+        let value = value.map(|v| (v * 10.0).round() / 10.0);
+        row.read(name, &value.map_or(Reading::Unsupported, Reading::Value));
+        if value.is_none() {
+            row.unavailable
+                .insert(name.to_owned(), "那時沒有讀到".into());
+        }
+    }
+    let programs = |list: &[Program], key: &str| -> Vec<Value> {
+        list.iter()
+            .map(|p| json!({"name": p.name, key: (p.value * 10.0).round() / 10.0}))
+            .collect()
+    };
+    row.set("top_cpu", programs(&record.top_cpu, "cpu_percent"))
+        .set("top_memory", programs(&record.top_memory, "memory_bytes"));
+    row.done()
+}
+
+fn history_at(near: Option<Minute>, folder: Option<&Path>, at: u64) -> Reply {
+    let mut warning = None;
+    let record = match (near, folder) {
+        (Some(record), _) => Some(record),
+        (None, Some(folder)) => {
+            let from = at.saturating_sub(daylog::MINUTE_MS - 1);
+            let (found, problem) = daylog::read(folder, from, at).map_err(read_failed)?;
+            warning = problem;
+            found.into_iter().last()
+        }
+        (None, None) => None,
+    };
+    let mut out = match record {
+        Some(record) => json!({"point": point_value(&record)}),
+        None => json!({
+            "point": null,
+            "reason": "那一刻沒有紀錄（工作管理員沒開、睡眠、關機，或超過保留期限）。",
+        }),
+    };
+    if let Some(warning) = warning {
+        out["warning"] = warning.into();
+    }
+    Ok(out)
+}

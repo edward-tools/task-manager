@@ -1,0 +1,660 @@
+//! 動作的接口。全部非同步：呼叫立刻回 [`Pending`]，結果之後再拿。
+//!
+//! - 畫面執行緒：`pending.try_take()` 輪詢，或在背景工作裡 `.await`／`wait()`。
+//! - `Err(ActionError::Cancelled)`＝使用者在 Windows 的確認視窗按了「否」，當沒按過，不要顯示錯誤。
+//! - 每個程序動作帶 [`ProcessKey`]（PID＋建立時間），實作一定核對。
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{Priority, ProcessInfo, ProcessKey, StartupSource};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActionError {
+    /// 程式已經結束。
+    Gone,
+    /// 同一個 PID 現在是別的程式，沒有動它。
+    Replaced,
+    /// 要系統管理員權限（而且這次沒有提權可用）。
+    NeedsAdmin,
+    /// 使用者在確認視窗按了「否」。
+    Cancelled,
+    /// 提了權也不行：受保護的程式、系統自己擋的。
+    Denied,
+    Unsupported,
+    Failed(String),
+}
+
+impl ActionError {
+    pub fn message(&self) -> String {
+        match self {
+            Self::Gone => "這個程式已經結束".to_owned(),
+            Self::Replaced => "這個程式已經結束，同一個 PID 現在是別的程式，沒有動它".to_owned(),
+            Self::NeedsAdmin => "需要系統管理員權限".to_owned(),
+            Self::Cancelled => "已取消".to_owned(),
+            Self::Denied => "Windows 不允許".to_owned(),
+            Self::Unsupported => "目前還不能做這個動作".to_owned(),
+            Self::Failed(why) => why.clone(),
+        }
+    }
+}
+
+/// 成功時做了什麼。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Done {
+    Ok,
+    /// 實際結束了幾個程序。
+    TreeEnded {
+        count: u32,
+    },
+    /// 核心實際採用的優先順序。
+    Priority(Priority),
+    /// 傾印檔寫好了。
+    Dumped {
+        path: String,
+        bytes: u64,
+    },
+    /// 改不了，改成打開 Windows 的設定頁給使用者改。
+    OpenedSettings,
+    /// 從這一刻（FILETIME）起算歷程。
+    HistoryCleared {
+        since: u64,
+    },
+    Exported {
+        path: String,
+        rows: usize,
+    },
+    /// 提權資料讀到了（下一次讀啟動、歷程就帶上）。
+    ElevatedDataLoaded,
+}
+
+struct Slot<T> {
+    value: Option<Result<T, ActionError>>,
+    waker: Option<Waker>,
+    taken: bool,
+}
+
+struct Shared<T> {
+    slot: Mutex<Slot<T>>,
+    ready: Condvar,
+}
+
+/// 還沒完成的結果。
+pub struct Pending<T>(Arc<Shared<T>>);
+
+/// 完成 [`Pending`] 的那一端。沒完成就丟掉時，對方拿到錯誤而不是永遠等。
+pub struct Completer<T>(Option<Arc<Shared<T>>>);
+
+pub fn pending<T>() -> (Completer<T>, Pending<T>) {
+    let shared = Arc::new(Shared {
+        slot: Mutex::new(Slot {
+            value: None,
+            waker: None,
+            taken: false,
+        }),
+        ready: Condvar::new(),
+    });
+    (Completer(Some(shared.clone())), Pending(shared))
+}
+
+fn finish<T>(shared: &Shared<T>, value: Result<T, ActionError>) {
+    let waker = {
+        let mut slot = shared.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.value = Some(value);
+        slot.waker.take()
+    };
+    shared.ready.notify_all();
+    if let Some(waker) = waker {
+        waker.wake();
+    }
+}
+
+fn interrupted() -> ActionError {
+    ActionError::Failed("動作中斷了，沒有結果".to_owned())
+}
+
+impl<T> Completer<T> {
+    pub fn complete(mut self, value: Result<T, ActionError>) {
+        if let Some(shared) = self.0.take() {
+            finish(&shared, value);
+        }
+    }
+}
+
+impl<T> Drop for Completer<T> {
+    fn drop(&mut self) {
+        if let Some(shared) = self.0.take() {
+            finish(&shared, Err(interrupted()));
+        }
+    }
+}
+
+impl<T> Pending<T> {
+    pub fn ready(value: Result<T, ActionError>) -> Self {
+        let (done, pending) = pending();
+        done.complete(value);
+        pending
+    }
+
+    /// 好了就拿走；還沒好（或已經拿過）是 `None`。
+    pub fn try_take(&mut self) -> Option<Result<T, ActionError>> {
+        let mut slot = self.0.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let value = slot.value.take();
+        slot.taken |= value.is_some();
+        value
+    }
+
+    /// 最多等這麼久。
+    pub fn wait_timeout(&mut self, limit: Duration) -> Option<Result<T, ActionError>> {
+        let slot = self.0.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut slot, _) = self
+            .0
+            .ready
+            .wait_timeout_while(slot, limit, |s| s.value.is_none() && !s.taken)
+            .unwrap_or_else(PoisonError::into_inner);
+        let value = slot.value.take();
+        slot.taken |= value.is_some();
+        value
+    }
+
+    /// 擋住目前的執行緒直到完成（不要在畫面執行緒叫）。
+    pub fn wait(self) -> Result<T, ActionError> {
+        let slot = self.0.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slot = self
+            .0
+            .ready
+            .wait_while(slot, |s| s.value.is_none() && !s.taken)
+            .unwrap_or_else(PoisonError::into_inner);
+        slot.value.take().unwrap_or_else(|| Err(interrupted()))
+    }
+}
+
+impl<T> Future for Pending<T> {
+    type Output = Result<T, ActionError>;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut slot = self.0.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.value.take() {
+            Some(value) => {
+                slot.taken = true;
+                Poll::Ready(value)
+            }
+            None => {
+                slot.waker = Some(context.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowOp {
+    /// 切換到：最小化的先還原，再帶到前面。
+    SwitchTo,
+    BringToFront,
+    Minimize,
+    Maximize,
+}
+
+/// 親和性：一個處理器群組和裡面的遮罩。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Affinity {
+    pub group: u16,
+    pub mask: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cpu {
+    /// 群組內的編號（遮罩的第幾個位元）。
+    pub number: u8,
+    pub node: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessorGroup {
+    pub group: u16,
+    pub cpus: Vec<Cpu>,
+}
+
+/// 親和性對話框要的東西。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffinityInfo {
+    pub groups: Vec<ProcessorGroup>,
+    /// 目前設定；程序的執行緒分在多個群組時 `mask` 是 0（對話框預設勾第一個群組全部）。
+    pub current: Affinity,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeMember {
+    pub key: ProcessKey,
+    pub name: String,
+    /// 根是 0。
+    pub depth: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitNode {
+    /// 「執行緒」「Mutex」「重要區段」…
+    pub kind: String,
+    /// 「正常執行中」「已封鎖」「鎖死」…
+    pub status: String,
+    /// 只有執行緒節點有。
+    pub pid: Option<u32>,
+    /// 那個程序本身（帶建立時間）；查不到建立時間時是 `None`，不能拿來操作。
+    pub process: Option<ProcessKey>,
+    pub tid: Option<u32>,
+    pub name: Option<String>,
+    pub wait_ms: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitThread {
+    pub tid: u32,
+    /// 第一個是這個執行緒本身，之後是它在等的東西、持有那東西的執行緒…
+    pub nodes: Vec<WaitNode>,
+    pub deadlock: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServiceOp {
+    Start,
+    Stop,
+    Restart,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionOp {
+    Disconnect,
+    Logoff,
+    Message {
+        title: String,
+        body: String,
+    },
+    /// 「連線」：要那個使用者的密碼。密碼不寫檔、不記錄。
+    Connect {
+        password: String,
+    },
+}
+
+impl std::fmt::Debug for SessionOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Disconnect => f.write_str("Disconnect"),
+            Self::Logoff => f.write_str("Logoff"),
+            Self::Message { title, body } => f
+                .debug_struct("Message")
+                .field("title", title)
+                .field("body", body)
+                .finish(),
+            Self::Connect { .. } => f.write_str("Connect"),
+        }
+    }
+}
+
+/// 打開 Windows 內建的工具。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    ResourceMonitor,
+    ServicesConsole,
+    UserAccounts,
+    StartupSettings,
+    FeedbackHub,
+    /// 即時核心傾印：Windows 沒有公開做法，開內建的工作管理員做。
+    BuiltInTaskManager,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Process(ProcessKey),
+    Path(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    EndProcess {
+        key: ProcessKey,
+    },
+    /// 結束 `key` 與它的子孫（執行當下重新列一次）。
+    EndTree {
+        key: ProcessKey,
+    },
+    /// 「重新啟動」：結束後用原來的命令列開回來；檔案總管走專用流程。
+    Restart {
+        key: ProcessKey,
+    },
+    Window {
+        key: ProcessKey,
+        op: WindowOp,
+    },
+    SetPriority {
+        key: ProcessKey,
+        priority: Priority,
+    },
+    SetAffinity {
+        key: ProcessKey,
+        affinity: Affinity,
+    },
+    SetEfficiency {
+        key: ProcessKey,
+        on: bool,
+    },
+    SetUacVirtualization {
+        key: ProcessKey,
+        on: bool,
+    },
+    Debug {
+        key: ProcessKey,
+    },
+    /// 執行新工作。
+    Run {
+        command: String,
+        elevated: bool,
+    },
+    OpenFileLocation(Target),
+    Properties(Target),
+    SearchOnline {
+        query: String,
+    },
+    /// 歷程頁的「開啟應用程式」。
+    OpenApp {
+        attribution_id: String,
+    },
+    Open(Tool),
+    /// 以系統管理員身分重新開啟自己；成功後畫面要自己關掉。
+    RelaunchElevated,
+    Service {
+        name: String,
+        op: ServiceOp,
+    },
+    Startup {
+        source: StartupSource,
+        enable: bool,
+    },
+    Session {
+        session: u32,
+        user: String,
+        op: SessionOp,
+    },
+    /// 按了才提權：讀啟動影響與歷程的 CPU 時間。
+    LoadElevatedData,
+    DeleteAppHistory,
+    ExportCsv {
+        path: String,
+        header: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+}
+
+impl Action {
+    /// 回報失敗也可能做了一半（重新啟動服務只停成功之類），手上的服務與啟動清單要丟掉重查。
+    pub fn may_be_half_done(&self, error: &ActionError) -> bool {
+        matches!(self, Self::Service { .. } | Self::Startup { .. })
+            && !matches!(error, ActionError::Cancelled)
+    }
+}
+
+/// 正在寫的傾印檔。
+pub struct DumpJob {
+    pub result: Pending<Done>,
+    /// 已寫入的位元組。
+    pub written: Arc<AtomicU64>,
+    /// 估計大小（畫進度條用，實際可能超過）。
+    pub estimate: Arc<AtomicU64>,
+    pub cancel: Arc<AtomicBool>,
+}
+
+impl DumpJob {
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// 0～0.99；完成看 `result`。
+    pub fn progress(&self) -> f32 {
+        let estimate = self.estimate.load(Ordering::Relaxed).max(1);
+        (self.written.load(Ordering::Relaxed) as f32 / estimate as f32).min(0.99)
+    }
+}
+
+/// 提權資料的狀態。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ElevatedStatus {
+    /// 讀過了。
+    pub loaded: bool,
+    /// 啟動影響的量測日期（本地時間文字）。
+    pub startup_date: Option<String>,
+    pub startup_error: Option<String>,
+}
+
+/// 動作的實作：Windows 的（`tm_win::WinActions`）與假的（[`crate::fake::FakeActions`]）。
+pub trait Actions: Send + Sync {
+    fn perform(&self, action: Action) -> Pending<Done>;
+    fn dump(&self, key: ProcessKey, path: String) -> DumpJob;
+    /// 按下「結束處理程序樹狀目錄」前先列出會結束哪些。
+    fn tree(&self, key: ProcessKey) -> Pending<Vec<TreeMember>>;
+    fn affinity(&self, key: ProcessKey) -> Pending<AffinityInfo>;
+    fn wait_chain(&self, key: ProcessKey) -> Pending<Vec<WaitThread>>;
+    /// 誰讓電腦不能睡眠：`powercfg /requests` 的輸出（需要系統管理員）。
+    fn power_requests(&self) -> Pending<String>;
+    fn elevated_status(&self) -> ElevatedStatus;
+    /// 有沒有登記偵錯工具（沒有就停用「偵錯」）。
+    fn debugger_available(&self) -> bool;
+    /// 傾印檔的預設位置（不覆蓋既有檔案）。
+    fn suggest_dump_path(&self, image: &str) -> String;
+}
+
+/// 要不要先問。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Warning {
+    pub title: String,
+    pub body: String,
+    pub confirm: &'static str,
+    /// 預設按鈕是「取消」。
+    pub default_cancel: bool,
+}
+
+const CRITICAL: [&str; 12] = [
+    "system",
+    "registry",
+    "secure system",
+    "memory compression",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "lsass.exe",
+    "svchost.exe",
+    "dwm.exe",
+];
+
+/// 系統關鍵程式（結束它可能讓系統不穩或關機）。
+pub fn is_system_critical(info: &ProcessInfo) -> bool {
+    let image = info.image.to_ascii_lowercase();
+    CRITICAL.contains(&image.as_str())
+}
+
+fn warn(title: String, body: &str, confirm: &'static str, default_cancel: bool) -> Option<Warning> {
+    Some(Warning {
+        title,
+        body: body.to_owned(),
+        confirm,
+        default_cancel,
+    })
+}
+
+/// 這個動作要不要先跳確認框。`target` 是被操作的程式（有的話）。
+/// 「套用效率模式前先詢問我」關掉時，畫面自己略過效率模式那一個。
+pub fn warning(action: &Action, target: Option<&ProcessInfo>) -> Option<Warning> {
+    let name = target.map_or_else(|| "這個程式".to_owned(), |i| i.display_name().into_owned());
+    let critical = target.is_some_and(is_system_critical);
+    match action {
+        Action::EndProcess { .. } | Action::Restart { .. } if critical => warn(
+            format!("要結束系統處理程序「{name}」嗎？"),
+            "結束這個處理程序會造成 Windows 無法使用或關機，未儲存的資料會遺失。",
+            "結束",
+            true,
+        ),
+        Action::EndTree { .. } => warn(
+            format!("要結束「{name}」的處理程序樹狀目錄嗎？"),
+            "開啟中的程式與它啟動的所有程式都會結束，未儲存的資料會遺失。",
+            "結束處理程序樹狀目錄",
+            true,
+        ),
+        Action::SetPriority {
+            priority: Priority::Realtime,
+            ..
+        } => warn(
+            format!("要把「{name}」設為即時優先順序嗎？"),
+            "即時優先順序可能讓整台電腦沒有回應。",
+            "變更優先順序",
+            true,
+        ),
+        Action::SetPriority { .. } => warn(
+            format!("要變更「{name}」的優先順序嗎？"),
+            "變更某些處理程序的優先順序可能造成系統不穩定。",
+            "變更優先順序",
+            critical,
+        ),
+        Action::SetEfficiency { on: true, .. } => warn(
+            format!("要對「{name}」套用效率模式嗎？"),
+            "效率模式會降低處理程序優先順序並減少耗電，某些程式可能因此不穩定。",
+            "開啟效率模式",
+            critical,
+        ),
+        Action::SetUacVirtualization { .. } => warn(
+            format!("要變更「{name}」的 UAC 模擬嗎？"),
+            "變更 UAC 模擬可能讓程式無法正常運作。",
+            "變更",
+            true,
+        ),
+        Action::Session {
+            user,
+            op: SessionOp::Logoff,
+            ..
+        } => warn(
+            format!("要登出 {user} 嗎？"),
+            "這個使用者未儲存的資料會遺失。",
+            "登出使用者",
+            true,
+        ),
+        Action::Session {
+            user,
+            op: SessionOp::Disconnect,
+            ..
+        } => warn(
+            format!("要中斷 {user} 的連線嗎？"),
+            "中斷連線後，對方的程式會繼續執行。",
+            "中斷連線使用者",
+            false,
+        ),
+        _ => None,
+    }
+}
+
+/// 一次對好幾個對象動作時顯示哪一個警告：系統關鍵程式的優先，其次是預設取消的。
+/// 所有會先問的動作都用這一個挑。`skip_efficiency`＝「套用效率模式前先詢問我」關掉了
+/// （系統關鍵程式還是問）。
+pub fn pick_warning<'a>(
+    targets: impl IntoIterator<Item = (&'a Action, Option<&'a ProcessInfo>)>,
+    skip_efficiency: bool,
+) -> Option<Warning> {
+    let mut best: Option<((bool, bool), Warning)> = None;
+    for (action, info) in targets {
+        let critical = info.is_some_and(is_system_critical);
+        if skip_efficiency && !critical && matches!(action, Action::SetEfficiency { .. }) {
+            continue;
+        }
+        let Some(found) = warning(action, info) else {
+            continue;
+        };
+        let rank = (critical, found.default_cancel);
+        if best.as_ref().is_none_or(|(kept, _)| rank > *kept) {
+            best = Some((rank, found));
+        }
+    }
+    best.map(|(_, warning)| warning)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reading::Reading;
+
+    fn info(image: &str) -> ProcessInfo {
+        ProcessInfo {
+            kind: Default::default(),
+            name: image.into(),
+            image: image.into(),
+            category: crate::Category::Background,
+            parent_pid: None,
+            publisher: Reading::Unsupported,
+            description: Reading::Unsupported,
+            path: Reading::Unsupported,
+            command_line: Reading::Unsupported,
+            user: Reading::Unsupported,
+            architecture: Reading::Unsupported,
+            role: None,
+            traits: Default::default(),
+            icon: Reading::Unsupported,
+        }
+    }
+
+    #[test]
+    fn pending_delivers_once_and_never_hangs() {
+        let (done, mut value) = pending::<u8>();
+        assert!(value.try_take().is_none());
+        std::thread::spawn(move || done.complete(Ok(3)));
+        assert_eq!(value.wait_timeout(Duration::from_secs(5)), Some(Ok(3)));
+        assert_eq!(value.try_take(), None);
+
+        let (done, dropped) = pending::<u8>();
+        drop(done);
+        assert!(matches!(dropped.wait(), Err(ActionError::Failed(_))));
+    }
+
+    #[test]
+    fn pending_is_a_future() {
+        let (done, mut value) = pending::<u8>();
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(Pin::new(&mut value).poll(&mut context).is_pending());
+        done.complete(Err(ActionError::Cancelled));
+        assert_eq!(
+            Pin::new(&mut value).poll(&mut context),
+            Poll::Ready(Err(ActionError::Cancelled))
+        );
+    }
+
+    #[test]
+    fn warnings_default_to_cancel_where_dangerous() {
+        let key = ProcessKey { pid: 1, created: 1 };
+        let system = info("csrss.exe");
+        let user = info("notepad.exe");
+        let end = Action::EndProcess { key };
+        assert!(warning(&end, Some(&system)).unwrap().default_cancel);
+        assert_eq!(warning(&end, Some(&user)), None);
+        let realtime = Action::SetPriority {
+            key,
+            priority: Priority::Realtime,
+        };
+        assert!(warning(&realtime, Some(&user)).unwrap().default_cancel);
+        let high = Action::SetPriority {
+            key,
+            priority: Priority::High,
+        };
+        assert!(!warning(&high, Some(&user)).unwrap().default_cancel);
+    }
+
+    #[test]
+    fn password_is_not_printed() {
+        let op = SessionOp::Connect {
+            password: "secret".to_owned(),
+        };
+        assert_eq!(format!("{op:?}"), "Connect");
+    }
+}

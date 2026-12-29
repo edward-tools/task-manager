@@ -1,0 +1,76 @@
+"""手冊截圖用：示範模式做不出「電腦關機」與「顯示卡休眠中」兩個畫面，畫面上的
+安裝位置與設定資料夾也會是開發機的真實路徑。
+
+把原始碼複製到 target/tmp/patched-src（工作區的 crates/ 不動），只改示範資料：
+顯示卡改成休眠中的獨立顯示卡、長時間圖套一份假的開關機事件、路徑改成一般安裝的樣子，
+編出
+target/manual-shots/tm-patched.exe。這個執行檔只拿來截圖。
+"""
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "target" / "tmp" / "patched-src"
+
+
+def patch(path, old, new):
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert text.count(old) == 1, (path.name, old, text.count(old))
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+
+def main():
+    shutil.rmtree(SRC, ignore_errors=True)
+    SRC.mkdir(parents=True)
+    for name in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy2(ROOT / name, SRC / name)
+    for name in (".cargo", "assets", "crates", "third_party", "agent", "docs"):
+        if (ROOT / name).is_dir():
+            shutil.copytree(ROOT / name, SRC / name)
+
+    demo = SRC / "crates" / "tm-app" / "src" / "demo.rs"
+    patch(demo, "integrated: Reading::Value(gpu),", "integrated: Reading::Value(false),")
+    patch(demo, "        let mut list = Vec::with_capacity(engines.len());\n",
+          "        let asleep = name == \"GPU 0\";\n        let load = if asleep { 0.0 } else { load };\n"
+          "        let mut list = Vec::with_capacity(engines.len());\n")
+    patch(demo, "asleep: false,\n            temperature_c: if gpu {",
+          "asleep,\n            temperature_c: if asleep {\n                Reading::Unsupported\n            } else if gpu {")
+    patch(demo, "\"AMD Radeon 8060S Graphics\",", "\"NVIDIA GeForce RTX 4070 Laptop GPU\",")
+    views = SRC / "crates" / "tm-app" / "src" / "views"
+    patch(views / "mod.rs",
+          """program_dir: std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+                .unwrap_or_default(),""",
+          'program_dir: PathBuf::from(r"C:\\Users\\demo\\AppData\\Local\\Programs\\TaskManagerTm"),')
+    patch(views / "about.rs", "|folder| folder.display().to_string(),",
+          '|_| r"C:\\Users\\demo\\AppData\\Local\\TaskManagerTm".to_owned(),')
+    view = SRC / "crates" / "tm-app" / "src" / "views" / "longview.rs"
+    patch(view, "                timeline.apply_power(tm_win::power_log::read());\n            }\n",
+          """                timeline.apply_power(tm_win::power_log::read());
+            } else {
+                use tm_core::timeline::{Power, PowerLog};
+                let hour = 3_600_000;
+                timeline.apply_power(&PowerLog {
+                    since_ms: Some(now - 48 * hour),
+                    events: vec![
+                        (now - 8 * hour, Power::Down),
+                        (now - 5 * hour, Power::Boot { fast: false }),
+                    ],
+                });
+            }
+""")
+
+    env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target" / "tmp" / "patched-target"))
+    cargo = shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo.exe")
+    subprocess.run([cargo, "build", "--release", "--locked", "-p", "tm-app", "-j", "8"],
+                   cwd=SRC, env=env, check=True)
+    out = ROOT / "target" / "manual-shots"
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "target" / "tmp" / "patched-target" / "release" / "tm.exe", out / "tm-patched.exe")
+
+
+if __name__ == "__main__":
+    main()

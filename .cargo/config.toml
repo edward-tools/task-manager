@@ -1,0 +1,6 @@
+[build]
+jobs = 6
+
+# 靜態連結 CRT。
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

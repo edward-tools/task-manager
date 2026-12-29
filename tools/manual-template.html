@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作管理員 TM 1.1.0 安裝與使用說明</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 12h4l3 8 5-16 3 8h5' fill='none' stroke='%231f66d8' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bg:#fdfeff;--side:#f3f6fa;--card:#f7f9fc;--fg:#1b2430;--dim:#56627a;--line:#dfe4ec;--accent:#1f66d8;--soft:#dbe9ff;--warn:#fdf3dd;--warnline:#b36b00;--mark:#d6336c}
+@media screen and (prefers-color-scheme:dark){:root{--bg:#171a22;--side:#1f232d;--card:#1c2029;--fg:#e8ecf3;--dim:#a4aec0;--line:#31363f;--accent:#6aa7ff;--soft:#213f6d;--warn:#2d2718;--warnline:#e3b341;--mark:#ff5c93}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 "Segoe UI","Microsoft JhengHei","Noto Sans TC",sans-serif;overflow-wrap:anywhere}
+a{color:var(--accent)}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr)}
+nav{position:sticky;top:0;height:100vh;overflow:auto;background:var(--side);border-right:1px solid var(--line);padding:20px 12px}
+nav .brand{font-weight:700;font-size:17px;margin:0 8px}
+nav small{color:var(--dim);display:block;margin:0 8px 12px}
+nav ol{list-style:none;margin:0;padding:0}
+nav li a{display:block;padding:3px 8px;border-radius:6px;text-decoration:none;color:var(--fg);font-size:14.5px;line-height:1.6}
+nav li a:hover,nav li a:focus-visible{background:var(--soft)}
+nav li.sub a{padding-left:28px;color:var(--dim)}
+main{padding:30px 36px 80px;max-width:980px;min-width:0}
+h1{font-size:27px;margin:0 0 4px;line-height:1.35}
+h2{font-size:22px;margin:52px 0 14px;padding-bottom:6px;border-bottom:2px solid var(--accent)}
+h3{font-size:18px;margin:36px 0 6px}
+p,ul,ol{margin:8px 0 12px}
+ul,ol{padding-left:24px}
+.lead{color:var(--dim)}
+.how{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;margin:10px 0}
+.how p{margin:2px 0}
+.how b:first-child{display:inline-block;min-width:4.5em;color:var(--accent)}
+kbd{font:13px/1.4 Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:var(--side);white-space:nowrap}
+b.ui{font-weight:600;background:var(--soft);border-radius:4px;padding:0 4px}
+code{font:14px Consolas,"Cascadia Mono",monospace;background:var(--side);border-radius:4px;padding:0 4px}
+.box{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:6px 14px;margin:14px 0}
+.box.warn{background:var(--warn);border-left-color:var(--warnline)}
+table{border-collapse:collapse;width:100%;margin:10px 0 16px;font-size:15px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{background:var(--side)}
+figure{margin:14px 0 8px}
+figcaption{color:var(--dim);font-size:14px;margin-top:6px}
+.shot{position:relative;margin:0 auto}
+.zoom{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:none;cursor:zoom-in}
+.zoom img{display:block;width:100%;height:auto}
+.zoom:focus-visible{outline:3px solid var(--mark)}
+.mark{position:absolute;outline:3px solid var(--mark);border-radius:8px;pointer-events:none}
+.mark i{position:absolute;left:-13px;top:-13px;width:24px;height:24px;border-radius:50%;background:var(--mark);color:#fff;font:700 13px/24px "Segoe UI",sans-serif;font-style:normal;text-align:center}
+.mark.l i{left:-30px;top:50%;margin-top:-12px}
+.mark.r i{left:auto;right:-30px;top:50%;margin-top:-12px}
+.mark.t i{left:50%;margin-left:-12px;top:-30px}
+.mark.b i{left:50%;margin-left:-12px;top:auto;bottom:-30px}
+ol.legend{list-style:none;padding:0;counter-reset:n;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:2px 18px}
+ol.legend li{counter-increment:n;position:relative;padding-left:30px}
+ol.legend li::before{content:counter(n);position:absolute;left:0;top:3px;width:21px;height:21px;border-radius:50%;background:var(--mark);color:#fff;font:700 12px/21px "Segoe UI",sans-serif;text-align:center}
+.pair{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.pair figure{flex:0 1 340px;margin-left:0}
+.cmd{margin:8px 0 14px}
+.cmd pre{margin:0;padding:12px 14px;background:var(--side);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;word-break:break-all;font:13.5px/1.6 Consolas,"Cascadia Mono",monospace;user-select:all}
+.cmd button{display:block;margin:0 0 4px auto;font:13px "Segoe UI","Microsoft JhengHei",sans-serif;padding:2px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+details{border:1px solid var(--line);border-radius:8px;padding:6px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600}
+dialog{border:0;padding:0;margin:auto;max-width:98vw;max-height:96vh;background:var(--bg);border-radius:8px;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.8)}
+dialog img{display:block;max-width:96vw;height:auto;cursor:zoom-out}
+dialog.full img{max-width:none}
+dialog .bar{position:sticky;top:0;left:0;display:flex;gap:8px;justify-content:flex-end;padding:6px;background:var(--side)}
+dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:3px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+@media (max-width:760px){
+ .layout{display:block}
+ nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:14px 10px}
+ nav ol{columns:2;column-gap:8px}
+ nav li{break-inside:avoid}
+ nav li.sub a{padding-left:16px}
+ main{padding:18px 14px 60px}
+ table{font-size:14px}
+ .mark{outline-width:2px;border-radius:5px}
+ .mark i{left:-8px;top:-8px;width:16px;height:16px;font:700 10px/16px "Segoe UI",sans-serif}
+ .mark.l i{left:-17px;top:50%;margin-top:-8px}
+ .mark.r i{left:auto;right:-17px;top:50%;margin-top:-8px}
+ .mark.t i{left:50%;margin-left:-8px;top:-17px}
+ .mark.b i{left:50%;margin-left:-8px;top:auto;bottom:-17px}
+}
+@media print{
+ nav,.cmd button,dialog{display:none!important}
+ .layout{display:block}
+ main{max-width:none;padding:0}
+ figure,table,.cmd,.box,.how,ol.legend{break-inside:avoid}
+ h2,h3{break-after:avoid}
+ .zoom{cursor:default}
+ details::details-content{display:block!important;content-visibility:visible!important}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="目錄">
+<p class="brand">工作管理員 TM</p>
+<small>版本 1.1.0 安裝與使用說明</small>
+<ol>
+<li><a href="#new">這一版更新了什麼</a></li>
+<li><a href="#install">1　安裝、升級、移除</a></li>
+<li><a href="#start">2　五分鐘上手</a></li>
+<li><a href="#processes">3　看誰在忙</a></li>
+<li class="sub"><a href="#copy">3.1 複製、看完整文字</a></li>
+<li class="sub"><a href="#freeze">3.2 讓畫面停住</a></li>
+<li><a href="#performance">4　效能</a></li>
+<li class="sub"><a href="#cards">4.1 卡片：隱藏與排列</a></li>
+<li class="sub"><a href="#cpu">4.2 CPU、功耗、每顆核心</a></li>
+<li class="sub"><a href="#disk">4.3 磁碟空間與溫度</a></li>
+<li class="sub"><a href="#other">4.4 記憶體、網路、顯示卡</a></li>
+<li><a href="#long">5　回頭看剛剛與前幾天</a></li>
+<li><a href="#pages">6　其他頁面</a></li>
+<li class="sub"><a href="#history">6.1 應用程式歷程記錄</a></li>
+<li class="sub"><a href="#startup">6.2 啟動應用程式</a></li>
+<li class="sub"><a href="#users">6.3 使用者</a></li>
+<li class="sub"><a href="#details">6.4 詳細資料</a></li>
+<li class="sub"><a href="#services">6.5 服務</a></li>
+<li class="sub"><a href="#connections">6.6 連線</a></li>
+<li class="sub"><a href="#localai">6.7 本地 AI</a></li>
+<li><a href="#sleep">7　誰讓電腦不能睡眠</a></li>
+<li><a href="#tray">8　常駐圖示與小視窗</a></li>
+<li><a href="#alerts">9　提醒</a></li>
+<li><a href="#settings">10　設定、說明與關於</a></li>
+<li><a href="#ai">11　AI 連線</a></li>
+<li><a href="#keys">12　快捷鍵</a></li>
+<li><a href="#faq">13　常見問題</a></li>
+<li><a href="#limits">14　做不到的事</a></li>
+</ol>
+</nav>
+<main>
+<h1>工作管理員 TM 安裝與使用說明</h1>
+<p class="lead">版本 1.1.0。一個 Windows 工作管理員：看電腦現在在忙什麼、過去 30 天忙過什麼，也能結束程式。圖片點一下可以放大。圖裡的程式、數字、路徑都是示範資料。</p>
+
+<h2 id="new">這一版更新了什麼</h2>
+<ul>
+<li><b>複製</b>：清單上按右鍵可以複製名稱、PID、路徑、命令列或整列；太長被截掉的字，停上去看得到全部。（<a href="#copy">3.1</a>）</li>
+<li><b>按住 Ctrl，畫面停住</b>：數字不再跳，放開就繼續。（<a href="#freeze">3.2</a>）</li>
+<li><b>磁碟還剩多少、幾度</b>：磁碟卡片直接看得到；快滿了可以提醒你。（<a href="#disk">4.3</a>）</li>
+<li><b>CPU 用幾瓦、有沒有被限速</b>；每一顆核心現在跑多快。（<a href="#cpu">4.2</a>）</li>
+<li><b>效能頁的卡片</b>可以藏起來、調順序，下次打開記得你上次看哪一張。（<a href="#cards">4.1</a>）</li>
+<li><b>誰讓電腦不能睡眠</b>：列出是哪個程式或驅動程式、理由是什麼。（<a href="#sleep">7</a>）</li>
+<li><b>24 小時、7 天、30 天的圖</b>：電腦睡眠的時段改成淡色底，不再是一排小點；空白的地方停上去看得到原因。（<a href="#long">5</a>）</li>
+<li><b>說明與關於</b>：按 <kbd>F1</kbd> 開這份說明；設定頁最下面看版本與套件授權。（<a href="#settings">10</a>）</li>
+<li><b>網路總量</b>：有實體網路卡時，不再把虛擬網路卡（例如 VPN）也加進去算兩次。</li>
+<li><b>顯示卡溫度</b>沒在看的時候少查一點；獨立顯示卡睡著時寫「休眠中」，不為了查數字把它叫醒。</li>
+<li>名稱或路徑裡看不見的控制字元會換成看得到的記號，不會讓畫面錯亂。</li>
+<li>讓 AI 工具查詢時，也拿得到功耗、效能上限、磁碟溫度與剩餘空間。</li>
+<li>安裝後程式資料夾裡就有這份說明與套件授權清單；程式開著也能直接升級。</li>
+</ul>
+
+<h2 id="install">1　安裝、升級、移除</h2>
+<ol>
+<li>點兩下 <code>工作管理員TM-1.1.0-x64.msi</code>。</li>
+<li>裝完後，開始功能表和桌面都會有「工作管理員 TM」。</li>
+</ol>
+<ul>
+<li>只裝給目前登入的人，不需要系統管理員。</li>
+<li>裝在 <code>%LOCALAPPDATA%\Programs\TaskManagerTm\</code>。</li>
+<li>裝完不會開機自動啟動，要用時自己開。</li>
+</ul>
+<div class="box warn">
+<p><b>安裝前先核對檔案。</b>安裝檔沒有數位簽章，Windows 認不出是誰做的，所以會跳出警告。先在安裝檔所在的資料夾開 PowerShell，打：</p>
+<div class="cmd"><pre>Get-FileHash .\工作管理員TM-1.1.0-x64.msi</pre></div>
+<p>跟隨安裝檔附的 <code>發佈清單.txt</code> 比對，一樣才往下裝；不一樣就不要裝。公司電腦跳出警告或被擋下，交給 IT 處理。</p>
+<ul>
+<li>核對過了，出現「Windows 已保護您的電腦」（SmartScreen）：按 <b class="ui">其他資訊</b>，再按 <b class="ui">仍要執行</b>。</li>
+<li>核對過了，出現「發行者：不明」的詢問：按 <b class="ui">是</b>。</li>
+</ul>
+</div>
+<h3 id="upgrade">升級</h3>
+<p>直接裝新版，不用先移除，設定和紀錄都會留著。程式開著也能裝，不會被強制關掉；關掉再開就是新版，不用重新開機。裝舊版會被擋下。裝完還開著的舊視窗，建立傾印檔、讓 AI 工具連線或做需要系統管理員權限的事可能失敗，把它關掉（右下角系統匣的圖示也要按右鍵關閉）再開就好。</p>
+<p><b class="ui">從 1.0.2 或更早的版本升上來，而且按過系統管理員確認的：</b>先把工作管理員 TM 整個關掉（右下角系統匣的圖示也要按右鍵關閉），再安裝。如果安裝時出現「錯誤 1310」或「檢查您是否有權限」，按 <b class="ui">取消</b>、關掉工作管理員，再裝一次。原本的版本照常能用。</p>
+<p>另外，如果正在用系統管理員權限建立傾印檔（你在 Windows 確認視窗按過「是」之後建立的），這時安裝會失敗；等傾印檔寫完再裝。</p>
+<h3 id="remove">移除</h3>
+<p>先關掉工作管理員 TM，再到 Windows 的 <b class="ui">設定 → 應用程式</b>，找「工作管理員 TM」解除安裝。</p>
+<p>你的設定與歷史紀錄會留著，位置是 <code>%LOCALAPPDATA%\TaskManagerTm\</code>。想全部清掉，移除程式後把這個資料夾刪掉。</p>
+<p>以前升級失敗過、「已安裝的應用程式」裡找不到工作管理員、但程式還打得開的電腦：直接裝新版就裝得上。這種電腦之後移除時，下面這些可能留下，手動清掉即可（Windows 裡可能還留著舊的安裝登記，不影響重裝與使用）：</p>
+<ul>
+<li>資料夾 <code>%LOCALAPPDATA%\Programs\TaskManagerTm\</code></li>
+<li>桌面上的「工作管理員 TM」捷徑</li>
+<li>開始功能表的捷徑：<code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\工作管理員 TM.lnk</code></li>
+<li>登錄編輯程式裡的 <code>HKEY_CURRENT_USER\Software\TaskManagerTm</code> 機碼</li>
+</ul>
+
+<h2 id="start">2　五分鐘上手</h2>
+<p>打開就是處理程序頁。顏色越深，用得越多。</p>
+<!--fig:processes|-|18,66,240,430b;534,13,604,28l;730,70,856,34l;18,906,240,90t|處理程序頁，標出左邊選單、搜尋框、上方按鈕與左下角|-->
+<ol class="legend">
+<li><b>左邊選單</b>：換頁。最上面的按鈕可以把選單收窄。</li>
+<li><b>搜尋框</b>：打程式名稱、發行者或 PID，清單只留下符合的。</li>
+<li><b>上方按鈕</b>：對選到的那一列做事。視窗窄的時候只剩圖示。</li>
+<li><b>左下角</b>：<b class="ui">以系統管理員身分執行</b> 與 <b class="ui">設定</b>。</li>
+</ol>
+<p><b>電腦很慢時：</b></p>
+<ol>
+<li>在處理程序頁點 <b class="ui">CPU</b> 或 <b class="ui">記憶體</b> 欄頭，用得多的排到最上面。</li>
+<li>點那一列，按 <b class="ui">結束工作</b>（或鍵盤 <kbd>Delete</kbd>）。沒存的資料會不見，不確定是什麼就先不要結束。</li>
+<li>想知道剛剛是誰在忙：到 <b class="ui">效能</b> 頁選 <b class="ui">30 分鐘</b>，在圖上點那一刻。</li>
+</ol>
+
+<h2 id="processes">3　看誰在忙：處理程序</h2>
+<div class="how">
+<p><b>做什麼</b>列出正在跑的程式，各用了多少 CPU、記憶體、磁碟、網路、顯示卡。</p>
+<p><b>怎麼按</b>左邊選單 <b class="ui">處理程序</b>；在一列上按右鍵看能做的事。</p>
+</div>
+<!--fig:processes-menu|265,118,720,882|448,316,190,72|在一列上按右鍵出現的選單，框出複製與檢視完整命令列|在一列上按右鍵。框起來的是這一版新增的兩項。-->
+<p>程式分成「應用程式」「背景處理程序」「Windows 處理程序」三組。名稱前面的箭頭可以展開，看同一個程式的各個行程。狀態欄的葉子表示效率模式。</p>
+<p>上方按鈕：<b class="ui">執行新工作</b>、<b class="ui">誰占用檔案</b>（選一個檔案，看誰正開著它，檔案刪不掉時用）、<b class="ui">結束工作</b>、<b class="ui">重新啟動工作</b>、<b class="ui">效率模式</b>、<b class="ui">匯出 CSV</b>、<b class="ui">檢視</b>。匯出的檔案預設放在「文件」。</p>
+<ul>
+<li>右鍵還可以：<b class="ui">切換至</b>、<b class="ui">建立傾印檔案</b>（把這個程式的記憶體存成檔案，給開發者查問題用；檔案可能很大，裡面可能有密碼等資料）、<b class="ui">移至詳細資料</b>、<b class="ui">開啟檔案位置</b>、<b class="ui">線上搜尋</b>、<b class="ui">內容</b>。</li>
+<li><b class="ui">資源值</b> 那幾項可以把記憶體、磁碟、網路改用百分比或實際數值。</li>
+<li>「電源用量(估算)」是依 CPU、GPU、磁碟推算的等級，不是實際量到的瓦數。</li>
+<li>網路欄切成百分比時只算實體網路卡（不含電腦自己連自己的流量）；算不出來時顯示「—」。</li>
+</ul>
+<!--fig:processes-columns|500,110,720,830|784,142,322,784|在欄頭按右鍵出現的欄位清單|在欄頭按右鍵：勾選要看的欄位，或 <b class="ui">向左移</b>、<b class="ui">向右移</b>。-->
+<!--fig:run-new|504,310,610,380|-|建立新工作視窗|<b class="ui">執行新工作</b>：打程式名稱、資料夾、文件或網址。勾「以系統管理員權限建立此工作。」才用系統管理員權限開。-->
+
+<h3 id="copy">3.1 複製、看完整文字</h3>
+<div class="how">
+<p><b>做什麼</b>把名稱、路徑、命令列抄出來，不用自己打。</p>
+<p><b>怎麼按</b>在一列上按右鍵 → <b class="ui">複製 ▸</b> → 選 <b class="ui">名稱</b>、<b class="ui">PID</b>、<b class="ui">路徑</b>、<b class="ui">命令列</b> 或 <b class="ui">整列</b>。</p>
+</div>
+<!--fig:processes-copy|270,250,640,320|446,326,310,200|複製的子選單，有名稱、PID、路徑、命令列、整列|<b class="ui">複製 ▸</b> 的內容。-->
+<ul>
+<li>鍵盤：選好列按 <kbd>Ctrl</kbd>+<kbd>C</kbd>，複製整列（欄位之間用 Tab 分開，貼到試算表會分欄）。可以先多選幾列。</li>
+<li>欄位太窄、字被截掉時，滑鼠停上去看得到全部。名稱本來就有說明的（例如記憶體壓縮），名稱和說明兩行一起顯示。</li>
+<li>要把程式原樣再開一次：複製它的 <b class="ui">命令列</b>，貼到命令提示字元執行。</li>
+<li><b class="ui">檢視完整命令列</b> 選到的程式拿得到命令列時才出現；選好幾列就一起列出來。</li>
+</ul>
+<!--fig:command-line|504,370,610,260|-|完整命令列視窗，有複製與關閉按鈕|<b class="ui">檢視完整命令列</b>。-->
+<div class="box warn"><p>命令列裡可能有密碼或金鑰，貼給別人前先看一下。</p></div>
+
+<h3 id="freeze">3.2 讓畫面停住</h3>
+<div class="how">
+<p><b>做什麼</b>清單一直跳、點不到要的那一列時，先讓它停住。</p>
+<p><b>怎麼按</b>按住 <kbd>Ctrl</kbd> 不放；放開就繼續。</p>
+</div>
+<!--fig:processes-frozen|-|1376,938,216,36|按住 Ctrl 時，右下角顯示已暫停|右下角出現「已暫停（放開 Ctrl 繼續）」。-->
+<p>每一頁都會停住，包括連線、服務、啟動應用程式、使用者。自己按 <kbd>F5</kbd> 或做了動作（例如結束工作），畫面還是會更新。停住的只是畫面，紀錄照常記。切到別的視窗也會自動放開。</p>
+
+<h2 id="performance">4　效能</h2>
+<div class="how">
+<p><b>做什麼</b>看整台電腦各個零件忙不忙，畫成曲線。</p>
+<p><b>怎麼按</b>左邊選單 <b class="ui">效能</b>；上面的卡片點哪一張，下面就看哪一個。</p>
+</div>
+<!--fig:performance-cpu|265,56,1332,912|286,132,1292,238l;1108,394,462,42l;286,756,1292,206l|效能頁的 CPU 圖，框出裝置卡片、時間範圍與最耗資源的程式|-->
+<ol class="legend">
+<li><b>卡片</b>：CPU、記憶體、每顆磁碟、每張網路卡、GPU、NPU（有裝才有）。</li>
+<li><b>時間範圍</b>：60 秒、30 分鐘、24 小時、7 天、30 天。</li>
+<li><b>最耗資源的程式</b>：照你正在看的項目排序。</li>
+</ol>
+<p>上方按鈕有 <b class="ui">複製</b>（把這一頁的數值複製成文字，<kbd>Ctrl</kbd>+<kbd>C</kbd> 也可以）、<b class="ui">資源監視器</b>、<b class="ui">網路詳細資料</b>、<b class="ui">檢視</b>。</p>
+
+<h3 id="cards">4.1 卡片：隱藏與排列</h3>
+<div class="how">
+<p><b>做什麼</b>用不到的卡片藏起來，常看的排前面。</p>
+<p><b>怎麼按</b>在卡片上按右鍵 → <b class="ui">隱藏</b>、<b class="ui">上移</b>、<b class="ui">下移</b>。</p>
+</div>
+<!--fig:card-menu|700,128,620,360|832,196,320,128|在磁碟卡片上按右鍵出現的隱藏、上移、下移|卡片的右鍵選單。-->
+<p>藏起來的要叫回來：在圖上按右鍵（或按 <b class="ui">檢視</b>）→ <b class="ui">顯示隱藏的裝置</b>。只剩一張時不能再藏。程式會記住你上次看哪一張。</p>
+<!--fig:graph-menu|870,268,360,720|886,792,322,30|在圖上按右鍵出現的選單，框出顯示隱藏的裝置|在圖上按右鍵：換圖表樣式、換裝置、顯示隱藏的裝置、圖形摘要檢視、小視窗、誰讓電腦不能睡眠、複製。-->
+
+<h3 id="cpu">4.2 CPU、功耗、每顆核心</h3>
+<div class="how">
+<p><b>做什麼</b>看處理器多忙、跑多快、用幾瓦、有沒有被限速。</p>
+<p><b>怎麼按</b>點 <b class="ui">CPU</b> 卡片；右上的 <b class="ui">每顆 CPU</b> 看每一顆。</p>
+</div>
+<!--fig:performance-cpu|265,378,1332,715|584,658,106,62t;294,968,250,22r|CPU 圖下方的數字，框出功耗與效能上限|-->
+<ol class="legend">
+<li><b>功耗</b>：整顆處理器現在用多少瓦。卡片上也看得到。視窗夠高時，還會多一條功耗曲線。</li>
+<li><b>效能上限</b>：Windows 目前允許處理器跑到基本速度的百分之幾；低於 100% 代表被限速。</li>
+</ol>
+<!--fig:performance-logical|265,378,1332,690|1452,396,100,34t;548,540,190,30l|每顆 CPU 的小圖，停在一顆上顯示使用率與時脈|-->
+<ol class="legend">
+<li>按 <b class="ui">每顆 CPU</b>。</li>
+<li>滑鼠停在一格上：第幾顆、使用率、現在幾 GHz（核心被系統暫停時寫「已暫止」）。</li>
+</ol>
+<p>有些電腦沒有提供功耗：<b class="ui">功耗</b> 那一欄顯示「—」，另外寫「這台電腦讀不到功耗」。某一顆的速度讀到 0 時顯示「—」。功耗與效能上限不需要系統管理員。</p>
+
+<h3 id="disk">4.3 磁碟空間與溫度</h3>
+<div class="how">
+<p><b>做什麼</b>看每個磁碟代號還剩多少、硬碟幾度。</p>
+<p><b>怎麼按</b>卡片上直接看；點磁碟卡片看詳細。</p>
+</div>
+<!--fig:performance-disk|265,128,1332,965|727,192,192,28b;727,228,52,30l;298,1034,1216,52l|磁碟卡片與詳細資料，框出剩餘空間與溫度|-->
+<ol class="legend">
+<li><b>剩多少／共多少</b>，下面的長條是用掉的比例。</li>
+<li><b>溫度</b>：讀不到顯示「—」。畫面上看得到磁碟時才查，每 30 秒一次。</li>
+<li>下面的清單也有溫度、容量、剩餘空間。</li>
+</ol>
+<ul>
+<li>休眠中的硬碟不會為了查數字把它叫醒，寫「休眠中」。</li>
+<li>傳統硬碟（HDD）最近 30 秒內有讀寫才查溫度，否則顯示「—」，不會為了查溫度叫醒它。剛忙起來時，溫度最久約 30 秒才出現。</li>
+<li>BitLocker 鎖著的寫「已鎖定」；沒插卡的讀卡機不列。插卡後切到效能頁就會出現（磁碟卡片全部收起來、又沒開「磁碟剩不到」提醒時，要先把磁碟卡片叫回來）。</li>
+<li>空間快滿要提醒：見 <a href="#alerts">提醒</a> 的 <b class="ui">磁碟剩不到</b>。</li>
+</ul>
+
+<h3 id="other">4.4 記憶體、網路、顯示卡</h3>
+<!--fig:performance-memory|265,378,1332,340|-|記憶體圖與記憶體組合|記憶體：使用量與組合。-->
+<!--fig:performance-network|265,378,1332,350|-|Wi-Fi 的傳送與接收圖|網路：傳送與接收。整台的網路總量，有實體網路卡時不把虛擬網路卡加進去。-->
+<!--fig:performance-gpu|265,378,1332,394|-|GPU 各引擎的小圖|顯示卡：各引擎、專屬與共用記憶體、溫度（有提供才有）。-->
+<!--fig:performance-gpu-asleep|265,262,1332,505|-|獨立顯示卡休眠中的畫面|獨立顯示卡睡著時，卡片與溫度寫「休眠中」，不為了查數字把它叫醒。-->
+
+<h2 id="long">5　回頭看剛剛與前幾天</h2>
+<h3 id="min30">剛剛 30 分鐘</h3>
+<div class="how">
+<p><b>做什麼</b>剛剛卡了一下，看那一刻是誰在忙。</p>
+<p><b>怎麼按</b>效能頁選 <b class="ui">30 分鐘</b>，在圖上點那一刻；按 <b class="ui">清除</b> 回到現在。</p>
+</div>
+<!--fig:performance-30min|265,378,1332,612|1174,396,86,32t;286,742,1292,228l|30 分鐘的圖，點一刻後下面列出那時最忙的程式|-->
+<ol class="legend">
+<li>選 <b class="ui">30 分鐘</b>。</li>
+<li>點圖上一刻，這裡列出那時用 CPU 與記憶體最多的程式。</li>
+</ol>
+<p>30 分鐘的圖是每秒一筆，只有這次開著的期間。</p>
+<h3 id="days">前幾天</h3>
+<div class="how">
+<p><b>做什麼</b>看昨天半夜、上週哪個時段在忙。</p>
+<p><b>怎麼按</b>效能頁選 <b class="ui">24 小時</b>、<b class="ui">7 天</b> 或 <b class="ui">30 天</b>；在圖上點一下看那段時間的平均值與最忙的程式。</p>
+</div>
+<!--fig:performance-24h|265,378,1332,340|566,468,311,158;1138,468,156,158;298,658,540,30l|24 小時的圖，淡色底是電腦睡眠，空白是沒有紀錄|-->
+<ol class="legend">
+<li><b>淡色底</b>：電腦在睡眠。停上去寫「電腦睡眠」。</li>
+<li><b>空白</b>：停上去看原因，有「電腦關機」「暫停紀錄」「TM 沒有開著」「沒有紀錄」。正在暫停時看，暫停的那段空白也寫「暫停紀錄」（剛暫停、那一格還有線時不寫）。</li>
+<li>下面一行寫紀錄從什麼時候開始。</li>
+</ol>
+<!--fig:performance-24h-off|930,440,480,200|-|停在空白上顯示電腦關機|停在空白上：電腦關機。-->
+<!--fig:performance-24h-paused|780,440,480,200|-|停在空白上顯示暫停紀錄|停在空白上：暫停紀錄。-->
+<!--fig:performance-24h-closed|1150,440,430,200|-|停在空白上顯示 TM 沒有開著|停在空白上：TM 沒有開著。-->
+<ul>
+<li>程式開著時每分鐘記一筆，保留 30 天（最多 64 MB，超過就丟最舊的）。</li>
+<li>按右上角 X 是整個關掉，就不記了；要一直記，讓它開著或收到系統匣。</li>
+<li>跨日紀錄只有整台的總量：磁碟不分顆、網路不分張、顯示卡只記最忙的那張、不記 NPU。另外記每分鐘用最多的幾個程式名稱。</li>
+<li>「電腦關機」是讀 Windows 的系統事件記錄得來的（一般帳號就能讀，只讀不改）。記錄讀不到或沒涵蓋到的空白寫「沒有紀錄」。</li>
+<li>舊版記的紀錄沒有睡眠資訊，那些空白寫「沒有紀錄」。</li>
+</ul>
+
+<h2 id="pages">6　其他頁面</h2>
+
+<h3 id="history">6.1 應用程式歷程記錄</h3>
+<p><b>做什麼：</b>每個程式累計用了多少 CPU 時間與網路。</p>
+<!--fig:history|265,56,1332,890|-|應用程式歷程記錄頁|-->
+<ul>
+<li>預設只列市集應用程式；要看全部，到設定打開 <b class="ui">顯示所有處理程序的歷程記錄</b>。</li>
+<li>CPU 時間讀 Windows 自己的系統紀錄，算最近 30 天。讀不到時改列本程式開著時記到的，說明列會寫原因。</li>
+<li>從市集應用程式開出去的程式，Windows 會把它的 CPU 時間算在那個市集應用程式頭上，所以它看起來可能特別多。</li>
+<li><b class="ui">刪除使用歷程記錄</b> 把累計歸零；<b class="ui">開啟應用程式</b> 打開選到的那一個。</li>
+</ul>
+
+<h3 id="startup">6.2 啟動應用程式</h3>
+<p><b>做什麼：</b>管理開機時自己啟動的程式。</p>
+<!--fig:startup|265,56,1332,600|-|啟動應用程式頁|-->
+<ul>
+<li>選一列按 <b class="ui">停用</b> 或 <b class="ui">啟用</b>。全機器的項目要系統管理員權限，會跳確認視窗。停用只是不自動啟動，不會移除程式。</li>
+<li>有些市集應用程式改不了，會替你打開 Windows 的啟動設定頁。</li>
+<li>「啟動影響」要系統管理員權限才讀得到，按 <b class="ui">讀取啟動影響</b>。</li>
+</ul>
+
+<h3 id="users">6.3 使用者</h3>
+<p><b>做什麼：</b>看每個登入的人用掉多少資源；箭頭展開看他的程式。</p>
+<!--fig:users|265,56,1332,600|-|使用者頁|-->
+<p><b class="ui">中斷連線</b>、<b class="ui">管理使用者帳戶</b> 在上方；右鍵還有 <b class="ui">連線</b>、<b class="ui">登出</b>、<b class="ui">傳送訊息</b>、<b class="ui">切換使用者帳戶</b>。登出別人會讓他沒存的資料不見。</p>
+
+<h3 id="details">6.4 詳細資料</h3>
+<p><b>做什麼：</b>看每一個行程的 PID、帳戶、架構等細節。</p>
+<!--fig:details|265,56,1332,920|-|詳細資料頁|同一個檔名收成一組，箭頭展開看每個行程。欄頭按右鍵可以勾選要加的欄位，或 <b class="ui">隱藏欄位</b>。-->
+<!--fig:details-menu|265,56,900,880|536,194,322,730|詳細資料頁的右鍵選單|右鍵：<b class="ui">結束處理程序樹狀目錄</b>、<b class="ui">設定優先順序</b>、<b class="ui">設定親和性</b>（指定用哪幾顆處理器）、<b class="ui">分析等待鏈結</b>（程式卡住時看它在等誰）、複製。危險的動作會先問一次。-->
+
+<h3 id="services">6.5 服務</h3>
+<p><b>做什麼：</b>看 Windows 服務，啟動或停止。</p>
+<!--fig:services|265,56,1332,840|-|服務頁與右鍵選單|-->
+<p><b class="ui">啟動</b>、<b class="ui">停止</b>、<b class="ui">重新啟動</b> 多半要系統管理員權限，會跳確認視窗。<b class="ui">開啟服務</b> 打開 Windows 的服務管理畫面。不確定是什麼的服務不要停。</p>
+<div class="box warn"><p>在 Windows 的確認視窗同意過一次之後，提權小程式 <code>tm-admin.exe</code> 會一直留到工作管理員 TM 關掉為止；這段時間裡需要系統管理員權限的動作（包括 AI 工具要求的）<b>不會再跳 Windows 確認視窗</b>。要收回權限，就把工作管理員 TM 整個關掉。</p></div>
+
+<h3 id="connections">6.6 連線</h3>
+<p><b>做什麼：</b>看哪個程式開了哪個連接埠、連到哪裡。</p>
+<!--fig:connections|265,56,1332,870|-|連線頁|-->
+<p>在搜尋框打 <code>8080</code> 找這個連接埠（在處理程序頁和詳細資料頁打 <code>:8080</code>）。右鍵可以 <b class="ui">移至詳細資料</b> 或 <b class="ui">結束工作</b>。</p>
+
+<h3 id="localai">6.7 本地 AI</h3>
+<p><b>做什麼：</b>在自己電腦上跑 AI 模型的程式，各用了多少記憶體、GPU、NPU、開了哪個連接埠。</p>
+<!--fig:ai|265,56,1332,660|-|本地 AI 頁|-->
+<p>上方第一張是記憶體，接著每張顯示卡、每個 NPU 各一張。這一頁只是看，跟下面的 <a href="#ai">AI 連線</a> 是兩回事。</p>
+
+<h2 id="sleep">7　誰讓電腦不能睡眠</h2>
+<div class="how">
+<p><b>做什麼</b>電腦該睡不睡、螢幕一直亮著時，查是誰要求保持清醒。</p>
+<p><b>怎麼按</b>在處理程序頁或詳細資料頁按 <b class="ui">檢視</b>（效能頁在圖上按右鍵）→ <b class="ui">誰讓電腦不能睡眠</b> → Windows 的確認視窗按 <b class="ui">是</b>。</p>
+</div>
+<!--fig:view-menu|900,56,697,290|1282,278,300,34|檢視選單裡的誰讓電腦不能睡眠|<b class="ui">檢視</b> 選單最下面。-->
+<!--fig:power-requests|504,340,610,320|-|誰讓電腦不能睡眠的結果視窗|結果：哪一類要求、哪個程式、理由。可以按 <b class="ui">複製</b>。-->
+<p>需要系統管理員權限（按了才查）。沒有同意的話寫「沒有取得系統管理員權限，看不到清單」；沒有任何要求時寫「現在沒有任何程式要求電腦保持清醒。」</p>
+
+<h2 id="tray">8　常駐圖示與小視窗</h2>
+<h3 id="trayicon">常駐圖示</h3>
+<p>程式開著時，右下角系統匣有一個小圖示，畫的是目前 CPU 的高低。滑鼠移上去看 CPU、記憶體、磁碟、網路百分比；按一下叫回視窗；右鍵有 <b class="ui">還原</b>、<b class="ui">最上層顯示</b>、<b class="ui">關閉</b>。</p>
+<p>想讓它在背景一直記錄：設定打開 <b class="ui">最小化之後隱藏</b>，然後按最小化。</p>
+<h3 id="mini">小視窗</h3>
+<div class="how">
+<p><b>做什麼</b>放在螢幕角落的小框，隨時看一眼。</p>
+<p><b>怎麼按</b><b class="ui">設定 → 開啟小視窗</b>，或在效能圖上按右鍵 → <b class="ui">小視窗</b>。</p>
+</div>
+<div class="pair">
+<!--fig:mini|-|-|小視窗，列出目前用量|小視窗。-->
+<!--fig:summary|-|-|圖形摘要檢視，只有一張圖|圖形摘要檢視。-->
+</div>
+<ul>
+<li>用滑鼠拖著移動；按兩下回到主視窗。</li>
+<li>按右鍵選要看哪些項目、<b class="ui">最上層顯示</b>、<b class="ui">開啟主視窗</b>、<b class="ui">關閉小視窗</b>。</li>
+<li><b class="ui">圖形摘要檢視</b> 只留一張圖；右鍵有 <b class="ui">回到完整畫面</b>。</li>
+</ul>
+
+<h2 id="alerts">9　提醒</h2>
+<div class="how">
+<p><b>做什麼</b>太忙、記憶體不夠、磁碟快滿時告訴你。預設關閉。</p>
+<p><b>怎麼按</b><b class="ui">設定</b> → 打開 <b class="ui">超過門檻時提醒我</b>。</p>
+</div>
+<!--fig:settings-alerts|265,160,1332,620|286,612,1292,76|設定頁的提醒區段，框出磁碟剩不到|框起來的是這一版新增的 <b class="ui">磁碟剩不到</b>：任何一個磁碟代號的剩餘空間比設定值少就提醒。圖裡是打開後的樣子。-->
+<ul>
+<li><b class="ui">磁碟剩不到</b> 預設是 <b class="ui">不看</b>，只打開總開關不會提醒，這一列要另外打開。</li>
+<li>磁碟剩餘空間大約 30 秒查一次，連續兩次都低於門檻才提醒。所以持續時間選 10 秒，也要大約 30 秒後才收到；提醒裡寫的是實際隔了幾秒。</li>
+<li>每項可以設 <b class="ui">不看</b>；持續多久才提醒可選 10 秒、30 秒、1 分鐘、5 分鐘。</li>
+<li>超過時視窗上方出現提醒列（按 <b class="ui">查看</b> 或 <b class="ui">知道了</b>），另外發一則 Windows 通知。全螢幕或勿擾時照 Windows 的規則。</li>
+<li>只有程式開著時才會提醒；暫停更新時不提醒。</li>
+</ul>
+<h3 id="lowmem">記憶體快用完時</h3>
+<p>用 <code>tm.exe /lowmemory</code> 開啟，會顯示簡化畫面，列出開著的應用程式，讓你挑了按 <b class="ui">結束工作</b>。</p>
+<!--fig:low-memory|-|-|記憶體不足時的簡化畫面|記憶體已經夠用時，標題會寫「您的電腦已不再處於記憶體不足狀態」。-->
+
+<h2 id="settings">10　設定、說明與關於</h2>
+<!--fig:settings|265,56,1332,930|-|設定頁上半部|左下角的 <b class="ui">設定</b>。往下捲還有更多。-->
+<table>
+<tr><th>區段</th><th>項目</th></tr>
+<tr><td>一般</td><td><b class="ui">預設開始網頁</b>、<b class="ui">即時更新速度</b>（高 0.5 秒、標準 1 秒、低 4 秒、暫停中）</td></tr>
+<tr><td>視窗管理</td><td><b class="ui">一律在最上層</b>、<b class="ui">使用時最小化</b>、<b class="ui">最小化之後隱藏</b>、<b class="ui">系統匣圖示只在視窗藏起來時顯示</b>、<b class="ui">叫出視窗的快捷鍵</b></td></tr>
+<tr><td>小視窗</td><td><b class="ui">開啟小視窗</b>、<b class="ui">小視窗固定在最上層</b>、<b class="ui">小視窗顯示哪些</b></td></tr>
+<tr><td>其他選項</td><td><b class="ui">顯示完整的帳戶名稱</b>、<b class="ui">顯示所有處理程序的歷程記錄</b>、<b class="ui">套用效率模式前先詢問我</b>、<b class="ui">結束前確認</b></td></tr>
+<tr><td>外觀</td><td><b class="ui">淺色</b>、<b class="ui">深色</b>、<b class="ui">使用系統設定</b></td></tr>
+<tr><td>提醒</td><td>見 <a href="#alerts">提醒</a></td></tr>
+<tr><td>AI 連線</td><td>見 <a href="#ai">AI 連線</a></td></tr>
+<tr><td>重設設定</td><td><b class="ui">將所有設定重設為預設值</b></td></tr>
+<tr><td>說明與關於</td><td>見下面</td></tr>
+</table>
+<p>選 <b class="ui">暫停中</b> 時圖不會自己動；切到效能頁或按 <kbd>F5</kbd> 會補上溫度與剩餘空間。暫停的這段時間不記錄，之後回頭看，空白處會寫「暫停紀錄」。</p>
+<p>版本也可以在命令列打 <code>tm.exe --version</code> 查。</p>
+<p><b class="ui">叫出視窗的快捷鍵</b> 預設不設。按 <b class="ui">設定</b> 後按下組合鍵（要有 Ctrl、Alt 或 Windows 鍵），<b class="ui">清除</b> 拿掉。<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> 是內建工作管理員的，不能攔截。這組按鍵只有在工作管理員 TM 開著時有效。</p>
+<h3 id="about">說明與關於</h3>
+<div class="how">
+<p><b>做什麼</b>開使用說明、看版本與授權。</p>
+<p><b>怎麼按</b>設定頁最下面；使用說明也可以直接按 <kbd>F1</kbd>。</p>
+</div>
+<!--fig:settings-about|265,540,1332,440|1421,594,136,42l;1421,677,136,42l;1421,793,136,42l;1435,909,122,42l|設定頁最下面的說明與關於|-->
+<ol class="legend">
+<li><b class="ui">開啟使用說明</b>：用瀏覽器打開裝在電腦裡的這份說明，沒有網路也能看。</li>
+<li><b class="ui">看更新內容</b>：直接跳到「這一版更新了什麼」。</li>
+<li><b class="ui">複製版本資訊</b>：回報問題時貼上用；安裝位置裡的使用者名稱不會帶出來。</li>
+<li><b class="ui">看套件授權</b>：用到的開放原始碼套件與授權。</li>
+</ol>
+
+<h2 id="ai">11　AI 連線</h2>
+<div class="how">
+<p><b>做什麼</b>讓 Claude Code、Codex 這類 AI 工具透過工作管理員看這台電腦，你要求時也能結束程式、啟停服務。<b>預設關閉。</b></p>
+<p><b>怎麼按</b>設定頁打開 <b class="ui">讓 AI 工具使用工作管理員</b>。</p>
+</div>
+<!--fig:settings-about|265,132,1332,276|1454,184,104,30l;1435,348,122,42l|設定頁的 AI 連線區段，框出開關與複製指令|-->
+<ol class="legend">
+<li>打開開關。</li>
+<li>按 <b class="ui">複製指令</b>，貼到命令列（Claude Code 用）。其他工具按 <b class="ui">開啟說明</b> 照著做。</li>
+</ol>
+<p>用 AI 工具時，工作管理員要開著（最小化、收進系統匣都可以）。開關打開後左下角顯示 <b class="ui">AI 連線中</b>，表示在等 AI 工具，不代表已經接上；可以在 AI 工具裡問它「現在誰最忙」確認。</p>
+<div class="box warn"><p>打開後，程式名稱、路徑、命令列（裡面可能有密碼或金鑰）與視窗標題會送進 AI 工具，也就是送到它背後的模型服務。系統關鍵程式與即時（<code>realtime</code>）優先順序要你在工作管理員畫面上按同意。如果工作管理員是以系統管理員身分開著的，AI 要求的動作不會再跳 Windows 的確認視窗；同意過一次確認視窗之後也一樣。不用 AI 時把開關關掉。</p></div>
+
+<h2 id="keys">12　快捷鍵</h2>
+<table>
+<tr><th>按鍵</th><th>做什麼</th></tr>
+<tr><td><kbd>F1</kbd></td><td>開使用說明</td></tr>
+<tr><td>按住 <kbd>Ctrl</kbd></td><td>畫面停住</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd></td><td>清單：複製選到的整列；效能頁：複製數值；搜尋框：複製搜尋的字</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>跳到搜尋框</td></tr>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>移動選取（加 <kbd>Shift</kbd> 多選）</td></tr>
+<tr><td><kbd>PageUp</kbd> <kbd>PageDown</kbd></td><td>移動一頁</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>全選</td></tr>
+<tr><td><kbd>→</kbd> <kbd>←</kbd></td><td>展開、摺疊</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>展開或摺疊</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>取消選取</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>結束工作</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>F10</kbd> 或選單鍵</td><td>右鍵選單</td></tr>
+<tr><td><kbd>F5</kbd></td><td>立即重新整理</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd>（加 <kbd>Shift</kbd> 反向）</td><td>下一頁、上一頁</td></tr>
+<tr><td><kbd>Alt</kbd>+<kbd>1</kbd>～<kbd>9</kbd>、<kbd>Alt</kbd>+<kbd>0</kbd></td><td>切到第幾頁、設定</td></tr>
+<tr><td><kbd>Alt</kbd>+字母</td><td>按上方按鈕（按住 <kbd>Alt</kbd> 會看到每個按鈕的字母）</td></tr>
+</table>
+
+<h2 id="faq">13　常見問題</h2>
+<details><summary>看不到某些程式的資料，或出現「要系統管理員權限」</summary><p>按左下角 <b class="ui">以系統管理員身分執行</b>，在 Windows 的確認視窗按 <b class="ui">是</b>。程式會重新打開。沒有系統管理員密碼的人，看得到的部分照常能用。</p></details>
+<details><summary>按了停用或停止服務，跳出確認視窗</summary><p>那個動作需要系統管理員權限。按 <b class="ui">否</b> 就什麼都不改。</p></details>
+<details><summary>圖表中間有一段空白或淡色底</summary><p>淡色底是電腦睡眠。空白停上去看原因，見 <a href="#long">回頭看</a>。</p></details>
+<details><summary>少了一張卡片</summary><p>可能被藏起來了：在效能圖上按右鍵 → <b class="ui">顯示隱藏的裝置</b>。</p></details>
+<details><summary>出現「有一部分舊紀錄壞掉了、讀不出來」</summary><p>其他紀錄照常顯示。不處理也沒關係，30 天後舊檔會自己清掉。</p></details>
+<details><summary>數字跟內建工作管理員不完全一樣</summary><p>取樣時間點與算法不同。百分比分攤、電源用量是估算值。</p></details>
+<details><summary>想把設定還原</summary><p>設定頁的 <b class="ui">重設設定</b>。</p></details>
+<details><summary>溫度為什麼是「—」或「休眠中」</summary><p>「—」是讀不到：硬碟或顯示卡沒有提供，或傳統硬碟最近 30 秒沒有讀寫（不會為了查溫度叫醒它）。「休眠中」是硬碟或獨立顯示卡睡著了，也不會叫醒它。</p></details>
+<details><summary>出問題要找誰</summary><p>到設定頁最下面按 <b class="ui">複製版本資訊</b>，連同問題一起交給公司的 IT，或給你安裝檔的人。</p></details>
+<details><summary>防毒軟體擋下或刪掉程式</summary><p>把隨安裝檔給的《給 IT 的說明》交給你們的 IT 處理，不要自己關防毒。</p></details>
+
+<h2 id="limits">14　做不到的事</h2>
+<ul>
+<li>看不到 CPU 溫度與風扇轉速（Windows 沒有提供給一般程式）。</li>
+<li>看不到每個程式各用幾瓦。</li>
+<li>不能取代內建工作管理員的 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>。</li>
+<li>跨日紀錄只有整台的總量（磁碟、網路卡、顯示卡不分開，沒有 NPU）。</li>
+<li>沒開著的時候不記錄、不提醒。</li>
+<li>安裝檔沒有數位簽章，Windows 可能顯示「不明的發行者」。</li>
+<li>只能看這台電腦，不能看別台。</li>
+</ul>
+</main>
+</div>
+<dialog id="viewer" aria-label="放大的圖片">
+<div class="bar"><button type="button" data-act="size">原始大小</button><button type="button" data-act="close">關閉</button></div>
+<img alt="">
+</dialog>
+<script>
+(function () {
+  var viewer = document.getElementById("viewer");
+  var big = viewer.querySelector("img");
+  var sizeButton = viewer.querySelector('[data-act="size"]');
+  document.querySelectorAll(".zoom").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var small = button.querySelector("img");
+      big.src = small.src;
+      big.alt = small.alt;
+      viewer.classList.remove("full");
+      sizeButton.textContent = "原始大小";
+      viewer.showModal();
+    });
+  });
+  viewer.addEventListener("click", function (event) {
+    if (event.target === sizeButton) {
+      var full = viewer.classList.toggle("full");
+      sizeButton.textContent = full ? "符合畫面" : "原始大小";
+    } else if (event.target === viewer || event.target === big || event.target.dataset.act === "close") {
+      viewer.close();
+    }
+  });
+  // 列印時問答全部展開，印完收回去。
+  var closed = [];
+  window.addEventListener("beforeprint", function () {
+    closed = Array.prototype.slice.call(document.querySelectorAll("details:not([open])"));
+    closed.forEach(function (d) { d.open = true; });
+  });
+  window.addEventListener("afterprint", function () {
+    closed.forEach(function (d) { d.open = false; });
+  });
+  document.querySelectorAll(".cmd").forEach(function (box) {
+    var pre = box.querySelector("pre");
+    var button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "複製";
+    box.insertBefore(button, pre);
+    function select() {
+      var range = document.createRange();
+      range.selectNodeContents(pre);
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = "已選取，按 Ctrl+C";
+    }
+    button.addEventListener("click", function () {
+      if (!navigator.clipboard) { select(); return; }
+      navigator.clipboard.writeText(pre.textContent).then(function () {
+        button.textContent = "已複製";
+        setTimeout(function () { button.textContent = "複製"; }, 2000);
+      }, select);
+    });
+  });
+})();
+</script>
+</body>
+</html>

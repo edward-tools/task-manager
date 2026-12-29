@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.1.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# gpui 的 build.rs 一定會嵌入它自己的資訊清單（沒有 UTF-8），而一個 exe 只能有一份。
+# 用空的替身取代它唯一用到的 build 依賴，清單改由 crates/tm-app/build.rs 嵌入。
+[patch.crates-io]
+embed-resource = { path = "third_party/embed-resource-stub" }

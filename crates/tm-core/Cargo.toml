@@ -1,0 +1,10 @@
+[package]
+name = "tm-core"
+version.workspace = true
+edition = "2024"
+description = "工作管理員 TM：型別與規則（不碰 Windows）"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"

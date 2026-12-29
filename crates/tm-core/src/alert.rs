@@ -1,0 +1,492 @@
+//! 超過門檻提醒的判斷（不含畫面）。預設關。
+//!
+//! - 持續超過門檻 `for_seconds` 秒才算。
+//! - 同一件事提醒過就不再提，要降到門檻以下同樣久才重新算。
+//! - 睡眠、暫停那段不算時間；拿不到的值不算超過、也不算降下來。
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::format;
+use crate::model::{ProcessKey, ProcessKind, Snapshot, Text};
+use crate::rate::MAX_GAP_MS;
+
+/// 記憶體不足時列出幾個。
+pub const TOP: usize = 5;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AlertSettings {
+    pub enabled: bool,
+    /// 整機 CPU 百分比；`None` 不看。
+    pub cpu_percent: Option<f32>,
+    /// 整機記憶體使用百分比（記憶體不足）。
+    pub memory_percent: Option<f32>,
+    /// 單一程式的 CPU 百分比（占整台）。
+    pub process_cpu_percent: Option<f32>,
+    /// 單一程式的記憶體（位元組）。
+    pub process_memory_bytes: Option<u64>,
+    /// 任何一個代號剩不到這麼多位元組；`None` 不看。
+    pub disk_free_bytes: Option<u64>,
+    pub for_seconds: u32,
+}
+
+impl Default for AlertSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            cpu_percent: Some(90.0),
+            memory_percent: Some(90.0),
+            process_cpu_percent: Some(80.0),
+            process_memory_bytes: None,
+            disk_free_bytes: None,
+            for_seconds: 60,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Cpu,
+    Memory,
+    ProcessCpu(ProcessKey),
+    ProcessMemory(ProcessKey),
+    /// 代號的字母與它在第幾顆磁碟。
+    Disk(char, u32),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Alert {
+    pub kind: Kind,
+    pub text: String,
+    /// 記憶體不足時占最多的程式：(名稱, 位元組)，同名合併。
+    pub top: Vec<(Text, u64)>,
+}
+
+#[derive(Default)]
+struct State {
+    over_since: Option<u64>,
+    under_since: Option<u64>,
+    told: bool,
+}
+
+impl State {
+    /// 回傳這一刻要不要提醒。
+    fn update(&mut self, over: bool, now: u64, needed: u64) -> bool {
+        if over {
+            self.under_since = None;
+            let since = *self.over_since.get_or_insert(now);
+            if !self.told && now - since >= needed {
+                self.told = true;
+                return true;
+            }
+        } else {
+            self.over_since = None;
+            if self.told {
+                let since = *self.under_since.get_or_insert(now);
+                if now - since >= needed {
+                    self.told = false;
+                    self.under_since = None;
+                }
+            }
+        }
+        false
+    }
+
+    /// 時間中斷或讀不到：重新起算，提醒過的狀態保留。
+    fn pause(&mut self) {
+        self.over_since = None;
+        self.under_since = None;
+    }
+}
+
+#[derive(Default)]
+pub struct Watcher {
+    states: HashMap<Kind, State>,
+    /// 每個磁碟區上次算過的是第幾次查到的。
+    disk_reads: HashMap<Kind, u64>,
+    last_ms: Option<u64>,
+}
+
+impl Watcher {
+    /// 中間停過（暫停更新）：持續時間重新起算。
+    pub fn interrupt(&mut self) {
+        self.states.values_mut().for_each(State::pause);
+        self.last_ms = None;
+    }
+
+    pub fn check(&mut self, settings: &AlertSettings, snapshot: &Snapshot) -> Vec<Alert> {
+        if !settings.enabled {
+            self.states.clear();
+            self.last_ms = None;
+            return Vec::new();
+        }
+        let now = snapshot.at_ms;
+        let gap = snapshot.restarted
+            || self
+                .last_ms
+                .is_some_and(|last| now < last || now - last > MAX_GAP_MS);
+        self.last_ms = Some(now);
+        if gap {
+            self.states.values_mut().for_each(State::pause);
+        }
+        let needed = u64::from(settings.for_seconds) * 1000;
+        let lasted = format!("已超過 {} 秒", settings.for_seconds);
+        let mut alerts = Vec::new();
+        let mut judge = |states: &mut HashMap<Kind, State>,
+                         kind: Kind,
+                         value: Option<f64>,
+                         limit: f64,
+                         alert: &dyn Fn(f64) -> Alert| {
+            let state = states.entry(kind).or_default();
+            match value {
+                Some(value) => {
+                    if state.update(value >= limit, now, needed) {
+                        alerts.push(alert(value));
+                    }
+                }
+                None => state.pause(),
+            }
+        };
+        let perf = &snapshot.perf;
+        if let Some(limit) = settings.cpu_percent {
+            let value = perf.cpu.total.get().map(|v| f64::from(*v));
+            judge(
+                &mut self.states,
+                Kind::Cpu,
+                value,
+                f64::from(limit),
+                &|value| Alert {
+                    kind: Kind::Cpu,
+                    text: format!("CPU 使用率 {}，{lasted}", format::percent(value)),
+                    top: Vec::new(),
+                },
+            );
+        }
+        if let Some(limit) = settings.memory_percent {
+            let total = snapshot.hardware.memory_total;
+            let value = perf
+                .memory
+                .in_use
+                .get()
+                .filter(|_| total > 0)
+                .map(|used| *used as f64 / total as f64 * 100.0);
+            judge(
+                &mut self.states,
+                Kind::Memory,
+                value,
+                f64::from(limit),
+                &|value| Alert {
+                    kind: Kind::Memory,
+                    text: format!("記憶體不足：已使用 {}，{lasted}", format::percent(value)),
+                    top: biggest(snapshot),
+                },
+            );
+        }
+        for process in &snapshot.processes {
+            if process.info.kind != ProcessKind::Normal {
+                continue;
+            }
+            let name = &process.info.name;
+            let pid = process.key.pid;
+            if let Some(limit) = settings.process_cpu_percent {
+                let kind = Kind::ProcessCpu(process.key);
+                let value = process.cpu.get().map(|v| f64::from(*v));
+                judge(&mut self.states, kind, value, f64::from(limit), &|value| {
+                    Alert {
+                        kind,
+                        text: format!(
+                            "{name}（PID {pid}）使用 CPU {}，{lasted}",
+                            format::percent(value)
+                        ),
+                        top: Vec::new(),
+                    }
+                });
+            }
+            if let Some(limit) = settings.process_memory_bytes {
+                let kind = Kind::ProcessMemory(process.key);
+                let value = process.memory.get().map(|v| *v as f64);
+                judge(&mut self.states, kind, value, limit as f64, &|value| {
+                    Alert {
+                        kind,
+                        text: format!(
+                            "{name}（PID {pid}）使用記憶體 {}，{lasted}",
+                            format::bytes(value as u64)
+                        ),
+                        top: Vec::new(),
+                    }
+                });
+            }
+        }
+        // 剩餘空間隔一陣子才查：只算真的重新查到的，至少連續兩次都低於門檻，
+        // 提醒裡寫兩次之間實際隔了多久。
+        if let Some(limit) = settings.disk_free_bytes {
+            for disk in &perf.disks {
+                for volume in disk.volumes.iter().filter(|v| !v.locked) {
+                    let Some(letter) = volume.letter.chars().next() else {
+                        continue;
+                    };
+                    let kind = Kind::Disk(letter, disk.disk_number);
+                    if self.disk_reads.insert(kind, disk.space_reads) == Some(disk.space_reads) {
+                        continue;
+                    }
+                    let state = self.states.entry(kind).or_default();
+                    if state.update(volume.free <= limit, now, needed.max(1)) {
+                        let seconds = state.over_since.map_or(0, |since| (now - since) / 1000);
+                        alerts.push(Alert {
+                            kind,
+                            text: format!(
+                                "磁碟 {} 剩不到 {}（剩 {}），已超過 {seconds} 秒",
+                                volume.letter,
+                                format::bytes(limit),
+                                format::bytes(volume.free)
+                            ),
+                            top: Vec::new(),
+                        });
+                    }
+                }
+            }
+        }
+        // 結束的程式、關掉的項目都不留狀態。
+        let alive: std::collections::HashSet<ProcessKey> =
+            snapshot.processes.iter().map(|p| p.key).collect();
+        self.states.retain(|kind, _| match kind {
+            Kind::Cpu => settings.cpu_percent.is_some(),
+            Kind::Memory => settings.memory_percent.is_some(),
+            Kind::Disk(..) => settings.disk_free_bytes.is_some(),
+            Kind::ProcessCpu(key) => settings.process_cpu_percent.is_some() && alive.contains(key),
+            Kind::ProcessMemory(key) => {
+                settings.process_memory_bytes.is_some() && alive.contains(key)
+            }
+        });
+        alerts
+    }
+}
+
+/// 占記憶體最多的程式（同名合併）。
+fn biggest(snapshot: &Snapshot) -> Vec<(Text, u64)> {
+    let mut totals: HashMap<Text, u64> = HashMap::new();
+    for process in &snapshot.processes {
+        if process.info.kind == ProcessKind::Normal
+            && let Some(bytes) = process.memory.get()
+        {
+            *totals.entry(process.info.name.clone()).or_default() += bytes;
+        }
+    }
+    let mut list: Vec<(Text, u64)> = totals.into_iter().collect();
+    list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    list.truncate(TOP);
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::reading::Reading;
+    use crate::rows::tests::process;
+
+    fn snapshot(second: u64, cpu: Reading<f32>, used: u64) -> Snapshot {
+        let mut perf = crate::PerfSample::default();
+        perf.cpu.total = cpu;
+        perf.memory.in_use = Reading::Value(used);
+        let hardware = crate::Hardware {
+            memory_total: 1000,
+            ..Default::default()
+        };
+        let mut a = process(1, 1, None, "a");
+        let mut b = process(2, 1, None, "a");
+        let mut c = process(3, 1, None, "c");
+        (a.memory, b.memory, c.memory) = (
+            Reading::Value(300),
+            Reading::Value(300),
+            Reading::Value(400),
+        );
+        Snapshot {
+            at_ms: second * 1000,
+            processes: vec![a, b, c],
+            perf: Arc::new(perf),
+            hardware: Arc::new(hardware),
+            ..Snapshot::default()
+        }
+    }
+
+    fn on() -> AlertSettings {
+        AlertSettings {
+            enabled: true,
+            for_seconds: 10,
+            process_cpu_percent: None,
+            ..AlertSettings::default()
+        }
+    }
+
+    fn run(
+        watcher: &mut Watcher,
+        seconds: std::ops::RangeInclusive<u64>,
+        cpu: f32,
+    ) -> Vec<(u64, Kind)> {
+        seconds
+            .flat_map(|s| {
+                watcher
+                    .check(&on(), &snapshot(s, Reading::Value(cpu), 0))
+                    .into_iter()
+                    .map(move |a| (s, a.kind))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn off_by_default() {
+        let mut watcher = Watcher::default();
+        let settings = AlertSettings::default();
+        assert!(!settings.enabled);
+        for s in 0..200 {
+            let full = snapshot(s, Reading::Value(100.0), 1000);
+            assert!(watcher.check(&settings, &full).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_volume_running_out_of_space_is_reported_once() {
+        let settings = AlertSettings {
+            cpu_percent: None,
+            memory_percent: None,
+            disk_free_bytes: Some(1000),
+            ..on()
+        };
+        let low = |second: u64, free: u64| {
+            let mut shot = snapshot(second, Reading::Value(0.0), 0);
+            let mut perf = (*shot.perf).clone();
+            perf.disks = vec![crate::DiskSample {
+                disk_number: 0,
+                name: "磁碟 0 (C:)".into(),
+                model: "".into(),
+                kind: Reading::Unsupported,
+                capacity: Reading::Unsupported,
+                active: Reading::Unsupported,
+                read: Reading::Unsupported,
+                write: Reading::Unsupported,
+                response_ms: Reading::Unsupported,
+                formatted: Reading::Unsupported,
+                system_disk: Reading::Unsupported,
+                page_file: Reading::Unsupported,
+                temperature_c: Reading::Unsupported,
+                id: None,
+                asleep: false,
+                space_reads: second,
+                volumes: vec![crate::Volume {
+                    locked: false,
+                    letter: "C:".into(),
+                    free,
+                    total: 100_000,
+                }],
+            }];
+            shot.perf = Arc::new(perf);
+            shot
+        };
+        // 同一個舊數字看再久也不算；第二次真的查到還是低才提醒，時間寫實際的。
+        let mut watcher = Watcher::default();
+        let read = |second: u64, reads: u64| {
+            let mut shot = low(second, 500);
+            Arc::make_mut(&mut shot.perf).disks[0].space_reads = reads;
+            shot
+        };
+        for second in 0..30 {
+            assert!(watcher.check(&settings, &read(second, 1)).is_empty());
+        }
+        let told = watcher.check(&settings, &read(30, 2));
+        assert!(told[0].text.ends_with("已超過 30 秒"), "{}", told[0].text);
+
+        let mut watcher = Watcher::default();
+        for second in 0..=20 {
+            assert!(watcher.check(&settings, &low(second, 5000)).is_empty());
+        }
+        let told: Vec<Alert> = (21..=60)
+            .flat_map(|s| watcher.check(&settings, &low(s, 500)))
+            .collect();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].kind, Kind::Disk('C', 0));
+        assert!(told[0].text.contains("磁碟 C: 剩不到"), "{}", told[0].text);
+    }
+
+    #[test]
+    fn once_after_lasting_and_again_only_after_it_clears() {
+        let mut watcher = Watcher::default();
+        assert_eq!(run(&mut watcher, 0..=60, 95.0), [(10, Kind::Cpu)]);
+        // 掉下去一下又回來：不重複提醒。
+        assert!(run(&mut watcher, 61..=65, 10.0).is_empty());
+        assert!(run(&mut watcher, 66..=90, 95.0).is_empty());
+        // 降下去夠久，再超過才算新的一次。
+        assert!(run(&mut watcher, 91..=102, 10.0).is_empty());
+        assert_eq!(run(&mut watcher, 103..=130, 95.0), [(113, Kind::Cpu)]);
+    }
+
+    #[test]
+    fn a_short_spike_a_gap_and_unknown_values_do_not_count() {
+        let mut watcher = Watcher::default();
+        assert!(run(&mut watcher, 0..=8, 95.0).is_empty());
+        assert!(run(&mut watcher, 9..=9, 1.0).is_empty());
+        assert!(run(&mut watcher, 10..=19, 95.0).is_empty());
+        // 睡了一小時：睡著的時間不算。
+        assert!(run(&mut watcher, 3600..=3605, 95.0).is_empty());
+        let unknown = snapshot(3606, Reading::Unsupported, 0);
+        assert!(watcher.check(&on(), &unknown).is_empty());
+        assert_eq!(run(&mut watcher, 3607..=3630, 95.0), [(3617, Kind::Cpu)]);
+    }
+
+    /// 單一項目關掉再打開：從頭算，不沿用舊的起算時間與「提醒過了」。
+    #[test]
+    fn turning_one_limit_off_forgets_its_state() {
+        let mut watcher = Watcher::default();
+        let off = AlertSettings {
+            cpu_percent: None,
+            ..on()
+        };
+        let full = |s| snapshot(s, Reading::Value(95.0), 0);
+        // 還沒滿 10 秒就關掉，過一陣子再開：不可以第一秒就叫。
+        assert!(run(&mut watcher, 0..=5, 95.0).is_empty());
+        for s in 6..=20 {
+            assert!(watcher.check(&off, &full(s)).is_empty());
+        }
+        assert_eq!(run(&mut watcher, 21..=40, 95.0), [(31, Kind::Cpu)]);
+        // 提醒過之後關掉再開：還超過的話要再提醒。
+        assert!(watcher.check(&off, &full(41)).is_empty());
+        assert_eq!(run(&mut watcher, 42..=60, 95.0), [(52, Kind::Cpu)]);
+    }
+
+    #[test]
+    fn low_memory_lists_the_biggest_programs() {
+        let mut watcher = Watcher::default();
+        let alerts: Vec<Alert> = (0..=20)
+            .flat_map(|s| watcher.check(&on(), &snapshot(s, Reading::Value(1.0), 950)))
+            .collect();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].kind, Kind::Memory);
+        assert!(alerts[0].text.contains("95.0%"), "{}", alerts[0].text);
+        let top: Vec<(&str, u64)> = alerts[0].top.iter().map(|t| (&*t.0, t.1)).collect();
+        assert_eq!(top, [("a", 600), ("c", 400)]);
+    }
+
+    #[test]
+    fn one_program_over_its_limit() {
+        let mut watcher = Watcher::default();
+        let settings = AlertSettings {
+            cpu_percent: None,
+            memory_percent: None,
+            process_memory_bytes: Some(350),
+            for_seconds: 5,
+            ..on()
+        };
+        let alerts: Vec<Alert> = (0..=20)
+            .flat_map(|s| watcher.check(&settings, &snapshot(s, Reading::Value(1.0), 0)))
+            .collect();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(
+            alerts[0].kind,
+            Kind::ProcessMemory(ProcessKey { pid: 3, created: 1 })
+        );
+        assert!(alerts[0].text.starts_with("c（PID 3）"));
+    }
+}
