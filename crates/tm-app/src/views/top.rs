@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use tm_core::t;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
@@ -113,7 +114,7 @@ fn usage(processes: &[Process], members: &[usize]) -> String {
     let total = |field| rows::combined(members.iter().map(|&i| &processes[i]), field);
     let cpu = total(Field::Cpu).text(|v| format::percent(*v));
     let memory = total(Field::Memory).text(|v| format::megabytes(*v));
-    format!("{cpu}　{memory}")
+    t!(app::top::usage(&cpu, &memory))
 }
 
 /// 這一組要顯示的名稱與圖示來源、點了要跳到哪一個：（目標, 代表, 名稱）。
@@ -221,7 +222,7 @@ impl Main {
                     .collect();
                 if members.is_empty() {
                     let file = path.rsplit('\\').next().unwrap_or(path);
-                    return (file.to_owned(), "沒在執行".to_owned());
+                    return (file.to_owned(), t!(app::top::not_running).to_owned());
                 }
                 let image = rows::image_key(&processes[members[0]].info.image);
                 let (.., name) = represent(processes, &parents, &members, &image, Field::Cpu);
@@ -242,7 +243,7 @@ impl Main {
             .filter(|&i| FIELDS[i] == by || (FIELDS[i] != Field::Npu && (!narrow || i < 2)))
             .collect();
         let mut header = div().flex().items_center().px(px(10.)).pb(px(2.)).child(
-            line("最耗資源的程式")
+            line(t!(app::top::heading))
                 .flex_1()
                 .font_weight(FontWeight::SEMIBOLD),
         );
@@ -352,7 +353,7 @@ impl Main {
     ) {
         // 先確認還在，不在的話搜尋欄照舊。
         if !self.snapshot.processes.iter().any(|p| p.key == key) {
-            self.notice = Some("這個處理程序已經不在".into());
+            self.notice = Some(t!(app::top::gone).into());
             cx.notify();
             return;
         }

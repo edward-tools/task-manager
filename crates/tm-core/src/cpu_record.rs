@@ -161,7 +161,7 @@ impl CpuRecord {
                     std::thread::sleep(Duration::from_millis(50));
                 }
                 Err(error) => {
-                    let message = format!("讀不到 CPU 時間紀錄，之後存檔時再試：{error}");
+                    let message = crate::t!(core::record::cpu_unreadable(&error.to_string()));
                     return (CpuRecord::default(), Some(message));
                 }
             }
@@ -242,7 +242,7 @@ fn lock(file: &Path, limit: Duration) -> io::Result<fs::File> {
             Err(TryLockError::WouldBlock) => {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "紀錄檔一直被別的程式占用",
+                    crate::t!(core::record::busy),
                 ));
             }
             Err(TryLockError::Error(error)) => return Err(error),
@@ -346,7 +346,7 @@ impl CpuKeeper {
         };
         let written = writing
             .join()
-            .map_err(|_| io::Error::other("寫檔中斷了"))??;
+            .map_err(|_| io::Error::other(crate::t!(core::record::write_interrupted)))??;
         self.record.absorb(written);
         Ok(())
     }
@@ -382,7 +382,10 @@ impl CpuKeeper {
     fn wait_write(&mut self, deadline: Instant) -> io::Result<()> {
         while self.writing.as_ref().is_some_and(|w| !w.is_finished()) {
             if Instant::now() >= deadline {
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "紀錄檔寫不完"));
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    crate::t!(core::record::write_unfinished),
+                ));
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -415,10 +418,7 @@ fn read(file: &Path) -> io::Result<(CpuRecord, Option<String>)> {
         .map_or(0, |d| d.as_millis());
     let kept: PathBuf = file.with_extension(format!("broken-{stamp}.json"));
     fs::rename(file, &kept)?;
-    let message = format!(
-        "CPU 時間紀錄讀不懂，已重新開始記；原檔保留在 {}",
-        kept.display()
-    );
+    let message = crate::t!(core::record::cpu_broken(&kept.display().to_string()));
     Ok((CpuRecord::default(), Some(message)))
 }
 

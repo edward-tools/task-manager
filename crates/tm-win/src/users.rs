@@ -9,11 +9,11 @@ use crate::track::reading;
 
 fn status(state: WTS_CONNECTSTATE_CLASS) -> &'static str {
     match state {
-        s if s == WTSActive => "使用中",
-        s if s == WTSDisconnected => "已中斷連線",
-        s if s == WTSConnected => "已連線",
-        s if s == WTSIdle => "閒置",
-        _ => "其他",
+        s if s == WTSActive => tm_core::t!(win::users::active),
+        s if s == WTSDisconnected => tm_core::t!(win::users::disconnected),
+        s if s == WTSConnected => tm_core::t!(win::users::connected),
+        s if s == WTSIdle => tm_core::t!(win::users::idle),
+        _ => tm_core::t!(win::users::other),
     }
 }
 
@@ -52,7 +52,7 @@ pub fn list() -> Reading<Vec<User>> {
                 let domain = from_pwstr(s.pDomainName);
                 let station = from_pwstr(s.pSessionName);
                 let station = if station.eq_ignore_ascii_case("console") {
-                    "主控台".to_owned()
+                    tm_core::t!(win::users::console).to_owned()
                 } else {
                     station
                 };

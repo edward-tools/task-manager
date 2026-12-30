@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
+use tm_core::t;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::Sizable as _;
@@ -49,6 +50,8 @@ pub enum Form {
         estimate: Arc<AtomicU64>,
         cancel: Arc<AtomicBool>,
     },
+    /// 第一次開啟的語言詢問。
+    Language,
     /// 幾行唯讀的字。
     Lines(Vec<String>),
     WaitChain {
@@ -71,19 +74,27 @@ fn group_mask(info: &AffinityInfo, group: u16) -> u64 {
 fn wait_lines(threads: &[WaitThread]) -> Vec<String> {
     let mut lines = Vec::new();
     for thread in threads {
-        let deadlock = if thread.deadlock { "　鎖死" } else { "" };
-        lines.push(format!("執行緒 {}{deadlock}", thread.tid));
+        let deadlock = if thread.deadlock {
+            t!(app::dialogs::deadlock)
+        } else {
+            ""
+        };
+        lines.push(t!(app::dialogs::thread(thread.tid, deadlock)));
         for (depth, node) in thread.nodes.iter().enumerate() {
-            let mut line = format!("{}{}", "　".repeat(depth + 1), node.kind);
+            let mut line = format!(
+                "{}{}",
+                t!(app::actions::indent).repeat(depth + 1),
+                node.kind
+            );
             if let Some(name) = &node.name {
                 line.push_str(&format!(" {name}"));
             }
             if let (Some(pid), Some(tid)) = (node.pid, node.tid) {
-                line.push_str(&format!("（PID {pid}，執行緒 {tid}）"));
+                line.push_str(&t!(app::dialogs::pid_thread(pid, tid)));
             }
-            line.push_str(&format!("：{}", node.status));
+            line.push_str(&t!(app::dialogs::node_status(&node.status)));
             if let Some(ms) = node.wait_ms.filter(|ms| *ms > 0) {
-                line.push_str(&format!("（{ms} ms）"));
+                line.push_str(&t!(app::dialogs::wait_ms(ms)));
             }
             lines.push(line);
         }
@@ -128,9 +139,9 @@ impl Main {
         let input = self.input("", window, cx);
         self.ask_form(
             Dialog::new(
-                "建立新工作",
-                "輸入程式、資料夾、文件或網際網路資源的名稱，Windows 會為您開啟。",
-                "確定",
+                t!(app::dialogs::new_task),
+                t!(app::dialogs::new_task_body),
+                t!(app::dialogs::ok),
                 Command::Submit,
             ),
             Form::Run {
@@ -149,13 +160,13 @@ impl Main {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = self.input("訊息標題", window, cx);
-        let body = self.input("訊息", window, cx);
+        let title = self.input(t!(app::dialogs::message_title), window, cx);
+        let body = self.input(t!(app::dialogs::message_body), window, cx);
         self.ask_form(
             Dialog::new(
-                "傳送訊息",
-                format!("傳給 {user}"),
-                "傳送訊息",
+                t!(app::dialogs::send_message),
+                t!(app::dialogs::send_to(&user)),
+                t!(app::dialogs::send_message),
                 Command::Submit,
             ),
             Form::Message {
@@ -176,12 +187,16 @@ impl Main {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let password = cx.new(|cx| InputState::new(window, cx).placeholder("密碼").masked(true));
+        let password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!(app::dialogs::password))
+                .masked(true)
+        });
         self.ask_form(
             Dialog::new(
-                "連線",
-                format!("輸入 {user} 的密碼"),
-                "確定",
+                t!(app::dialogs::connect),
+                t!(app::dialogs::password_for(&user)),
+                t!(app::dialogs::ok),
                 Command::Submit,
             ),
             Form::Connect {
@@ -216,9 +231,9 @@ impl Main {
                     };
                     main.ask_form(
                         Dialog::new(
-                            "處理器親和性",
-                            format!("允許「{name}」在哪些處理器上執行？"),
-                            "確定",
+                            t!(app::dialogs::affinity),
+                            t!(app::dialogs::affinity_body(&name)),
+                            t!(app::dialogs::ok),
                             Command::Submit,
                         ),
                         Form::Affinity {
@@ -233,7 +248,7 @@ impl Main {
                 }
                 Err(ActionError::Cancelled) => {}
                 Err(error) => {
-                    main.notice = Some(format!("無法設定親和性：{}", error.message()).into());
+                    main.notice = Some(t!(app::dialogs::affinity_failed(&error.message())).into());
                     cx.notify();
                 }
             });
@@ -248,17 +263,21 @@ impl Main {
             let _ = this.update_in(cx, |main, window, cx| match result {
                 Ok(raw) => {
                     let text: SharedString = tm_core::power_requests::describe(&raw).into();
-                    let mut dialog =
-                        Dialog::new(POWER_ITEM, text.clone(), "複製", Command::CopyText(text));
-                    dialog.cancel = "關閉";
+                    let mut dialog = Dialog::new(
+                        POWER_ITEM,
+                        text.clone(),
+                        t!(app::dialogs::copy),
+                        Command::CopyText(text),
+                    );
+                    dialog.cancel = t!(app::dialogs::close);
                     main.ask(dialog, window, cx);
                 }
                 Err(ActionError::Cancelled) => {
-                    main.notice = Some("沒有取得系統管理員權限，看不到清單".into());
+                    main.notice = Some(t!(app::dialogs::power_cancelled).into());
                     cx.notify();
                 }
                 Err(error) => {
-                    main.notice = Some(format!("查不到：{}", error.message()).into());
+                    main.notice = Some(t!(app::dialogs::lookup_failed(&error.message())).into());
                     cx.notify();
                 }
             });
@@ -276,8 +295,13 @@ impl Main {
         cx: &mut Context<Self>,
     ) {
         let copy = format!("{about}\n{}", lines.join("\n"));
-        let mut dialog = Dialog::new(title, about, "複製", Command::CopyText(copy.into()));
-        dialog.cancel = "關閉";
+        let mut dialog = Dialog::new(
+            title,
+            about,
+            t!(app::dialogs::copy),
+            Command::CopyText(copy.into()),
+        );
+        dialog.cancel = t!(app::dialogs::close);
         dialog.form = Some(Form::Lines(lines));
         self.ask(dialog, window, cx);
     }
@@ -291,11 +315,14 @@ impl Main {
         let Some(process) = self.process(key) else {
             return;
         };
-        let about = format!("{}（PID {}）", process.info.display_name(), key.pid);
+        let about = t!(app::dialogs::about_pid(
+            &process.info.display_name(),
+            key.pid
+        ));
         let services: Vec<String> = process
             .services
             .iter()
-            .map(|(name, display)| format!("{name}（{display}）"))
+            .map(|(name, display)| t!(app::dialogs::service_pair(name, display)))
             .collect();
         let parents = tm_core::origin::parents(&self.snapshot.processes, key);
         let pending = self.backend.origin(tm_core::origin::OriginQuery {
@@ -309,7 +336,7 @@ impl Main {
                 // 查不到的那幾段照實寫讀不到。
                 let facts = result.unwrap_or_default();
                 let lines = tm_core::origin::report(&parents, &services, &facts);
-                main.lines_dialog("這是怎麼啟動的", about, lines, window, cx);
+                main.lines_dialog(t!(app::dialogs::origin_title), about, lines, window, cx);
             });
         })
         .detach();
@@ -328,16 +355,16 @@ impl Main {
             let _ = this.update_in(cx, |main, window, cx| {
                 let lines = match result {
                     Ok(Some(events)) if events.is_empty() => {
-                        vec!["最近 30 天沒有停止、啟動失敗或當掉的紀錄。".to_owned()]
+                        vec![t!(app::dialogs::no_events).to_owned()]
                     }
                     Ok(Some(events)) => events
                         .iter()
-                        .map(|e| format!("{}　{}", e.at, e.what))
+                        .map(|e| t!(app::dialogs::event_line(&e.at, &e.what)))
                         .collect(),
-                    _ => vec!["事件記錄讀不到。".to_owned()],
+                    _ => vec![t!(app::dialogs::events_unreadable).to_owned()],
                 };
-                let about = format!("{name}（{display}）\n有些電腦的 Windows 不記正常的停止。");
-                main.lines_dialog("最近停止或當掉的紀錄", about, lines, window, cx);
+                let about = t!(app::dialogs::events_about(&name, &display));
+                main.lines_dialog(t!(app::dialogs::events_title), about, lines, window, cx);
             });
         })
         .detach();
@@ -372,18 +399,18 @@ impl Main {
                         }
                     }
                     let mut dialog = Dialog::new(
-                        "分析等待鏈結",
-                        format!("{name}（PID {}）", key.pid),
-                        "結束處理程序",
+                        t!(app::dialogs::wait_chain),
+                        t!(app::dialogs::about_pid(&name, key.pid)),
+                        t!(app::dialogs::end_process),
                         Command::Request(vec![Action::EndProcess { key }]),
                     );
-                    dialog.cancel = "關閉";
+                    dialog.cancel = t!(app::dialogs::close);
                     dialog.form = Some(Form::WaitChain { others, threads });
                     main.ask(dialog, window, cx);
                 }
                 Err(ActionError::Cancelled) => {}
                 Err(error) => {
-                    main.notice = Some(format!("無法分析等待鏈結：{}", error.message()).into());
+                    main.notice = Some(t!(app::dialogs::wait_failed(&error.message())).into());
                     cx.notify();
                 }
             });
@@ -427,8 +454,8 @@ impl Main {
         cx: &mut Context<Self>,
     ) {
         let job = self.backend.dump(key, path.clone());
-        let mut dialog = Dialog::new("正在建立傾印檔案", path, "", Command::Close);
-        dialog.cancel = "取消";
+        let mut dialog = Dialog::new(t!(app::dialogs::dumping), path, "", Command::Close);
+        dialog.cancel = t!(app::dialogs::cancel);
         dialog.form = Some(Form::Dump {
             written: job.written.clone(),
             estimate: job.estimate.clone(),
@@ -459,17 +486,17 @@ impl Main {
                 match result {
                     Ok(Done::Dumped { path, bytes }) => {
                         let mut dialog = Dialog::new(
-                            "已建立傾印檔案",
+                            t!(app::dialogs::dumped),
                             format!("{path}\n{}", format::bytes(bytes)),
-                            "開啟檔案位置",
+                            t!(app::dialogs::open_location),
                             Command::Do(vec![Action::OpenFileLocation(Target::Path(path))]),
                         );
-                        dialog.cancel = "確定";
+                        dialog.cancel = t!(app::dialogs::ok);
                         main.ask(dialog, window, cx);
                     }
                     Ok(_) | Err(ActionError::Cancelled) => {}
                     Err(error) => {
-                        main.notice = Some(format!("無法建立傾印檔案：{}", error.message()).into());
+                        main.notice = Some(t!(app::dialogs::dump_failed(&error.message())).into());
                         cx.notify();
                     }
                 }
@@ -518,7 +545,7 @@ impl Main {
                     self.request(vec![Action::SetAffinity { key, affinity }], window, cx);
                 }
             }
-            Form::Dump { .. } | Form::WaitChain { .. } | Form::Lines(_) => {}
+            Form::Dump { .. } | Form::WaitChain { .. } | Form::Lines(_) | Form::Language => {}
         }
     }
 
@@ -544,7 +571,7 @@ impl Main {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("開啟".into()),
+            prompt: Some(t!(app::dialogs::open).into()),
         });
         cx.spawn_in(window, async move |_, cx| {
             if let Ok(Ok(Some(paths))) = picked.await
@@ -579,7 +606,7 @@ impl Main {
                             .gap(px(8.))
                             .child(div().flex_1().min_w_0().child(Input::new(input).small()))
                             .child(
-                                popup::button("browse", "瀏覽…", false, colors)
+                                popup::button("browse", t!(app::dialogs::browse), false, colors)
                                     .tab_index(0)
                                     .test_support()
                                     .on_click(cx.listener(move |m, _, w, cx| {
@@ -608,7 +635,7 @@ impl Main {
                                         });
                                     }),
                             )
-                            .child("以系統管理員權限建立此工作。"),
+                            .child(t!(app::dialogs::create_elevated)),
                     )
                     .into_any_element()
             }
@@ -647,10 +674,11 @@ impl Main {
                         div()
                             .text_size(px(SMALL))
                             .text_color(colors.muted)
-                            .child(format!("已寫入 {}", format::bytes(done))),
+                            .child(t!(app::dialogs::written(&format::bytes(done)))),
                     )
                     .into_any_element()
             }
+            Form::Language => self.language_choices(colors, cx),
             Form::Lines(lines) => {
                 let mut list = div().id("lines").flex().flex_col().text_size(px(SMALL));
                 for line in lines {
@@ -669,7 +697,7 @@ impl Main {
                     .flex_col()
                     .text_size(px(SMALL));
                 if threads.is_empty() {
-                    list = list.child("沒有在等任何東西。");
+                    list = list.child(t!(app::dialogs::waiting_nothing));
                 }
                 for line in wait_lines(threads) {
                     list = list.child(div().flex_shrink_0().child(crate::ui::clean(line, false)));
@@ -681,7 +709,7 @@ impl Main {
                         div().flex().child(
                             popup::button(
                                 "end-other",
-                                format!("結束 {name}（PID {}）", key.pid),
+                                t!(app::dialogs::end_named(name, key.pid)),
                                 false,
                                 colors,
                             )
@@ -749,7 +777,7 @@ impl Main {
                 groups = groups.child(
                     segment(
                         ("group", usize::from(id)),
-                        format!("處理器群組 {id}"),
+                        t!(app::dialogs::processor_group(id)),
                         id == group,
                         colors,
                     )
@@ -766,14 +794,18 @@ impl Main {
         }
         let all = group_mask(info, group);
         let mut list = div().id("affinity-cpus").flex().flex_col().child(
-            check("cpu-all".into(), "<所有處理器>".to_owned(), mask == all)
-                .test_support()
-                .on_click(cx.listener(move |m, _, _, cx| {
-                    set(m, &|_, _, mask| {
-                        *mask = if *mask == all { 0 } else { all };
-                    });
-                    cx.notify();
-                })),
+            check(
+                "cpu-all".into(),
+                t!(app::dialogs::all_processors).to_owned(),
+                mask == all,
+            )
+            .test_support()
+            .on_click(cx.listener(move |m, _, _, cx| {
+                set(m, &|_, _, mask| {
+                    *mask = if *mask == all { 0 } else { all };
+                });
+                cx.notify();
+            })),
         );
         for cpu in info
             .groups
@@ -785,7 +817,7 @@ impl Main {
             list = list.child(
                 check(
                     ElementId::from(("cpu", usize::from(cpu.number))),
-                    format!("CPU {} (節點 {})", cpu.number, cpu.node),
+                    t!(app::dialogs::cpu_node(cpu.number, cpu.node)),
                     mask & bit != 0,
                 )
                 .test_support()

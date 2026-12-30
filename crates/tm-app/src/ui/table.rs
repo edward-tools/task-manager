@@ -5,6 +5,7 @@ use std::cell::Cell as StdCell;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
+use tm_core::t;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
@@ -108,6 +109,8 @@ pub struct Column {
     pub id: &'static str,
     pub title: SharedString,
     pub width: f32,
+    /// 欄寬是使用者拉的；不是的話跟著目前語言的預設。
+    pub custom: bool,
     pub numeric: bool,
     pub visible: bool,
     /// 標題上面的整欄合計（例如 CPU 12%）。
@@ -122,6 +125,7 @@ impl Column {
             id,
             title: title.to_owned().into(),
             width,
+            custom: false,
             numeric,
             visible,
             summary: None,
@@ -166,10 +170,7 @@ fn hover_text(full: &SharedString, note: Option<SharedString>, cut: bool) -> Opt
 
 /// 欄頭提示：欄位說明，加上目前的排序方向。
 fn column_tip(tip: Option<&str>, sorted: Option<bool>) -> Option<String> {
-    let order = sorted.map(|descending| {
-        let direction = if descending { "遞減" } else { "遞增" };
-        format!("已排序 ({direction})；按一下以變更排序。")
-    });
+    let order = sorted.map(|descending| t!(app::table::sorted(descending)));
     match (tip, order) {
         (Some(tip), Some(order)) => Some(format!("{tip}\n{order}")),
         (Some(tip), None) => Some(tip.to_owned()),
@@ -302,13 +303,19 @@ impl DataTable {
     /// 套用存起來的順序、寬度、顯示。第一欄固定。
     pub fn restore(&mut self, saved: &TableSetting) {
         let mut ordered = vec![self.columns.remove(0)];
+        let apply = |column: &mut Column, setting: &ColumnSetting| {
+            if setting.custom != Some(false) {
+                column.width = setting.width.clamp(MIN_WIDTH, MAX_WIDTH);
+                column.custom = true;
+            }
+        };
         if let Some(name) = saved.columns.iter().find(|c| c.id == ordered[0].id) {
-            ordered[0].width = name.width.clamp(MIN_WIDTH, MAX_WIDTH);
+            apply(&mut ordered[0], name);
         }
         for setting in &saved.columns {
             if let Some(at) = self.columns.iter().position(|c| c.id == setting.id) {
                 let mut column = self.columns.remove(at);
-                column.width = setting.width.clamp(MIN_WIDTH, MAX_WIDTH);
+                apply(&mut column, setting);
                 column.visible = setting.visible;
                 ordered.push(column);
             }
@@ -331,6 +338,7 @@ impl DataTable {
                     id: c.id.to_owned(),
                     width: c.width,
                     visible: c.visible,
+                    custom: Some(c.custom),
                 })
                 .collect(),
             sort: self.sort.map(|(id, d)| (id.to_owned(), d)),
@@ -493,7 +501,12 @@ impl DataTable {
                 width,
             } => {
                 let width = width + f32::from(event.position.x - start_x);
-                self.columns[column].width = width.clamp(MIN_WIDTH, MAX_WIDTH);
+                let width = width.clamp(MIN_WIDTH, MAX_WIDTH);
+                let column = &mut self.columns[column];
+                if column.width != width {
+                    column.width = width;
+                    column.custom = true;
+                }
             }
             Drag::Horizontal { start_x, start } => {
                 let view = self.scrollable_view_width().max(1.);
@@ -790,7 +803,7 @@ impl DataTable {
                     .id(SharedString::from(format!("cell-{index}-{}", column.id)))
                     .test_support()
                     .gap(px(4.))
-                    .tooltip(tip(format!("{}（簽章已驗證）", data.text)))
+                    .tooltip(tip(t!(app::table::verified(&data.text))))
                     .child(
                         div()
                             .id(("check", index))

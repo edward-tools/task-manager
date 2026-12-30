@@ -4,6 +4,7 @@
 //! - 動作先用剛取的清單核對對象，再交給 `tm_core::Actions`（它會在同一個控制代碼上再核對一次）。
 //! - 危險判斷沿用 `tm_core::action::warning`：預設按鈕是「取消」的那幾種，要使用者在畫面上確認。
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,9 +19,11 @@ use tm_core::action::{Action, ActionError, Actions, Done, Pending, ServiceOp, wa
 use tm_core::curves::{Curves, Who};
 use tm_core::daylog::{self, Minute, Program};
 use tm_core::history::History;
+use tm_core::i18n::{self, Lang, Localized};
 use tm_core::rate::MAX_GAP_MS;
 use tm_core::redact::redact;
 use tm_core::search::Query;
+use tm_core::settings::AiAllow;
 use tm_core::source::Readings;
 use tm_core::timeline::live_record;
 use tm_core::*;
@@ -55,6 +58,24 @@ impl Answer {
 
 type Reply = Result<Value, Answer>;
 
+thread_local! {
+    /// 這個要求最近一次失敗的兩種語言版本：AI 拿中文，畫面照使用者的語言。
+    static SHOWN: RefCell<Option<Localized>> = const { RefCell::new(None) };
+}
+
+/// 畫面也會看到的失敗（改東西的要求沒做成）。
+fn refuse(code: Code, message: impl Fn() -> String) -> Answer {
+    let message = Localized::new(message);
+    let zh = message.zh.clone();
+    SHOWN.set(Some(message));
+    fail(code, zh)
+}
+
+/// 接下來組的字是給畫面看的。
+fn on_screen() -> i18n::Pin {
+    i18n::pin(i18n::screen())
+}
+
 fn fail(code: Code, message: impl Into<String>) -> Answer {
     Answer::error(code, message)
 }
@@ -74,12 +95,16 @@ pub enum Event {
         title: String,
         body: String,
         confirm: &'static str,
+        /// `title` 就是「AI 要求…，要允許嗎」那一句，內文不用再放一次。
+        asks: bool,
     },
     /// 一個動作做完而且成功（畫面可以馬上重讀）。
     Done(Action),
     /// AI 要求的動作現在怎麼樣了（畫面標「AI 要求」）。`job` 沒有值：根本沒開始做。
     Action {
         job: Option<u64>,
+        /// `job` 沒有值時，認得「同一個要求」用的固定字串（工具與參數，不隨語言變）。
+        request: String,
         what: String,
         state: ActionState,
     },
@@ -135,7 +160,7 @@ struct Backend {
 }
 
 fn not_ready() -> Answer {
-    fail(Code::Busy, "資料還沒準備好，等幾秒再試。")
+    refuse(Code::Busy, || tm_core::t!(win::ai::not_ready).to_owned())
 }
 
 /// 等待時多久看一次「AI 連線」是不是關了。
@@ -190,7 +215,7 @@ impl Backend {
             shot = feed.sample(shot.snapshot.at_ms + 1).ok_or_else(not_ready)?;
         }
         self.warmed = true;
-        Ok(shot.snapshot)
+        Ok(in_chinese(shot.snapshot))
     }
 
     /// 顯示卡是背景查的、晚一拍，所以重新起算後要取到第三次；第一次還沒查到顯示卡就多等幾次
@@ -199,6 +224,30 @@ impl Backend {
         shot.run >= 3
             && (self.warmed || !shot.snapshot.perf.gpus.is_empty() || shot.run >= COLD_SAMPLES + 2)
     }
+}
+
+/// 取樣是照畫面語言取的；TM 自己取的名稱換回中文再給 AI（篩選、排序也照中文）。
+fn in_chinese(snapshot: Arc<Snapshot>) -> Arc<Snapshot> {
+    if i18n::screen() == Lang::Zh {
+        return snapshot;
+    }
+    let _zh = i18n::pin(Lang::Zh);
+    let mut out = (*snapshot).clone();
+    for process in &mut out.processes {
+        let name = i18n::relabel_program(&process.info.name);
+        if *name != *process.info.name {
+            let name: tm_core::Text = name.as_ref().into();
+            Arc::make_mut(&mut process.info).name = name;
+        }
+    }
+    for disk in &mut Arc::make_mut(&mut out.perf).disks {
+        disk.name = i18n::relabel_hardware(&disk.name).as_ref().into();
+        disk.kind = disk
+            .kind
+            .clone()
+            .map(|kind| i18n::relabel_hardware(&kind).as_ref().into());
+    }
+    Arc::new(out)
 }
 
 /// 在資料來源上做一件事，等結果。
@@ -223,12 +272,14 @@ enum JobState {
     Confirm(Instant),
     Running(Pending<Done>),
     Finished(Result<Done, ActionError>),
+    /// 使用者沒有開放，沒有做。
+    NotAllowed(Localized),
 }
 
 struct Job {
     id: u64,
     tool: &'static str,
-    what: String,
+    what: Localized,
     action: Action,
     state: JobState,
 }
@@ -259,6 +310,10 @@ pub struct Service {
     ask_first: AtomicBool,
     /// 開關的另一個來源（共用的設定檔）；每個改東西的要求當下問一次。
     ask_first_also: Mutex<Option<Box<dyn Fn() -> bool + Send>>>,
+    /// 「AI 可以做哪些事」。
+    allow: Mutex<AiAllow>,
+    /// 上面的另一個來源（共用的設定檔）；兩邊都開放才做。
+    allow_also: Mutex<Option<Box<dyn Fn() -> AiAllow + Send>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -273,21 +328,27 @@ fn describe(tool: &str, args: &Map<String, Value>) -> String {
         .chars()
         .take(80)
         .collect();
+    let _screen = on_screen();
     match tool {
-        "end_process" => format!("結束 PID {pid}"),
-        "set_priority" => format!("改 PID {pid} 的優先順序"),
+        "end_process" => tm_core::t!(win::ai::end_pid(pid)),
+        "set_priority" => tm_core::t!(win::ai::priority_pid(pid)),
         "service_control" => match word(args, "op") {
-            Some("start") => format!("啟動服務 {name}"),
-            Some("stop") => format!("停止服務 {name}"),
-            _ => format!("重新啟動服務 {name}"),
+            Some("start") => tm_core::t!(win::ai::start_service(&name)),
+            Some("stop") => tm_core::t!(win::ai::stop_service(&name)),
+            _ => tm_core::t!(win::ai::restart_service(&name)),
         },
-        _ => format!("變更啟動項目 {name}"),
+        _ => tm_core::t!(win::ai::change_startup(&name)),
     }
 }
 
 fn emit_state(events: &Events, job: Option<u64>, what: &str, state: ActionState) {
+    emit_action(events, job, String::new(), what, state);
+}
+
+fn emit_action(events: &Events, job: Option<u64>, request: String, what: &str, state: ActionState) {
     events(Event::Action {
         job,
+        request,
         what: what.to_owned(),
         state,
     });
@@ -436,6 +497,8 @@ fn signature_name(signature: tm_core::Signature) -> String {
     .to_owned()
 }
 
+/// 回覆的 `status`：使用者沒有開放這一類。
+const NOT_ALLOWED: &str = "not_allowed";
 /// 命令列給 AI 之前遮掉看得出是密碼的值。
 fn redacted(command: &Reading<tm_core::Text>) -> Reading<tm_core::Text> {
     command.clone().map(|c| redact(&c).into())
@@ -478,21 +541,17 @@ fn find_process<'a>(
         .iter()
         .find(|p| real(p) && u64::from(p.key.pid) == pid);
     let Some(process) = found else {
-        return Err(fail(
-            Code::Gone,
-            format!("PID {pid} 的程式已經結束（或不存在）。用 processes 重新查。"),
-        ));
+        return Err(refuse(Code::Gone, || tm_core::t!(win::ai::gone(pid))));
     };
     if let Some(created) = created
         && created.parse() != Ok(process.key.created)
     {
-        return Err(fail(
-            Code::Replaced,
-            format!(
-                "PID {pid} 現在是 {}，建立時間跟給的不一樣，沒有動它。用 processes 重新查。",
-                process.info.display_name()
-            ),
-        ));
+        return Err(refuse(Code::Replaced, || {
+            tm_core::t!(win::ai::replaced(
+                pid,
+                &i18n::relabel_program(&process.info.display_name())
+            ))
+        }));
     }
     Ok(process)
 }
@@ -508,7 +567,7 @@ fn action_failure(error: &ActionError) -> (Code, String) {
         ActionError::Failed(_) => Code::Failed,
     };
     let message = match error {
-        ActionError::Cancelled => "使用者沒有同意，什麼都沒改。".to_owned(),
+        ActionError::Cancelled => tm_core::t!(win::ai::declined).to_owned(),
         other => other.message(),
     };
     (code, message)
@@ -527,7 +586,7 @@ fn done_value(done: &Done) -> Value {
 
 impl Job {
     fn value(&self) -> Value {
-        let mut out = json!({"id": self.id, "tool": self.tool, "target": self.what});
+        let mut out = json!({"id": self.id, "tool": self.tool, "target": self.what.zh});
         let (status, message) = match &self.state {
             JobState::Confirm(_) => (
                 "waiting_user",
@@ -547,6 +606,7 @@ impl Job {
                 out["error"] = json!({"code": code, "message": message});
                 ("failed", message)
             }
+            JobState::NotAllowed(why) => (NOT_ALLOWED, why.zh.clone()),
         };
         out["status"] = status.into();
         out["message"] = message.into();
@@ -554,7 +614,7 @@ impl Job {
     }
 
     fn unfinished(&self) -> bool {
-        !matches!(self.state, JobState::Finished(_))
+        !matches!(self.state, JobState::Finished(_) | JobState::NotAllowed(_))
     }
 }
 
@@ -580,6 +640,8 @@ impl Service {
             confirm_wait,
             ask_first: AtomicBool::new(false),
             ask_first_also: Mutex::default(),
+            allow: Mutex::new(AiAllow::ALL),
+            allow_also: Mutex::default(),
         }
     }
 
@@ -591,6 +653,37 @@ impl Service {
     /// 另一個視窗剛打開開關時，這個視窗還沒跟上：動手前直接問設定檔，任一邊開著就問。
     pub fn also_ask_first(&self, check: impl Fn() -> bool + Send + 'static) {
         *lock(&self.ask_first_also) = Some(Box::new(check));
+    }
+
+    pub fn set_allow(&self, allow: AiAllow) {
+        *lock(&self.allow) = allow;
+    }
+
+    /// 改設定的不只這個視窗時，另外查哪裡。
+    pub fn also_allow(&self, check: impl Fn() -> AiAllow + Send + 'static) {
+        *lock(&self.allow_also) = Some(Box::new(check));
+    }
+
+    fn allowed(&self) -> AiAllow {
+        let mine = *lock(&self.allow);
+        lock(&self.allow_also)
+            .as_ref()
+            .map_or(mine, |check| mine.and(check()))
+    }
+
+    /// 這個改東西的工具現在沒開放的話，回要告訴對方的原因。
+    fn blocked(&self, tool: &str) -> Option<Localized> {
+        type Name = fn() -> &'static str;
+        let allow = self.allowed();
+        let (open, name): (bool, Name) = match tool {
+            "end_process" | "set_priority" => {
+                (allow.processes, || tm_core::t!(win::ai::allow_processes))
+            }
+            "service_control" => (allow.services, || tm_core::t!(win::ai::allow_services)),
+            "startup_set" => (allow.startup, || tm_core::t!(win::ai::allow_startup)),
+            _ => return None,
+        };
+        (!open).then(|| Localized::new(|| tm_core::t!(win::ai::not_allowed(name()))))
     }
 
     fn asks_first(&self) -> bool {
@@ -631,6 +724,7 @@ impl Service {
         if !matches!(job.state, JobState::Confirm(_)) {
             return;
         }
+        let _screen = on_screen();
         let (state, shown) = if allow {
             (
                 JobState::Running(self.actions.perform(job.action.clone())),
@@ -639,11 +733,16 @@ impl Service {
         } else {
             (
                 JobState::Finished(Err(ActionError::Cancelled)),
-                ActionState::Failed("使用者沒有同意，什麼都沒改。".to_owned()),
+                ActionState::Failed(tm_core::t!(win::ai::declined).to_owned()),
             )
         };
         job.state = state;
-        emit_state(&self.events, Some(job.id), &job.what, shown);
+        emit_state(
+            &self.events,
+            Some(job.id),
+            job.what.pick(i18n::screen()),
+            shown,
+        );
     }
 
     /// 收做完的、讓過期的確認過期（畫面定時叫，不必等 AI 來問）。回傳還有沒有沒做完的。
@@ -657,12 +756,10 @@ impl Service {
     }
 
     pub fn handle(&self, ask: &Ask) -> Answer {
-        let off = || {
-            fail(
-                Code::AiOff,
-                "「AI 連線」已經關閉。請使用者在工作管理員 TM 打開。",
-            )
-        };
+        // 給 AI 的一律中文，不管畫面是什麼語言（這個服務也在 tm.exe 裡跑）。
+        let _zh = i18n::pin(Lang::Zh);
+        SHOWN.set(None);
+        let off = || refuse(Code::AiOff, || tm_core::t!(win::ai::off).to_owned());
         if self.stopped() {
             return off();
         }
@@ -673,7 +770,10 @@ impl Service {
             Ok(found) => found,
             Err(message) => return fail(Code::BadRequest, message),
         };
+        // 沒開放的動作連查都不查。回的是一般回覆，不是錯誤。
+        let blocked = self.blocked(tool.name);
         let reply = match tool.name {
+            _ if let Some(why) = &blocked => Ok(json!({"status": NOT_ALLOWED, "message": why.zh})),
             "processes" => self.processes(&args),
             "process" => self.process(&args),
             "performance" => self.performance(),
@@ -694,13 +794,26 @@ impl Service {
         let answer = reply.map_or_else(|error| error, Answer::Data);
         let refused = match &answer {
             Answer::Error { message, .. } => Some(message.clone()),
-            Answer::Data(_) => None,
+            Answer::Data(_) => blocked.map(|why| {
+                let zh = why.zh.clone();
+                SHOWN.set(Some(why));
+                zh
+            }),
         };
+        // 畫面上的原因照使用者的語言。
+        let refused = refused.map(|why| {
+            SHOWN
+                .take()
+                .filter(|shown| shown.zh == why)
+                .map_or(why, |shown| shown.pick(i18n::screen()).to_owned())
+        });
         if let Some(why) = &refused
             && tool.effect == tools::Effect::Act
         {
             let shown = describe(tool.name, &args);
-            emit_state(&self.events, None, &shown, ActionState::Failed(why.clone()));
+            let request = format!("{} {}", tool.name, Value::Object(args.clone()));
+            let state = ActionState::Failed(why.clone());
+            emit_action(&self.events, None, request, &shown, state);
         }
         let what = if args.is_empty() {
             tool.name.to_owned()
@@ -731,6 +844,7 @@ impl Service {
     fn processes(&self, args: &Map<String, Value>) -> Reply {
         let snapshot = self.snapshot()?;
         let query = Query::new(word(args, "filter").unwrap_or(""));
+        let shared = self.allowed().commands;
         let mut list: Vec<&Process> = snapshot
             .processes
             .iter()
@@ -742,7 +856,13 @@ impl Service {
                 if query.is_empty() {
                     return true;
                 }
-                let command = p.info.command_line.get().map(|c| redact(c));
+                // 沒開放時命令列也不能拿來找：找得到等於看得到。
+                let command = p
+                    .info
+                    .command_line
+                    .get()
+                    .filter(|_| shared)
+                    .map(|c| redact(c));
                 query.matches_with(p, command.as_deref())
             })
             .collect();
@@ -798,8 +918,14 @@ impl Service {
                     .map(|s| s.0.to_string())
                     .collect::<Vec<_>>(),
             );
+        // 查啟動來源要等幾秒：有沒有開放等查完、送出前才看。
+        let origin = self.origin(&snapshot, p);
+        if !self.allowed().commands {
+            row.missing("command_line", tm_core::t!(win::ai::not_shared))
+                .missing("window_titles", tm_core::t!(win::ai::not_shared));
+        }
         let mut out = json!({"process": row.done(), "at_unix_ms": snapshot.at_ms});
-        out["origin"] = self.origin(&snapshot, p);
+        out["origin"] = origin;
         let shared = lock(&self.curves).clone();
         let since = snapshot.at_ms.saturating_sub(tm_core::history::SPAN_MS);
         let curve = lock(&shared).thinned(&Who::of(p), since, CURVE_POINTS);
@@ -843,7 +969,11 @@ impl Service {
             "scheduled_tasks_matched_by_path": facts.tasks,
             "crashes_last_30_days": facts.crashes,
             "may_be_incomplete_no_permission": facts.partial,
-            "not_finished_in_time": facts.late,
+            "not_finished_in_time": facts
+                .late
+                .iter()
+                .map(|source| tm_core::origin::source_name(source))
+                .collect::<Vec<_>>(),
         })
     }
 
@@ -1156,7 +1286,7 @@ impl Service {
             row.set("protocol", c.protocol.to_string())
                 .set("local_address", c.local_address.to_string())
                 .set("local_port", c.local_port)
-                .set("state", c.state.to_string())
+                .set("state", i18n::relabel_port_state(&c.state).into_owned())
                 .set("pid", c.pid);
             match &c.remote {
                 Some((address, port)) => row
@@ -1200,6 +1330,7 @@ impl Service {
         let (send, done) = mpsc::sync_channel(1);
         let asked = path.clone();
         thread::spawn(move || {
+            let _zh = i18n::pin(Lang::Zh);
             let _ = send.send(query(&asked));
         });
         let users = match receive(&self.stopped, &done, FILE_WAIT) {
@@ -1236,7 +1367,7 @@ impl Service {
     /// 背景才查得到的清單：還在讀就等一下。
     fn wait_list<T: Send + 'static>(
         &self,
-        what: &str,
+        what: fn() -> &'static str,
         read: fn(&mut dyn Source) -> Reading<T>,
     ) -> Result<T, Answer> {
         // 服務與啟動項目的「執行中」要先有程序清單。
@@ -1249,18 +1380,22 @@ impl Service {
                     nap(&self.stopped, Duration::from_millis(100))?;
                 }
                 Reading::Loading => {
-                    return Err(fail(Code::Busy, format!("{what}還在讀取，等幾秒再試。")));
+                    return Err(refuse(Code::Busy, || {
+                        tm_core::t!(win::ai::still_reading(what()))
+                    }));
                 }
                 other => {
-                    let why = other.reason().unwrap_or("拿不到");
-                    return Err(fail(Code::Failed, format!("讀不到{what}：{why}")));
+                    return Err(refuse(Code::Failed, || {
+                        let why = other.reason().unwrap_or(tm_core::t!(win::ai::unavailable));
+                        tm_core::t!(win::ai::cant_read(what(), why))
+                    }));
                 }
             }
         }
     }
 
     fn services(&self, args: &Map<String, Value>) -> Reply {
-        let list = self.wait_list("服務清單", |s| s.services())?;
+        let list = self.wait_list(|| tm_core::t!(win::ai::service_list), |s| s.services())?;
         let query = Query::new(word(args, "filter").unwrap_or(""));
         let state = word(args, "state");
         let found: Vec<_> = list
@@ -1294,13 +1429,17 @@ impl Service {
     }
 
     fn startup_items(&self) -> Result<Vec<StartupItem>, Answer> {
-        let sample = self.wait_list("啟動項目", |s| s.startup_sample())?;
+        let sample = self.wait_list(
+            || tm_core::t!(win::ai::startup_list),
+            |s| s.startup_sample(),
+        )?;
         Ok(sample.items)
     }
 
     fn startup(&self, args: &Map<String, Value>) -> Reply {
         let items = self.startup_items()?;
         let query = Query::new(word(args, "filter").unwrap_or(""));
+        let shared = self.allowed().commands;
         let found: Vec<_> = items
             .iter()
             .filter(|item| {
@@ -1308,6 +1447,7 @@ impl Service {
                 let command = item
                     .command_line
                     .get()
+                    .filter(|_| shared)
                     .map_or_else(String::new, |c| redact(c));
                 let entry = item.source.entry_name();
                 query.matches_texts(&[&item.name, publisher, &command, entry])
@@ -1318,26 +1458,30 @@ impl Service {
             row.set("source", item.source.key().to_string())
                 .set("name", item.name.to_string())
                 .set("enabled", item.enabled)
-                .set("kind", item.kind.to_string())
+                .set("kind", i18n::relabel_startup_kind(&item.kind).into_owned())
                 .set("running", item.running)
                 .read("signature", &item.signature.map(signature_name))
-                .text("publisher", &item.publisher)
-                .text("command_line", &redacted(&item.command_line))
-                .read(
-                    "impact",
-                    &item.impact.map(|i| {
-                        match i {
-                            StartupImpact::None => "none",
-                            StartupImpact::NotMeasured => "not_measured",
-                            StartupImpact::Low => "low",
-                            StartupImpact::Medium => "medium",
-                            StartupImpact::High => "high",
-                        }
-                        .to_owned()
-                    }),
-                )
-                .read("startup_disk_bytes", &item.disk_bytes)
-                .read("startup_cpu_ms", &item.cpu_ms);
+                .text("publisher", &item.publisher);
+            if shared {
+                row.text("command_line", &redacted(&item.command_line));
+            } else {
+                row.missing("command_line", tm_core::t!(win::ai::not_shared));
+            }
+            row.read(
+                "impact",
+                &item.impact.map(|i| {
+                    match i {
+                        StartupImpact::None => "none",
+                        StartupImpact::NotMeasured => "not_measured",
+                        StartupImpact::Low => "low",
+                        StartupImpact::Medium => "medium",
+                        StartupImpact::High => "high",
+                    }
+                    .to_owned()
+                }),
+            )
+            .read("startup_disk_bytes", &item.disk_bytes)
+            .read("startup_cpu_ms", &item.cpu_ms);
             // 有權限也要使用者按了才會讀。
             for (name, unread) in [
                 ("impact", matches!(item.impact, Reading::NeedsAdmin)),
@@ -1362,41 +1506,52 @@ impl Service {
         let created = word(args, "created_filetime").unwrap_or_default();
         let process = find_process(&snapshot, pid, Some(created))?;
         let key = process.key;
-        let name = process.info.display_name();
+        // 角色名稱照「組這句話當下」的語言，不能先在這裡（中文）組好。
+        let name = || process.info.display_name().into_owned();
         let (action, what) = if tool == "end_process" {
             (
                 Action::EndProcess { key },
-                format!("結束 {name}（PID {pid}）"),
+                Localized::new(|| tm_core::t!(win::ai::end(&name(), pid))),
             )
         } else {
             let wanted = word(args, "priority").unwrap_or_default();
-            let priority =
-                priority_from(wanted).ok_or_else(|| fail(Code::BadRequest, "priority 不對。"))?;
+            let priority = priority_from(wanted).ok_or_else(|| {
+                refuse(Code::BadRequest, || {
+                    tm_core::t!(win::ai::bad_priority).to_owned()
+                })
+            })?;
             (
                 Action::SetPriority { key, priority },
-                format!("把 {name}（PID {pid}）的優先順序設為{}", priority.label()),
+                Localized::new(|| tm_core::t!(win::ai::priority(&name(), pid, priority.label()))),
             )
         };
-        let needs_user = warning(&action, Some(&process.info)).filter(|w| w.default_cancel);
+        // 確認窗是給使用者看的。
+        let needs_user = {
+            let _screen = on_screen();
+            warning(&action, Some(&process.info)).filter(|w| w.default_cancel)
+        };
         Ok(self.run(tool, what, action, needs_user))
     }
 
     fn service_control(&self, args: &Map<String, Value>) -> Reply {
         let wanted = word(args, "name").unwrap_or_default();
-        let list = self.wait_list("服務清單", |s| s.services())?;
+        let list = self.wait_list(|| tm_core::t!(win::ai::service_list), |s| s.services())?;
         let Some(service) = list.iter().find(|s| s.name.eq_ignore_ascii_case(wanted)) else {
-            return Err(fail(
-                Code::NotFound,
-                format!("沒有叫 {wanted} 的服務。用 services 查服務名稱（不是顯示名稱）。"),
-            ));
+            return Err(refuse(Code::NotFound, || {
+                tm_core::t!(win::ai::no_service(wanted))
+            }));
         };
-        let (op, label) = match word(args, "op") {
-            Some("start") => (ServiceOp::Start, "啟動"),
-            Some("stop") => (ServiceOp::Stop, "停止"),
-            _ => (ServiceOp::Restart, "重新啟動"),
+        let op = match word(args, "op") {
+            Some("start") => ServiceOp::Start,
+            Some("stop") => ServiceOp::Stop,
+            _ => ServiceOp::Restart,
         };
         let name = service.name.to_string();
-        let what = format!("{label}服務 {name}");
+        let what = Localized::new(|| match op {
+            ServiceOp::Start => tm_core::t!(win::ai::start_service(&name)),
+            ServiceOp::Stop => tm_core::t!(win::ai::stop_service(&name)),
+            ServiceOp::Restart => tm_core::t!(win::ai::restart_service(&name)),
+        });
         Ok(self.run("service_control", what, Action::Service { name, op }, None))
     }
 
@@ -1407,29 +1562,29 @@ impl Service {
         let items = self.startup_items()?;
         let found = items.iter().find(|i| &*i.source.key() == source);
         let Some(item) = found.filter(|i| &*i.name == name) else {
-            return Err(fail(
-                Code::NotFound,
-                "找不到 source 與 name 都符合的啟動項目，沒有改任何東西。用 startup 重新查。",
-            ));
+            return Err(refuse(Code::NotFound, || {
+                tm_core::t!(win::ai::no_startup_item).to_owned()
+            }));
         };
-        let label = if enable { "啟用" } else { "停用" };
+        let what = Localized::new(|| {
+            if enable {
+                tm_core::t!(win::ai::enable_startup(name))
+            } else {
+                tm_core::t!(win::ai::disable_startup(name))
+            }
+        });
         let action = Action::Startup {
             source: item.source.clone(),
             enable,
         };
-        Ok(self.run(
-            "startup_set",
-            format!("{label}啟動項目 {name}"),
-            action,
-            None,
-        ))
+        Ok(self.run("startup_set", what, action, None))
     }
 
     /// 開始一個動作（或等使用者確認），回工作的狀態。
     fn run(
         &self,
         tool: &'static str,
-        what: String,
+        what: Localized,
         action: Action,
         confirm: Option<tm_core::action::Warning>,
     ) -> Value {
@@ -1448,13 +1603,22 @@ impl Service {
         }
         jobs.next += 1;
         let id = jobs.next;
+        // 查清單可能花了幾秒：動手前再看一次有沒有被關掉。
+        if let Some(why) = self.blocked(tool) {
+            return json!({"status": NOT_ALLOWED, "message": why.zh});
+        }
         // 本來就要確認的照原本的問法，不問第二次。
+        let shown = what.pick(i18n::screen()).to_owned();
+        let asks = confirm.is_none();
         let confirm = confirm.or_else(|| {
-            self.asks_first().then(|| tm_core::action::Warning {
-                title: format!("AI 要求：{what}？"),
-                body: "設定裡打開了「AI 要改東西時先問我」。按取消就什麼都不做。".into(),
-                confirm: "允許",
-                default_cancel: true,
+            self.asks_first().then(|| {
+                let _screen = on_screen();
+                tm_core::action::Warning {
+                    title: tm_core::t!(win::ai::request_title(&shown)),
+                    body: tm_core::t!(win::ai::ask_body).into(),
+                    confirm: tm_core::t!(win::ai::allow),
+                    default_cancel: true,
+                }
             })
         });
         let state = match &confirm {
@@ -1464,7 +1628,7 @@ impl Service {
         jobs.list.push(Job {
             id,
             tool,
-            what: what.clone(),
+            what,
             action,
             state,
         });
@@ -1477,10 +1641,11 @@ impl Service {
         if let Some(warning) = confirm {
             (self.events)(Event::Confirm {
                 job: id,
-                what,
+                what: shown,
                 title: warning.title,
                 body: warning.body,
                 confirm: warning.confirm,
+                asks,
             });
             return self.wait_job(id);
         }
@@ -1489,7 +1654,12 @@ impl Service {
         if let Some(job) = jobs.list.iter().find(|j| j.id == id)
             && matches!(job.state, JobState::Running(_))
         {
-            emit_state(&self.events, Some(id), &job.what, ActionState::Waiting);
+            emit_state(
+                &self.events,
+                Some(id),
+                job.what.pick(i18n::screen()),
+                ActionState::Waiting,
+            );
         }
         value
     }
@@ -1514,12 +1684,13 @@ impl Service {
     fn finish(
         &self,
         id: u64,
-        what: &str,
+        what: &Localized,
         action: &Action,
         result: Result<Done, ActionError>,
     ) -> JobState {
         // 做過動作後清單舊了；同一毫秒取的也不算。
         self.changed_at.fetch_max(now_ms() + 1, Ordering::SeqCst);
+        let _screen = on_screen();
         let shown = match &result {
             Ok(_) => {
                 self.source.applied(action);
@@ -1533,21 +1704,37 @@ impl Service {
                 ActionState::Failed(action_failure(error).1)
             }
         };
-        emit_state(&self.events, Some(id), what, shown);
+        emit_state(&self.events, Some(id), what.pick(i18n::screen()), shown);
         JobState::Finished(result)
     }
 
     /// 收做完的、讓等太久的確認過期。
     fn advance(&self, jobs: &mut Jobs) {
         for job in &mut jobs.list {
+            // 等確認的時候使用者把這一類關掉了：不用等他按，直接收掉。
+            if matches!(job.state, JobState::Confirm(_))
+                && let Some(why) = self.blocked(job.tool)
+            {
+                let _screen = on_screen();
+                let shown = ActionState::Failed(why.pick(i18n::screen()).to_owned());
+                job.state = JobState::NotAllowed(why);
+                emit_state(
+                    &self.events,
+                    Some(job.id),
+                    job.what.pick(i18n::screen()),
+                    shown,
+                );
+                continue;
+            }
             match &mut job.state {
                 JobState::Confirm(since) if since.elapsed() >= self.confirm_wait => {
                     job.state = JobState::Finished(Err(ActionError::Cancelled));
-                    let why = "等太久沒有回應，當作不同意，什麼都沒改。".to_owned();
+                    let _screen = on_screen();
+                    let why = tm_core::t!(win::ai::no_reply).to_owned();
                     emit_state(
                         &self.events,
                         Some(job.id),
-                        &job.what,
+                        job.what.pick(i18n::screen()),
                         ActionState::Failed(why),
                     );
                 }
@@ -1642,7 +1829,10 @@ fn point_value(record: &Minute) -> Value {
     }
     let programs = |list: &[Program], key: &str| -> Vec<Value> {
         list.iter()
-            .map(|p| json!({"name": p.name, key: (p.value * 10.0).round() / 10.0}))
+            .map(|p| {
+                let name = i18n::relabel_program(&p.name);
+                json!({"name": name, key: (p.value * 10.0).round() / 10.0})
+            })
             .collect()
     };
     row.set("top_cpu", programs(&record.top_cpu, "cpu_percent"))

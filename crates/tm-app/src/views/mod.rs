@@ -8,6 +8,7 @@ mod chrome;
 mod columns;
 mod curveview;
 mod dialogs;
+mod language;
 mod lists;
 mod longview;
 mod low_memory;
@@ -25,6 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tm_core::t;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::FocusTrapElement as _;
@@ -55,7 +57,7 @@ use crate::ui::table::{Column, DataTable, RowKey, TableEvent};
 use crate::{DataSource, Options};
 
 macro_rules! pages {
-    ($($variant:ident => $id:literal, $label:literal, $icon:ident;)*) => {
+    ($($variant:ident => $id:literal, $label:ident, $icon:ident;)*) => {
         /// 左側分頁。順序照內建，多出來的排後面。
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Page { $($variant),* }
@@ -68,7 +70,7 @@ macro_rules! pages {
             }
 
             pub fn label(self) -> &'static str {
-                match self { $(Self::$variant => $label),* }
+                match self { $(Self::$variant => t!(app::page::$label)),* }
             }
 
             pub fn icon(self) -> gpui_kit::assets::IconName {
@@ -83,16 +85,16 @@ macro_rules! pages {
 }
 
 pages! {
-    Processes => "processes", "處理程序", LayoutGrid;
-    Performance => "performance", "效能", Activity;
-    AppHistory => "history", "應用程式歷程記錄", Clock;
-    Startup => "startup", "啟動應用程式", Gauge;
-    Users => "users", "使用者", Users;
-    Details => "details", "詳細資料", List;
-    Services => "services", "服務", Puzzle;
-    Connections => "connections", "連線", Network;
-    LocalAi => "ai", "本地 AI", BrainCircuit;
-    Settings => "settings", "設定", Settings;
+    Processes => "processes", processes, LayoutGrid;
+    Performance => "performance", performance, Activity;
+    AppHistory => "history", app_history, Clock;
+    Startup => "startup", startup, Gauge;
+    Users => "users", users, Users;
+    Details => "details", details, List;
+    Services => "services", services, Puzzle;
+    Connections => "connections", connections, Network;
+    LocalAi => "ai", local_ai, BrainCircuit;
+    Settings => "settings", settings, Settings;
 }
 
 #[derive(Clone, Debug)]
@@ -187,6 +189,8 @@ pub enum Command {
     OpenMain,
     /// AI 要求的確認框按了確定（值是工作編號）。
     AiAnswer(u64),
+    /// 第一次開啟的語言詢問選了一項。
+    Language(tm_core::i18n::Language),
     /// 灰掉的項目。
     Later,
 }
@@ -198,8 +202,17 @@ pub struct Menu {
     scroll: ScrollHandle,
 }
 
-/// 「檢視」選單裡查睡眠要求的那一項。
-pub(super) const POWER_ITEM: &str = "誰讓電腦不能睡眠";
+/// 「檢視」選單裡查睡眠要求的那一項。用的時候才照目前語言取字。
+pub(super) const POWER_ITEM: PowerItem = PowerItem;
+
+#[derive(Clone, Copy)]
+pub(super) struct PowerItem;
+
+impl From<PowerItem> for SharedString {
+    fn from(_: PowerItem) -> Self {
+        t!(app::main::power_item).into()
+    }
+}
 
 pub struct Dialog {
     pub title: SharedString,
@@ -225,7 +238,7 @@ impl Dialog {
             body: body.into(),
             ok,
             command,
-            cancel: "取消",
+            cancel: t!(app::main::cancel),
             default_cancel: true,
             form: None,
         }
@@ -250,6 +263,8 @@ pub struct Main {
     relaunching: bool,
     /// 真的資料（不是假資料）：歷史圖才去讀這台電腦的事件記錄。
     real_data: bool,
+    /// 長圖用哪一份開關機紀錄；測試換成固定的，才不會跟著跑測試那台的開機時間變。
+    power_log: fn() -> &'static tm_core::timeline::PowerLog,
     /// 結束程式時已經存過了，`Drop` 不再等一次。
     saved_for_quit: bool,
     /// 上次讀到或存下的設定；存檔只寫跟它不同的項目。
@@ -397,7 +412,7 @@ impl Main {
             crate::companion::Companion::new(config_dir.as_deref(), is_demo, backend.clone());
         let store = config_dir.map(Store::new);
         let mut notice = None;
-        let mut settings = Settings::default();
+        let mut settings = Settings::fresh();
         let mut store = store;
         if let Some(found) = &store {
             match found.load() {
@@ -406,7 +421,7 @@ impl Main {
                     notice = warning.map(SharedString::from);
                 }
                 Err(error) => {
-                    notice = Some(format!("讀不到設定檔，這次不會存檔：{error}").into());
+                    notice = Some(t!(app::main::settings_unreadable(&error.to_string())).into());
                     store = None;
                 }
             }
@@ -417,14 +432,13 @@ impl Main {
         }
         if let Some(warning) = record_warning {
             let text = match &notice {
-                Some(first) => format!("{first}　{warning}"),
+                Some(first) => t!(app::main::two_notices(first, &warning)),
                 None => warning,
             };
             notice = Some(text.into());
         }
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("輸入要搜尋的處理序名稱、應用程式發行者或 PID")
-        });
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!(app::main::search_placeholder)));
         let page = page
             .or_else(|| settings.start_page.as_deref().and_then(Page::from_id))
             .unwrap_or(Page::Processes);
@@ -503,7 +517,10 @@ impl Main {
             let Some((columns, sort)) = table_columns(page) else {
                 continue;
             };
-            let saved = settings.tables.get(page.id()).cloned();
+            let mut saved = settings.tables.get(page.id()).cloned();
+            if let Some(saved) = &mut saved {
+                language::mark_custom_widths(page, saved);
+            }
             let table = cx.new(|cx| {
                 let mut table = DataTable::new(columns, sort, cx);
                 if let Some(saved) = saved {
@@ -581,6 +598,7 @@ impl Main {
             eco_owner: false,
             relaunching: false,
             real_data: !is_demo,
+            power_log: tm_win::power_log::read,
             saved_for_quit: false,
             saved: settings.clone(),
             menu_at: Point::default(),
@@ -632,7 +650,10 @@ impl Main {
         main.apply_background_efficiency();
         main.refresh_view(cx);
         main.focus_page(window, cx);
-        window.set_window_title("工作管理員 TM");
+        window.set_window_title(t!(app::main::window_title));
+        if language::context(cx).ask && !main.low_memory {
+            main.ask_language(window, cx);
+        }
         main
     }
 
@@ -667,28 +688,32 @@ impl Main {
                 }
                 self.pending_file_query = None;
                 let body = match found {
-                    Ok(users) if users.is_empty() => "沒有人占用。".to_owned(),
+                    Ok(users) if users.is_empty() => t!(app::main::nobody_using).to_owned(),
                     Ok(users) => {
                         let lines: Vec<String> = users
                             .iter()
                             .map(|u| {
                                 let name = match u.status {
                                     tm_core::FileUserStatus::Active => u.name.as_ref(),
-                                    tm_core::FileUserStatus::Ended => "已結束",
-                                    tm_core::FileUserStatus::Unverified => "身分無法核對",
+                                    tm_core::FileUserStatus::Ended => {
+                                        t!(app::main::file_user_ended)
+                                    }
+                                    tm_core::FileUserStatus::Unverified => {
+                                        t!(app::main::file_user_unverified)
+                                    }
                                 };
-                                format!("{name}（PID {}）", u.key.pid)
+                                t!(app::main::name_pid(name, u.key.pid))
                             })
                             .collect();
-                        format!("占用的處理程序：\n{}", lines.join("\n"))
+                        t!(app::main::file_users(&lines.join("\n")))
                     }
-                    Err(why) => format!("查不到：{why}"),
+                    Err(why) => t!(app::main::lookup_failed(&why)),
                 };
                 self.set_aside_ai();
                 self.dialog = Some(Dialog::new(
-                    "誰占用這個檔案",
+                    t!(app::main::file_users_title),
                     format!("{path}\n\n{body}"),
-                    "確定",
+                    t!(app::main::ok),
                     Command::Close,
                 ));
                 cx.notify();
@@ -726,7 +751,8 @@ impl Main {
         cx.notify();
     }
 
-    fn apply_sample(&mut self, snapshot: Arc<Snapshot>, cx: &mut Context<Self>) {
+    fn apply_sample(&mut self, mut snapshot: Arc<Snapshot>, cx: &mut Context<Self>) {
+        language::relabel_names(&mut snapshot);
         self.history.push(&snapshot);
         let recording = self.is_recorder();
         // 先記曲線，AI 查到的曲線跟清單是同一刻。
@@ -756,7 +782,13 @@ impl Main {
         }
     }
 
+    #[doc(hidden)]
+    pub fn use_power_log(&mut self, read: fn() -> &'static tm_core::timeline::PowerLog) {
+        self.power_log = read;
+    }
+
     /// 紀錄從 `at_ms` 起暫停（已經在暫停就沿用原本的起點）。
+    #[doc(hidden)]
     pub fn pause_record(&mut self, at_ms: u64) {
         self.companion.pause(at_ms);
     }
@@ -901,7 +933,7 @@ impl Main {
 
     fn record_written(&mut self, written: std::io::Result<()>, cx: &mut Context<Self>) {
         if let Err(error) = written {
-            self.notice = Some(format!("CPU 時間紀錄存不進去：{error}").into());
+            self.notice = Some(t!(app::main::cpu_record_failed(&error.to_string())).into());
             cx.notify();
         }
     }
@@ -962,6 +994,8 @@ impl Main {
             gpus,
             disk_space: disks || (alerts.enabled && alerts.disk_free_bytes.is_some()),
             disk_temperature: disks,
+            // 蓋住整頁的網路詳細資料底下看不到卡片。
+            power: shown && !(self.perf.table && self.perf.summary == Summary::Off),
         }
     }
 
@@ -1027,7 +1061,10 @@ impl Main {
                         self.notice = Some(warning.into());
                     }
                 }
-                Err(error) => self.notice = Some(format!("設定存不進去：{error}").into()),
+                Err(error) => {
+                    self.notice =
+                        Some(t!(app::main::settings_save_failed(&error.to_string())).into())
+                }
             }
         }
         cx.notify();
@@ -1038,7 +1075,10 @@ impl Main {
         if let Some(store) = &self.store {
             match store.save(&self.settings) {
                 Ok(()) => self.saved = self.settings.clone(),
-                Err(error) => self.notice = Some(format!("設定存不進去：{error}").into()),
+                Err(error) => {
+                    self.notice =
+                        Some(t!(app::main::settings_save_failed(&error.to_string())).into())
+                }
             }
         }
     }
@@ -1400,13 +1440,13 @@ impl Main {
     /// 「檢視」按鈕的選單。
     pub(super) fn view_items(&self) -> Vec<Item<Command>> {
         let (all_open, all_closed) = (
-            Item::new("全部展開", Command::ExpandAll(true)),
-            Item::new("全部摺疊", Command::ExpandAll(false)),
+            Item::new(t!(app::main::expand_all), Command::ExpandAll(true)),
+            Item::new(t!(app::main::collapse_all), Command::ExpandAll(false)),
         );
         if self.page == Page::Details {
             let grouped = !self.settings.details_ungrouped;
             vec![
-                Item::new("依檔名分組", Command::GroupByImage).checked(grouped),
+                Item::new(t!(app::main::group_by_image), Command::GroupByImage).checked(grouped),
                 Item::Separator,
                 all_open.enabled(grouped),
                 all_closed.enabled(grouped),
@@ -1416,8 +1456,8 @@ impl Main {
         } else {
             let tree = self.settings.tree_view;
             vec![
-                Item::new("依類型分組", Command::GroupByType).checked(!tree),
-                Item::new("樹狀檢視", Command::TreeView).checked(tree),
+                Item::new(t!(app::main::group_by_type), Command::GroupByType).checked(!tree),
+                Item::new(t!(app::main::tree_view), Command::TreeView).checked(tree),
                 Item::Separator,
                 all_open,
                 all_closed,
@@ -1456,14 +1496,14 @@ impl Main {
         let columns: Vec<Column> = table.read(cx).columns.clone();
         let first = columns[0].id == id;
         let mut items = vec![
-            Item::new("向左移", Command::ShiftColumn(id, -1)).enabled(!first),
-            Item::new("向右移", Command::ShiftColumn(id, 1)).enabled(!first),
+            Item::new(t!(app::main::move_left), Command::ShiftColumn(id, -1)).enabled(!first),
+            Item::new(t!(app::main::move_right), Command::ShiftColumn(id, 1)).enabled(!first),
             Item::Separator,
         ];
         if self.page == Page::Details {
             items.insert(
                 2,
-                Item::new("隱藏欄位", Command::Column(id)).enabled(!first),
+                Item::new(t!(app::main::hide_column), Command::Column(id)).enabled(!first),
             );
         }
         if matches!(self.page, Page::Processes | Page::Users)
@@ -1475,8 +1515,16 @@ impl Main {
             }
         {
             items.extend([
-                Item::new("百分比", Command::ResourcePercent(field, true)).checked(percent),
-                Item::new("數值", Command::ResourcePercent(field, false)).checked(!percent),
+                Item::new(
+                    t!(app::main::percent),
+                    Command::ResourcePercent(field, true),
+                )
+                .checked(percent),
+                Item::new(
+                    t!(app::main::values),
+                    Command::ResourcePercent(field, false),
+                )
+                .checked(!percent),
                 Item::Separator,
             ]);
         }
@@ -1583,12 +1631,12 @@ impl Main {
             Command::CopyCommandLine(text) => self.put_on_clipboard(&text, true, cx),
             Command::ShowCommandLine(text) => {
                 let mut dialog = Dialog::new(
-                    "完整命令列",
+                    t!(app::main::full_command_line),
                     text.clone(),
-                    "複製",
+                    t!(app::main::copy),
                     Command::CopyCommandLine(text),
                 );
-                dialog.cancel = "關閉";
+                dialog.cancel = t!(app::main::close);
                 self.ask(dialog, window, cx);
             }
             Command::WaitChain(key) => self.wait_chain_dialog(key, window, cx),
@@ -1705,6 +1753,7 @@ impl Main {
             Command::ShowProcess(key) => self.show_process(key, window, cx),
             Command::ShowCurve(key) => self.show_curve(key, cx),
             Command::ResetSettings => self.reset_settings(window, cx),
+            Command::Language(choice) => self.choose_language(choice, window, cx),
             Command::Column(id) => {
                 if let Some(table) = self.table() {
                     table.update(cx, |table, cx| table.toggle_column(id, cx));
@@ -1800,9 +1849,9 @@ impl Main {
                     self.pending_file_query = Some(id);
                     self.ask(
                         Dialog::new(
-                            "誰占用這個檔案",
-                            format!("{path}\n\n讀取中"),
-                            "關閉",
+                            t!(app::main::file_users_title),
+                            t!(app::main::file_reading(&path)),
+                            t!(app::main::close),
                             Command::Close,
                         ),
                         window,
@@ -1824,7 +1873,7 @@ impl Main {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("查詢".into()),
+            prompt: Some(t!(app::main::query).into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await
@@ -2116,7 +2165,7 @@ impl Render for Main {
                                         .bg(colors.menu)
                                         .shadow_md()
                                         .text_size(px(theme::SMALL))
-                                        .child("已暫停（放開 Ctrl 繼續）")
+                                        .child(t!(app::main::frozen))
                                 })),
                         ),
                 )

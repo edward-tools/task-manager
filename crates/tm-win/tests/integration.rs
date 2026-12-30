@@ -317,10 +317,14 @@ fn one_busy_core() {
             .contains("dummy_process")
     );
     assert!(process.info.path.get().unwrap().ends_with(".exe"));
-    assert!(process.info.user.get().is_some());
+    // 帳戶名稱在背景查：屬性回來的那次取樣才送出查詢，下一次才看得到。
+    let named = wait_for_sample(&mut source, |s| {
+        find(s, dummy.pid()).info.user.get().is_some()
+    });
+    assert!(find(&named, dummy.pid()).info.user.get().is_some());
     assert_eq!(
         process.info.traits.platform.get().map(|p| &**p),
-        Some("64 位元")
+        Some(tm_core::i18n::code::BITS64)
     );
     assert_eq!(
         process
@@ -329,7 +333,7 @@ fn one_busy_core() {
             .data_execution_prevention
             .get()
             .map(|p| &**p),
-        Some("已啟用")
+        Some(tm_core::i18n::code::ENABLED)
     );
     assert!(process.counters.cycles.get().is_some_and(|c| *c > 0));
     assert!(process.power.get().is_some_and(|p| *p >= PowerLevel::Low));
@@ -351,8 +355,39 @@ fn holds_500_mib() {
     }
 }
 
-/// 回傳（磁碟位元組, 網路位元組）：假程式做完那段期間的總量。
-fn traffic(kind: &str) -> (u64, u64) {
+/// 一般版 Windows 一定讀得到每個程式的磁碟量；只有伺服器版允許沒有
+/// （這時要顯示「拿不到」，不能是 0），略過數值檢查並寫在輸出裡。
+/// GitHub 的 Windows Server 2025 實測：寫了 4 MiB，自己的磁碟寫入計數沒有增加（整顆磁碟的
+/// 使用率仍讀得到）。原因未確認：微軟文件沒有說明伺服器版的每程序磁碟計數。
+fn disk_counters() -> bool {
+    let Err(why) = tm_win::disk_counter_check() else {
+        return true;
+    };
+    let edition = Command::new("reg")
+        .args([
+            "query",
+            r"HKLM\SYSTEM\CurrentControlSet\Control\ProductOptions",
+            "/v",
+            "ProductType",
+        ])
+        .output()
+        .unwrap();
+    let edition = String::from_utf8_lossy(&edition.stdout);
+    assert!(
+        edition.contains("ServerNT") || edition.contains("LanmanNT"),
+        "一般版 Windows 應該讀得到磁碟量：{why}"
+    );
+    // 直接寫出去：通過的測試用 println! 印的字不會顯示。
+    let _ = writeln!(
+        std::io::stdout(),
+        "\n::notice title=略過每個程式的磁碟量::這台伺服器版 Windows 沒有這個來源：{why}"
+    );
+    false
+}
+
+/// 回傳（磁碟位元組, 網路位元組）：假程式做完那段期間的總量。沒有磁碟來源時第一個是 `None`。
+fn traffic(kind: &str) -> (Option<u64>, u64) {
+    let counted = disk_counters();
     let mut dummy = Dummy::start(kind);
     let mut source = WinSource::new();
     let before = wait_for_sample(&mut source, |s| {
@@ -367,21 +402,30 @@ fn traffic(kind: &str) -> (u64, u64) {
     dummy.go();
     let process = find(&after, dummy.pid());
     let seconds = (after.at_ms - before.at_ms) as f64 / 1000.0;
-    let disk = *process.disk.get().expect("磁碟拿不到") as f64 * seconds;
+    let disk = if counted {
+        Some((*process.disk.get().expect("磁碟拿不到") as f64 * seconds) as u64)
+    } else {
+        assert_eq!(process.disk, Reading::Unsupported);
+        None
+    };
     let network = *process.network.get().expect("網路拿不到") as f64 / 8.0 * seconds;
-    (disk as u64, network as u64)
+    (disk, network as u64)
 }
 
 #[test]
 fn unbuffered_writes_count_as_disk() {
-    let (disk, _) = traffic("unbuffered");
+    let (Some(disk), _) = traffic("unbuffered") else {
+        return;
+    };
     eprintln!("直接寫 200 MiB：磁碟欄累計 {} MiB", disk / MIB);
     assert!((195 * MIB..215 * MIB).contains(&disk), "{}", disk / MIB);
 }
 
 #[test]
 fn cached_writes_count_as_disk() {
-    let (disk, _) = traffic("cached");
+    let (Some(disk), _) = traffic("cached") else {
+        return;
+    };
     eprintln!("快取寫 200 MiB：磁碟欄累計 {} MiB", disk / MIB);
     assert!((195 * MIB..215 * MIB).contains(&disk), "{}", disk / MIB);
 }
@@ -390,10 +434,12 @@ fn cached_writes_count_as_disk() {
 fn loopback_traffic_leaves_the_disk_alone() {
     let (disk, network) = traffic("loopback");
     eprintln!(
-        "本機傳 200 MiB：磁碟欄 {disk} 位元組、網路欄累計 {} MiB",
+        "本機傳 200 MiB：磁碟欄 {disk:?} 位元組、網路欄累計 {} MiB",
         network / MIB
     );
-    assert!(disk < MIB, "磁碟動了 {disk}");
+    if let Some(disk) = disk {
+        assert!(disk < MIB, "磁碟動了 {disk}");
+    }
     assert!(network > 200 * MIB, "網路只有 {}", network / MIB);
 }
 
@@ -556,7 +602,12 @@ fn system_data_is_present() {
     assert!(interrupts.cpu.get().is_some());
     let system = find(&snapshot, 4);
     assert_eq!(system.info.category, Category::Windows);
-    assert!(system.cpu.get().is_some() && system.disk.get().is_some());
+    assert!(system.cpu.get().is_some());
+    if disk_counters() {
+        assert!(system.disk.get().is_some());
+    } else {
+        assert_eq!(system.disk, Reading::Unsupported);
+    }
 
     let services = source.services();
     assert!(services.get().is_some_and(|s| s.len() > 50));

@@ -7,6 +7,7 @@ use std::path::Path;
 
 use tm_core::ProcessKey;
 use tm_core::dump_exit;
+use tm_core::i18n::Localized;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Diagnostics::Debug::*;
 use windows::Win32::System::Threading::*;
@@ -14,32 +15,34 @@ use windows::Win32::System::Threading::*;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Failure {
     pub code: i32,
-    pub message: String,
+    /// 兩種語言都帶著：寫到標準錯誤，讓叫它的那邊照自己的語言顯示。
+    pub message: Localized,
 }
 
-fn failure(code: i32, message: impl Into<String>) -> Failure {
+fn failure(code: i32, message: impl Fn() -> String) -> Failure {
     Failure {
         code,
-        message: message.into(),
+        message: Localized::new(message),
     }
 }
 
-fn from_windows(what: &str, error: &windows::core::Error) -> Failure {
+fn from_windows(what: fn() -> &'static str, error: &windows::core::Error) -> Failure {
     let code = error.code();
     let is = |e: WIN32_ERROR| code == e.to_hresult() || code.0 as u32 == e.0;
     if is(ERROR_DISK_FULL) || is(ERROR_HANDLE_DISK_FULL) {
-        failure(dump_exit::DISK_FULL, "磁碟空間不足")
+        failure(dump_exit::DISK_FULL, || {
+            tm_core::t!(win::dump::no_space).to_owned()
+        })
     } else if is(ERROR_ACCESS_DENIED) {
-        failure(dump_exit::ACCESS, format!("{what}：存取被拒"))
+        failure(dump_exit::ACCESS, || tm_core::t!(win::dump::denied(what())))
     } else {
-        failure(
-            dump_exit::OTHER,
-            format!(
-                "{what}：{}（錯誤 0x{:08X}）",
+        failure(dump_exit::OTHER, || {
+            tm_core::t!(win::dump::failed(
+                what(),
                 error.message().trim(),
                 code.0 as u32
-            ),
-        )
+            ))
+        })
     }
 }
 
@@ -54,16 +57,24 @@ pub fn write_new(
         .create_new(true)
         .open(path)
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => failure(dump_exit::EXISTS, "檔案已經存在"),
-            std::io::ErrorKind::StorageFull => failure(dump_exit::DISK_FULL, "磁碟空間不足"),
-            _ => failure(dump_exit::OTHER, format!("建不了傾印檔：{e}")),
+            std::io::ErrorKind::AlreadyExists => failure(dump_exit::EXISTS, || {
+                tm_core::t!(win::dump::file_exists).to_owned()
+            }),
+            std::io::ErrorKind::StorageFull => failure(dump_exit::DISK_FULL, || {
+                tm_core::t!(win::dump::no_space).to_owned()
+            }),
+            _ => failure(dump_exit::OTHER, || {
+                tm_core::t!(win::dump::create_failed(&e.to_string()))
+            }),
         })?;
     let result = write(&file)
-        .map_err(|e| from_windows("傾印失敗", &e))
+        .map_err(|e| from_windows(|| tm_core::t!(win::dump::dump_failed), &e))
         .and_then(|()| {
-            file.metadata()
-                .map(|m| m.len())
-                .map_err(|e| failure(dump_exit::OTHER, format!("讀不到傾印檔：{e}")))
+            file.metadata().map(|m| m.len()).map_err(|e| {
+                failure(dump_exit::OTHER, || {
+                    tm_core::t!(win::dump::read_failed(&e.to_string()))
+                })
+            })
         });
     drop(file);
     if result.is_err() {
@@ -91,19 +102,21 @@ fn open(key: ProcessKey) -> Result<Process, Failure> {
         .map(Process)
         .map_err(|e| {
             if e.code() == ERROR_INVALID_PARAMETER.to_hresult() {
-                failure(dump_exit::GONE, "程式已經結束")
+                failure(dump_exit::GONE, || tm_core::t!(win::dump::gone).to_owned())
             } else {
-                from_windows("打不開這個程式", &e)
+                from_windows(|| tm_core::t!(win::dump::open_failed), &e)
             }
         })?;
     let mut times = [FILETIME::default(); 4];
     let [created, exited, kernel, user] = &mut times;
     // SAFETY: 四個都是輸出。
     unsafe { GetProcessTimes(process.0, created, exited, kernel, user) }
-        .map_err(|e| from_windows("讀不到建立時間", &e))?;
+        .map_err(|e| from_windows(|| tm_core::t!(win::dump::no_time), &e))?;
     let created = u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime);
     if created != key.created {
-        return Err(failure(dump_exit::REPLACED, "這個 PID 現在是別的程式"));
+        return Err(failure(dump_exit::REPLACED, || {
+            tm_core::t!(win::dump::replaced).to_owned()
+        }));
     }
     Ok(process)
 }

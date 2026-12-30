@@ -111,7 +111,7 @@ pub fn app_name(name: &str, id: &str) -> String {
     }
     let tail = id.rsplit('\\').next().unwrap_or(id);
     if tail.is_empty() {
-        "系統".to_owned()
+        tm_core::t!(win::history::system).to_owned()
     } else {
         tail.to_owned()
     }
@@ -470,10 +470,7 @@ impl History {
                     start,
                     items,
                     false,
-                    Some(
-                        "查詢逾時：Windows 的數據使用量服務還沒回應。不會重送，要等這一次結束才再查。"
-                            .to_owned(),
-                    ),
+                    Some(tm_core::t!(win::history::slow).to_owned()),
                 );
             }
         }
@@ -486,23 +483,21 @@ impl History {
                 .div_ceil(60)
                 .max(1)
         });
-        let retry = format!("約 {minutes} 分鐘後再試。");
+        let retry = tm_core::t!(win::history::retry(minutes));
         let mut note = if outcome.no_profiles {
-            Some(format!("查不到：Windows 沒有給網路連線清單。{retry}"))
+            Some(tm_core::t!(win::history::no_profiles(&retry)))
         } else if outcome.timed_out {
-            Some(format!(
-                "查詢逾時：{} 個網路連線只查到 {} 個。{retry}",
-                outcome.total, outcome.answered
-            ))
+            Some(tm_core::t!(win::history::timed_out(
+                outcome.total,
+                outcome.answered,
+                &retry
+            )))
         } else if outcome.unusable() {
-            Some(format!("查不到：Windows 的數據使用量服務回報失敗。{retry}"))
+            Some(tm_core::t!(win::history::service_failed(&retry)))
         } else if outcome.failed > 0 {
-            Some(format!(
-                "有 {} 個網路連線查不到，資料不完整。",
-                outcome.failed
-            ))
+            Some(tm_core::t!(win::history::some_missing(outcome.failed)))
         } else if outcome.partial {
-            Some("有部分資料讀不到，資料不完整。".to_owned())
+            Some(tm_core::t!(win::history::partial).to_owned())
         } else {
             None
         };
@@ -512,7 +507,7 @@ impl History {
                     && outcome.answered == 0
                     && let Some(note) = &mut note
                 {
-                    note.push_str("目前顯示的是上次查到的資料。");
+                    tm_core::i18n::append(note, tm_core::t!(win::history::stale));
                 }
                 (*start, items.clone())
             }

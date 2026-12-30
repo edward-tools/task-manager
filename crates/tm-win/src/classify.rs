@@ -93,27 +93,27 @@ pub fn browser_role(image: &str, command_line: Option<&str>) -> Option<&'static 
     let line = command_line?;
     let kind = switch(line, "--type=")?;
     Some(match kind {
-        "renderer" if line.contains("--extension-process") => "副檔名",
-        "renderer" => "轉譯器",
-        "gpu-process" => "GPU 程序",
-        "crashpad-handler" => "Crashpad",
-        "ppapi" => "外掛程式",
+        "renderer" if line.contains("--extension-process") => tm_core::i18n::code::EXTENSION,
+        "renderer" => tm_core::i18n::code::RENDERER,
+        "gpu-process" => tm_core::i18n::code::GPU_PROCESS,
+        "crashpad-handler" => tm_core::i18n::code::CRASHPAD,
+        "ppapi" => tm_core::i18n::code::PLUGIN,
         "utility" => match switch(line, "--utility-sub-type=") {
-            Some("network.mojom.NetworkService") => "公用程式：網路服務",
-            Some("storage.mojom.StorageService") => "公用程式：儲存體服務",
-            Some("audio.mojom.AudioService") => "公用程式：音訊服務",
-            Some("video_capture.mojom.VideoCaptureService") => "公用程式：視訊擷取",
-            _ => "公用程式",
+            Some("network.mojom.NetworkService") => tm_core::i18n::code::NETWORK_SERVICE,
+            Some("storage.mojom.StorageService") => tm_core::i18n::code::STORAGE_SERVICE,
+            Some("audio.mojom.AudioService") => tm_core::i18n::code::AUDIO_SERVICE,
+            Some("video_capture.mojom.VideoCaptureService") => tm_core::i18n::code::VIDEO_CAPTURE,
+            _ => tm_core::i18n::code::UTILITY,
         },
-        "service-worker" => "Service Worker Host",
-        _ => "子程序",
+        "service-worker" => tm_core::i18n::code::SERVICE_WORKER,
+        _ => tm_core::i18n::code::CHILD,
     })
 }
 
 /// 顯示名稱：版本資訊的描述，沒有就用檔名。
 pub fn display_name<'a>(image: &'a str, description: Option<&'a str>) -> &'a str {
     if image.eq_ignore_ascii_case("svchost.exe") {
-        return "服務主機";
+        return tm_core::t!(win::names::service_host);
     }
     description
         .map(str::trim)
@@ -215,15 +215,21 @@ mod tests {
     fn browser_children() {
         let role = |line| browser_role("chrome.exe", Some(line));
         assert_eq!(role(r#""C:\chrome.exe""#), None);
-        assert_eq!(role("chrome.exe --type=renderer --x"), Some("轉譯器"));
+        assert_eq!(
+            role("chrome.exe --type=renderer --x"),
+            Some(tm_core::i18n::code::RENDERER)
+        );
         assert_eq!(
             role("chrome.exe --type=renderer --extension-process"),
-            Some("副檔名")
+            Some(tm_core::i18n::code::EXTENSION)
         );
-        assert_eq!(role("chrome.exe --type=gpu-process"), Some("GPU 程序"));
+        assert_eq!(
+            role("chrome.exe --type=gpu-process"),
+            Some(tm_core::i18n::code::GPU_PROCESS)
+        );
         assert_eq!(
             role("chrome.exe --type=utility --utility-sub-type=network.mojom.NetworkService"),
-            Some("公用程式：網路服務")
+            Some(tm_core::i18n::code::NETWORK_SERVICE)
         );
         assert_eq!(browser_role("notepad.exe", Some("--type=renderer")), None);
         assert_eq!(browser_role("msedge.exe", None), None);

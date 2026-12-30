@@ -17,6 +17,7 @@ pub mod eco_keeper;
 mod files;
 mod gpu;
 mod icons;
+pub mod locale;
 mod net;
 mod nt;
 mod occupancy;
@@ -46,6 +47,7 @@ use std::time::{Duration, Instant};
 
 use actions::state::SharedState;
 use tm_core::elevated::{ElevatedData, app_key, boot_usage, startup_impact};
+use tm_core::i18n::{self, Lang};
 use tm_core::power;
 use tm_core::*;
 
@@ -135,12 +137,15 @@ pub struct WinSource {
     /// 跟 [`actions::WinActions`] 共用：提權資料、歷程起算時間。
     shared: Arc<SharedState>,
     timings: Vec<(&'static str, Duration)>,
+    /// 留著的字是哪個語言組的。
+    lang: Lang,
 }
 
 struct Perf {
     query: pdh::Query,
     counters: system::Counters,
     disks: disk::Disks,
+    power: system::Power,
 }
 
 impl Perf {
@@ -153,20 +158,34 @@ impl Perf {
             query,
             counters,
             disks,
+            power: system::Power::new(),
         }
     }
 }
 
 /// 啟動時寫一個固定大小的無緩衝檔，看清單裡自己的磁碟寫入有沒有增加同樣的量。
-/// 對不上就不用延伸區段（磁碟、工作物件顯示拿不到）。整個程序只做一次。
+/// 對不上就不用延伸區段（磁碟、工作物件顯示拿不到）。整個程序只做一次
+/// （同時做兩次會搶同一個暫存檔名、彼此的寫入量也混在一起）。
 fn extension_check() -> bool {
-    static RESULT: OnceLock<bool> = OnceLock::new();
-    *RESULT.get_or_init(|| {
-        system::build_number() >= nt::EXTENSION_BUILD && (write_check() || write_check())
-    })
+    disk_counter_check().is_ok()
 }
 
-fn write_check() -> bool {
+/// 這台讀不讀得到每個程式的磁碟讀寫量；讀不到時畫面顯示「—」。失敗附原因，給測試與查問題用。
+#[doc(hidden)]
+pub fn disk_counter_check() -> Result<(), String> {
+    static RESULT: OnceLock<Result<(), String>> = OnceLock::new();
+    RESULT
+        .get_or_init(|| {
+            let build = system::build_number();
+            if build < nt::EXTENSION_BUILD {
+                return Err(format!("Windows build {build} is too old"));
+            }
+            write_check().or_else(|_| write_check())
+        })
+        .clone()
+}
+
+fn write_check() -> Result<(), String> {
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
 
@@ -186,7 +205,7 @@ fn write_check() -> bool {
     };
     let mut list = nt::ProcessList::default();
     let Some(before) = written(&mut list) else {
-        return false;
+        return Err("the process list carries no disk counters".to_owned());
     };
     let pages = vec![Page([0x5a; 4096]); SIZE / 4096];
     // SAFETY: Page 只含位元組，長度是 SIZE。
@@ -198,15 +217,19 @@ fn write_check() -> bool {
         .create_new(true)
         .custom_flags(0x2000_0000 | 0x8000_0000 | 0x0400_0000)
         .open(&path);
-    let Ok(mut file) = file else { return false };
-    if file.write_all(bytes).is_err() {
-        return false;
-    }
+    let mut file = file.map_err(|error| format!("cannot create the probe file: {error}"))?;
+    file.write_all(bytes)
+        .map_err(|error| format!("cannot write the probe file: {error}"))?;
     drop(file);
-    written(&mut list).is_some_and(|after| {
-        let grown = after.saturating_sub(before);
-        grown >= SIZE as u64 && grown < 2 * SIZE as u64
-    })
+    let after = written(&mut list).ok_or("disk counters unreadable after writing")?;
+    let grown = after.saturating_sub(before);
+    if grown >= SIZE as u64 && grown < 2 * SIZE as u64 {
+        Ok(())
+    } else {
+        Err(format!(
+            "wrote {SIZE} bytes, the disk write counter grew by {grown}"
+        ))
+    }
 }
 
 fn priority(base: i32) -> Priority {
@@ -295,6 +318,7 @@ impl WinSource {
             },
             shared: SharedState::global(),
             timings: Vec::new(),
+            lang: i18n::lang(),
         }
     }
 
@@ -306,6 +330,24 @@ impl WinSource {
     /// 上一次 `snapshot` 各段花的時間（開發用）。
     pub fn timings(&self) -> &[(&'static str, Duration)] {
         &self.timings
+    }
+
+    /// 畫面語言換了：查一次就留著的字重新組。
+    fn follow_language(&mut self) {
+        let lang = i18n::lang();
+        if lang == self.lang {
+            return;
+        }
+        self.lang = lang;
+        for tracked in self.tracked.values_mut() {
+            tracked.metadata_requested = false;
+            tracked.file_ready = false;
+            tracked.signature_ready = false;
+            if tracked.info.role.is_some() {
+                Arc::make_mut(&mut tracked.info).role = None;
+            }
+        }
+        self.hardware = Arc::new(system::hardware(self.logical_ids.len().max(1) as u32));
     }
 
     fn refresh_properties(&mut self) {
@@ -328,6 +370,9 @@ impl WinSource {
                 tracked.denied = props.denied;
                 tracked.info = Arc::new(props.info);
                 tracked.metadata_ready = true;
+                // 換語言後重查的：檔案與簽章的欄位要再填一次。
+                tracked.file_ready = false;
+                tracked.signature_ready = false;
             }
         }
         self.files.poll();
@@ -505,7 +550,8 @@ fn role(
     if info.image.eq_ignore_ascii_case("svchost.exe") {
         return hosted.get(&key).map(|list| {
             let names: Vec<&str> = list.iter().map(|s| &*s.1).collect();
-            Role::ServiceHost(names.join("、").into())
+            let separator = tm_core::i18n::SERVICE_SEPARATOR.to_string();
+            Role::ServiceHost(names.join(&separator).into())
         });
     }
     // 命令列只看一次就決定，之後沿用。
@@ -525,6 +571,7 @@ impl WinSource {
     fn sample(&mut self, now_ms: u64, sleep_offset: RangeInclusive<u64>) -> Snapshot {
         let restarted = self.continuity.restarted(now_ms, sleep_offset)
             | std::mem::take(&mut self.restart_sampling);
+        self.follow_language();
         self.timings.clear();
         let mut since = Instant::now();
         let mut lap = |timings: &mut Vec<(&'static str, Duration)>, name| {
@@ -564,6 +611,7 @@ impl WinSource {
             perf.query.collect(restarted);
             (cpu, performance, interrupts) =
                 perf.counters.cpu(&mut perf.query, self.hardware.base_ghz);
+            cpu.package_watts = perf.power.sample(now_ms, self.watch.power, restarted);
             let bytes = self.list.bytes();
             let compressed = self
                 .list
@@ -963,7 +1011,7 @@ fn combine_history(
             complete: false,
             started_at_unix_ms: None,
             started_date: None,
-            note: Some("網路用量還在查詢中。".into()),
+            note: Some(tm_core::t!(win::net::querying).into()),
             cpu_since: None,
             cpu_note: None,
             querying: true,
@@ -1375,8 +1423,11 @@ mod tests {
             }
         });
         listed(&mut source);
+        // 新的那一次先擋住：查得快時它可能在下一行之前就回來，看起來像沒丟掉舊的。
+        let held = gate.lock().unwrap();
         source.applied(&stop_service());
         assert!(matches!(source.services(), Reading::Loading), "不能給舊的");
+        drop(held);
         listed(&mut source);
 
         // 動作之前就在查的那一次，結果也不能用。
@@ -1395,16 +1446,21 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let queries = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new(std::sync::Mutex::new(()));
         let mut source = WinSource::with_service_hook({
-            let queries = queries.clone();
+            let (queries, gate) = (queries.clone(), gate.clone());
             move || {
+                let _open = gate.lock().unwrap();
                 queries.fetch_add(1, Ordering::SeqCst);
             }
         });
         listed(&mut source);
         let before = queries.load(Ordering::SeqCst);
+        // 同上：新的那一次先擋住。
+        let held = gate.lock().unwrap();
         tm_core::Source::refresh(&mut source);
         assert!(matches!(source.services(), Reading::Loading), "不能給舊的");
+        drop(held);
         listed(&mut source);
         assert!(queries.load(Ordering::SeqCst) > before);
     }

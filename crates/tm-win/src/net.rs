@@ -472,9 +472,9 @@ impl Network {
                 .map(|(_, _, wifi)| wifi);
             let kind: Option<&str> = match row.Type {
                 71 => wifi.and_then(|w| w.phy).or(Some("Wi-Fi")),
-                243 | 244 => Some("行動網路"),
-                _ if row.PhysicalMediumType.0 == 10 => Some("藍牙"),
-                6 => Some("乙太網路"),
+                243 | 244 => Some(tm_core::i18n::code::CELLULAR),
+                _ if row.PhysicalMediumType.0 == 10 => Some(tm_core::i18n::code::BLUETOOTH),
+                6 => Some(tm_core::i18n::code::ETHERNET),
                 _ => None,
             };
             let known = |v: Option<Text>| match v {

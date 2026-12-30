@@ -290,18 +290,18 @@ pub fn by_process(rows: &[Row], keys: &HashMap<u32, ProcessKey>) -> HashMap<Proc
 
 pub fn state_text(state: u32) -> &'static str {
     match state {
-        1 => "已關閉",
-        2 => "聆聽",
-        3 => "SYN 已送出",
-        4 => "SYN 已收到",
-        5 => "已建立",
-        6 => "FIN 等待 1",
-        7 => "FIN 等待 2",
-        8 => "關閉等待",
-        9 => "正在關閉",
-        10 => "最後確認",
-        11 => "時間等待",
-        12 => "刪除中",
+        1 => tm_core::t!(win::ports::closed),
+        2 => tm_core::t!(win::ports::listen),
+        3 => tm_core::t!(win::ports::syn_sent),
+        4 => tm_core::t!(win::ports::syn_received),
+        5 => tm_core::t!(win::ports::established),
+        6 => tm_core::t!(win::ports::fin_wait_1),
+        7 => tm_core::t!(win::ports::fin_wait_2),
+        8 => tm_core::t!(win::ports::close_wait),
+        9 => tm_core::t!(win::ports::closing),
+        10 => tm_core::t!(win::ports::last_ack),
+        11 => tm_core::t!(win::ports::time_wait),
+        12 => tm_core::t!(win::ports::delete),
         _ => "",
     }
 }

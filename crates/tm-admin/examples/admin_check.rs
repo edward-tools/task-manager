@@ -218,7 +218,7 @@ mod check {
             path: path.to_string_lossy().into_owned(),
         };
         let Reply::Dump { job } = client.call(&start, Instant::now())? else {
-            return Err(ActionError::Failed("回應不對".to_owned()));
+            return Err(ActionError::Failed("回應不對".into()));
         };
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(60) {
@@ -231,7 +231,7 @@ mod check {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        Err(ActionError::Failed("60 秒沒寫完".to_owned()))
+        Err(ActionError::Failed("60 秒沒寫完".into()))
     }
 
     fn days_ago(filetime: u64) -> u64 {

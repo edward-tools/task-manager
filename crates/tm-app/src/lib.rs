@@ -11,6 +11,7 @@ use tm_core::{Actions, Source};
 pub mod companion;
 pub mod demo;
 pub mod keys;
+pub mod language;
 pub mod shell;
 pub mod theme;
 pub mod ui;
@@ -54,11 +55,12 @@ pub fn init(cx: &mut App) {
     keys::bind(cx);
 }
 
-pub fn run(options: Options) {
+pub fn run(options: Options, language: language::LanguageContext) {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             init(cx);
+            cx.set_global(language);
             let watcher = follow_system_look(cx);
             let activate = !options.no_activate;
             let saved = options

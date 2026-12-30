@@ -6,7 +6,7 @@ use gpui_kit::*;
 use tm_core::action::Action;
 use tm_core::format;
 use tm_core::rows::image_key;
-use tm_core::{Category, ProcessKey, Reading, Text};
+use tm_core::{Category, ProcessKey, Reading, Text, t};
 
 use super::{Command, Dialog, Main};
 use crate::theme::{self, Palette, SMALL};
@@ -58,15 +58,12 @@ impl Main {
         let (title, body) = match picked.as_slice() {
             [] => return,
             [one] => (
-                format!("結束 {} 嗎?", one.name),
-                format!(
-                    "{} 將立即強制關閉，並且此應用程式中任何未儲存的工作可能會遺失。繼續之前，請考慮盡可能儲存您的工作。",
-                    one.name
-                ),
+                t!(perf::low_memory::end_one_title(&one.name)),
+                t!(perf::low_memory::end_one_body(&one.name)),
             ),
             many => (
-                format!("要結束選取的 {} 個工作嗎?", many.len()),
-                "這些應用程式將立即強制關閉，而且這些應用程式中任何未儲存的工作可能會遺失。繼續之前，請考慮盡可能儲存您的工作。".to_owned(),
+                t!(perf::low_memory::end_many_title(many.len())),
+                t!(perf::low_memory::end_many_body).to_owned(),
             ),
         };
         let actions = picked
@@ -75,7 +72,12 @@ impl Main {
             .map(|key| Action::EndProcess { key })
             .collect();
         self.ask(
-            Dialog::new(title, body, "結束工作", Command::Do(actions)),
+            Dialog::new(
+                title,
+                body,
+                t!(perf::low_memory::end_task),
+                Command::Do(actions),
+            ),
             window,
             cx,
         );
@@ -90,14 +92,11 @@ impl Main {
         );
         let (title, note) = if relieved {
             (
-                "您的電腦已不再處於記憶體不足狀態",
-                "您現在可以關閉此視窗，或繼續關閉應用程式以釋放更多記憶體。選取下方的應用程式並選擇 [結束工作] 將會強制關閉應用程式。",
+                t!(perf::low_memory::relieved_title),
+                t!(perf::low_memory::relieved_note),
             )
         } else {
-            (
-                "您的電腦記憶體不足",
-                "為避免電腦發生問題，請立即關閉應用程式以釋放記憶體。如果應用程式速度緩慢或沒有回應，請在下方選取該應用程式並選擇 [結束工作]，以強制關閉該應用程式。",
-            )
+            (t!(perf::low_memory::title), t!(perf::low_memory::note))
         };
         let picked = apps.iter().any(|a| self.memory_picked.contains(&a.image));
         let mut list = div()
@@ -109,9 +108,7 @@ impl Main {
             .flex_col()
             .gap(px(2.));
         if apps.is_empty() {
-            list = list.child(
-                "沒有正在執行的應用程式。請考慮重新啟動您的電腦，以釋放剩餘處理序中的記憶體。",
-            );
+            list = list.child(t!(perf::low_memory::no_apps));
         }
         for (i, app) in apps.iter().enumerate() {
             let image = app.image.clone();
@@ -171,15 +168,20 @@ impl Main {
                     .text_color(colors.muted)
                     .child(note),
             )
-            .child(format!("執行中的應用程式 ({})", apps.len()))
+            .child(t!(perf::low_memory::running_apps(apps.len())))
             .child(list)
             .child(
                 div().flex().justify_end().child(
-                    popup::button("memory-end", "結束工作", enabled, colors)
-                        .test_support()
-                        .on_click(cx.listener(move |m, _, w, cx| {
-                            m.end_low_memory(w, cx);
-                        })),
+                    popup::button(
+                        "memory-end",
+                        t!(perf::low_memory::end_task),
+                        enabled,
+                        colors,
+                    )
+                    .test_support()
+                    .on_click(cx.listener(move |m, _, w, cx| {
+                        m.end_low_memory(w, cx);
+                    })),
                 ),
             )
             .into_any_element()

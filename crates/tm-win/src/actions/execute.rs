@@ -39,6 +39,7 @@ pub fn command(platform: &Arc<dyn Platform>, command: Command) -> Result<Reply> 
         }
         Command::PowerRequests => Reply::PowerRequests(powercfg::requests()?),
         Command::Ping
+        | Command::Bilingual
         | Command::DumpStart { .. }
         | Command::DumpPoll { .. }
         | Command::DumpCancel { .. }

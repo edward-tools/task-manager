@@ -1,10 +1,16 @@
 # 工作管理員 TM
 
+[![ci](https://github.com/edward-tools/task-manager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edward-tools/task-manager/actions/workflows/ci.yml)
+
+**繁體中文** · [English](README.en.md)
+
 自己做的 Windows 工作管理員，用 Rust 寫（畫面用 [GPUI](https://github.com/zed-industries/zed)）。
 
-*A Task Manager for Windows written in Rust. The interface and documentation are in Traditional Chinese.*
+畫面有繁體中文和英文兩種，安裝時選，之後在設定頁切換；免安裝版第一次開啟會問。
 
 ![處理程序頁](docs/images/processes.png)
+
+![操作示範：處理程序排序，再到 24 小時的圖點某一刻看當時誰最忙](docs/images/demo-zh.gif)
 
 ## 比內建的多了什麼
 
@@ -15,12 +21,13 @@
 - **誰讓電腦不能睡眠**：列出是哪個程式或驅動程式、理由是什麼。
 - **電腦為什麼慢**：記憶體、CPU 或磁碟吃緊時，畫面上方直接寫出原因與用最多的程式。
 - **單一程式的曲線**：看一個程式最近的用量，可以釘在清單最上面。
-- **檢查數位簽章**：驗證過的發行者打勾。檢查時不連網。
+- **檢查數位簽章**：簽章驗證通過的程式，發行者前面打勾。檢查時不連網。
 - **這是怎麼啟動的**：看一個程式的上層程式、所屬服務、可能對應的啟動項目與排程工作，還有最近的當掉紀錄。
 - **在背景時一律使用效率模式**：選好的程式切到背景時，嘗試讓它省電，切回來再嘗試還原（Windows 不讓改的程式沒有效果，也可能還原不了）。
 - **電池**：電量、充電或放電瓦數、剩餘時間與循環次數（有電池的電腦才有）。
 - **提醒與小視窗**：CPU、記憶體用量超過你設的門檻，或磁碟空間快用完時通知；過去 30 天的提醒查得到。某一個程式用太多時，可以直接在提醒上結束它，或選「這個程式別再提醒」。
 - **匯出 CSV**、複製名稱、路徑與命令列、按住 Ctrl 讓數字停住。
+- **繁體中文與英文介面**：選了立刻生效。
 - **給 AI 工具用的本機介面**（命令列與 MCP）：預設關閉，自己打開才有。看下面「[AI 可以做到哪些事](#ai-可以做到哪些事)」。
 
 ![效能頁](docs/images/performance-cpu.png)
@@ -57,11 +64,23 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 | `startup_set` | 啟用或停用開機啟動項目（有些市集應用程式改不了，會打開 Windows 的啟動設定讓你自己切換） |
 | `job` | 查動作的結果 |
 
-會改東西的只有 `end_process`、`set_priority`、`service_control`、`startup_set` 四個，其他都只是查看。這四個什麼時候會問你：
+會改東西的只有 `end_process`、`set_priority`、`service_control`、`startup_set` 四個，其他都只是查看。
 
-- **一般動作預設不會跳視窗**，AI 呼叫了就會做。「你開口才做」是寫在說明裡、要求 AI 遵守的規則。
-- **想每次都自己確認**，就在設定打開「AI 要改東西時先問我」，這四個動作每次都要你在畫面上同意。
-- **需要系統管理員權限時**，Windows 會跳確認視窗。工作管理員本來就以系統管理員身分開著，或這次開著時你已經同意過一次，就不會再跳。
+打開「AI 連線」之後，設定頁可以分開決定 AI 能做什麼：
+
+| 開關 | 包含 | 關掉之後 |
+|---|---|---|
+| 看電腦狀況 | 查程式、效能、紀錄、連接埠、服務、啟動項目 | 不能單獨關 |
+| 結束程式、改優先順序 | `end_process`、`set_priority` | AI 只能看 |
+| 控制服務 | `service_control` | AI 只能看 |
+| 改啟動項目 | `startup_set` | AI 只能看 |
+| 給 AI 看命令列與視窗標題 | 那兩種欄位 | 回「使用者沒有開放」 |
+
+預設全部開放。那四個動作什麼時候會問你：
+
+- **「AI 要改東西時先問我」全新安裝預設打開**：每次都要你在畫面上同意。從舊版升級的人維持原本的設定。
+- **關掉它**，一般動作就不會跳視窗，AI 呼叫了就做。「你開口才做」是寫在說明裡、要求 AI 遵守的規則。
+- **需要系統管理員權限時**，Windows 會跳確認視窗。工作管理員本來就以系統管理員身分開著，或你同意過、提權小程式還沒結束，就不會再跳。小程式連續 5 分鐘沒事做會自己結束。
 - **結束系統關鍵程式、改它的優先順序，或把任何程式設成「即時」**，一定要你在工作管理員的畫面上同意。
 
 做不到的：讀別的程式的記憶體、建立傾印檔、幫你開啟程式、改其他 Windows 設定。
@@ -130,26 +149,39 @@ MCP（以 Claude Code 為例，在 PowerShell 執行）：
 claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
 ```
 
-上面是用安裝檔裝好的位置。免安裝版換成你解壓縮的位置；自己編譯的換成 `target\release\tm-ai.exe` 的完整路徑，用這一行查：`(Resolve-Path .\target\release\tm-ai.exe).Path`。`tm-ai` 沒有加進 `PATH`，都要用完整路徑。Codex、Antigravity 的做法在 [agent/安裝到AI工具.md](agent/安裝到AI工具.md)。
+上面是用安裝檔裝好的位置。免安裝版換成你解壓縮的位置；自己編譯的換成 `target\release\tm-ai.exe` 的完整路徑，用這一行查：`(Resolve-Path .\target\release\tm-ai.exe).Path`。`tm-ai` 沒有加進 `PATH`，都要用完整路徑。Codex、Antigravity 的做法在 [agent/安裝到AI工具.md](agent/安裝到AI工具.md)（[英文版](agent/install-for-ai-tools.md)）。
 
 **技能檔（skill）** [agent/SKILL.md](agent/SKILL.md) 讓 AI 知道什麼時候該用、結果怎麼讀；沒有接 MCP 時，它也會教 AI 改用命令列，例如 `tm-ai processes --sort memory --limit 5`。每個工具的參數、輸出與錯誤代碼在 [agent/AGENT-GUIDE.md](agent/AGENT-GUIDE.md)。
 
 ## 安裝
 
 1. 到 [Releases](https://github.com/edward-tools/task-manager/releases) 下載 `.msi`。
-2. 用發佈頁上的 SHA-256 核對檔案，一樣才往下裝（使用說明裡寫的中文檔名「工作管理員TM-…」是同一個檔案）：
-
-   ```
-   Get-FileHash .\task-manager-tm-1.1.2-x64.msi
-   ```
-
-3. 點兩下安裝。支援 Windows 10、11（x64），只裝給目前的使用者，不需要系統管理員。
+2. 照下面「[怎麼驗證安裝檔](#怎麼驗證安裝檔)」核對，通過才往下裝。
+3. 點兩下安裝，選語言。支援 Windows 10、11（x64），只裝給目前的使用者，不需要系統管理員。
 
 不想安裝就下載 `-portable.zip`，整個資料夾解壓縮後執行 `tm.exe`。
 
 安裝檔**沒有數位簽章**，所以 Windows 可能顯示「已保護您的電腦」。
 
-用法在[使用說明](docs/安裝與使用說明.html)（下載後用瀏覽器打開；裝好後在程式裡按 F1 也看得到）。這個程式會列舉與結束行程，公司的資安軟體可能會問，給 IT 看的說明在 [docs/給IT的說明.md](docs/給IT的說明.md)。
+用法在[使用說明](docs/安裝與使用說明.html)（[英文版](docs/user-guide.html)；下載後用瀏覽器打開，裝好後在程式裡按 F1 也看得到）。這個程式會列舉與結束行程，公司的資安軟體可能會問，給 IT 看的說明在 [docs/給IT的說明.md](docs/給IT的說明.md)。
+
+## 怎麼驗證安裝檔
+
+從 1.1.3 起，發佈頁上的 `.msi` 與 `-portable.zip` 是 GitHub 的機器從這裡的原始碼編譯的，並附有「來源證明」。裝好 [GitHub CLI](https://cli.github.com/)、用 `gh auth login` 登入後，在下載的資料夾開 PowerShell（把 `1.1.3` 換成你下載的版本）：
+
+```powershell
+gh attestation verify .\task-manager-tm-1.1.3-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.1.3 --deny-self-hosted-runners
+```
+
+顯示驗證成功，代表這個檔案是這個專案的發佈流程從標籤 `v1.1.3` 的原始碼編出來的，之後沒有被改過。失敗就不要安裝。
+
+它證明的是「檔案從哪裡來」，不代表程式沒有問題，也不是 Windows 的數位簽章，所以安裝時仍可能顯示「已保護您的電腦」。
+
+不想裝 GitHub CLI，可以只核對 SHA-256（跟同一頁的 `SHA256SUMS.txt` 比對，只能確認下載過程沒有壞掉，不能證明檔案從哪裡來）：
+
+```powershell
+Get-FileHash .\task-manager-tm-1.1.3-x64.msi
+```
 
 ## 自己編譯
 
@@ -187,7 +219,7 @@ cargo test --workspace
 powershell -File tools\build-release.ps1
 ```
 
-輸出在 `target\release-out\`。MSI 由 `tools\mkmsi\` 產生，不需要另外裝打包工具。打包要在至少有一筆提交的 git 專案裡跑。套件授權頁用 `pwsh tools\licenses.ps1` 重產（需要 Python），手冊先用 `python tools\manual-patched-exe.py` 編出截圖專用的程式，再用 `tools\manual-shots.ps1` 截圖、`tools\manual-build.py` 組成網頁（需要 Python 與 Pillow）。
+輸出在 `target\release-out\`。MSI 由 `tools\mkmsi\` 產生，不需要另外裝打包工具。打包要在至少有一筆提交的 git 專案裡跑。套件授權頁用 `pwsh tools\licenses.ps1` 重產（需要 Python）。兩份手冊：先用 `python tools\manual-patched-exe.py` 編出截圖專用的程式，再用 `tools\manual-shots.ps1 -Lang zh`、`-Lang en` 截圖、`tools\manual-build.py` 組成網頁（需要 Python 與 Pillow）。
 
 ## 更新內容
 

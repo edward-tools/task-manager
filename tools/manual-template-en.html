@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Manager TM @VERSION@ user guide</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 12h4l3 8 5-16 3 8h5' fill='none' stroke='%231f66d8' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bg:#fdfeff;--side:#f3f6fa;--card:#f7f9fc;--fg:#1b2430;--dim:#56627a;--line:#dfe4ec;--accent:#1f66d8;--soft:#dbe9ff;--warn:#fdf3dd;--warnline:#b36b00;--mark:#d6336c}
+@media screen and (prefers-color-scheme:dark){:root{--bg:#171a22;--side:#1f232d;--card:#1c2029;--fg:#e8ecf3;--dim:#a4aec0;--line:#31363f;--accent:#6aa7ff;--soft:#213f6d;--warn:#2d2718;--warnline:#e3b341;--mark:#ff5c93}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 "Segoe UI",Arial,sans-serif;overflow-wrap:anywhere}
+a{color:var(--accent)}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr)}
+nav{position:sticky;top:0;height:100vh;overflow:auto;background:var(--side);border-right:1px solid var(--line);padding:20px 12px}
+nav .brand{font-weight:700;font-size:17px;margin:0 8px}
+nav small{color:var(--dim);display:block;margin:0 8px 12px}
+nav ol{list-style:none;margin:0;padding:0}
+nav li a{display:block;padding:3px 8px;border-radius:6px;text-decoration:none;color:var(--fg);font-size:14.5px;line-height:1.6}
+nav li a:hover,nav li a:focus-visible{background:var(--soft)}
+nav li.sub a{padding-left:28px;color:var(--dim)}
+main{padding:30px 36px 80px;max-width:980px;min-width:0}
+h1{font-size:27px;margin:0 0 4px;line-height:1.35}
+h2{font-size:22px;margin:52px 0 14px;padding-bottom:6px;border-bottom:2px solid var(--accent)}
+h3{font-size:18px;margin:36px 0 6px}
+p,ul,ol{margin:8px 0 12px}
+ul,ol{padding-left:24px}
+.lead{color:var(--dim)}
+.how{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;margin:10px 0}
+.how p{margin:2px 0}
+.how b:first-child{display:inline-block;min-width:4.5em;color:var(--accent)}
+kbd{font:13px/1.4 Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:var(--side);white-space:nowrap}
+b.ui{font-weight:600;background:var(--soft);border-radius:4px;padding:0 4px}
+code{font:14px Consolas,"Cascadia Mono",monospace;background:var(--side);border-radius:4px;padding:0 4px}
+.box{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:6px 14px;margin:14px 0}
+.box.warn{background:var(--warn);border-left-color:var(--warnline)}
+table{border-collapse:collapse;width:100%;margin:10px 0 16px;font-size:15px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{background:var(--side)}
+figure{margin:14px 0 8px}
+figcaption{color:var(--dim);font-size:14px;margin-top:6px}
+.shot{position:relative;margin:0 auto}
+.zoom{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:none;cursor:zoom-in}
+.zoom img{display:block;width:100%;height:auto}
+.zoom:focus-visible{outline:3px solid var(--mark)}
+.mark{position:absolute;outline:3px solid var(--mark);border-radius:8px;pointer-events:none}
+.mark i{position:absolute;left:-13px;top:-13px;width:24px;height:24px;border-radius:50%;background:var(--mark);color:#fff;font:700 13px/24px "Segoe UI",sans-serif;font-style:normal;text-align:center}
+.mark.l i{left:-30px;top:50%;margin-top:-12px}
+.mark.r i{left:auto;right:-30px;top:50%;margin-top:-12px}
+.mark.t i{left:50%;margin-left:-12px;top:-30px}
+.mark.b i{left:50%;margin-left:-12px;top:auto;bottom:-30px}
+ol.legend{list-style:none;padding:0;counter-reset:n;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:2px 18px}
+ol.legend li{counter-increment:n;position:relative;padding-left:30px}
+ol.legend li::before{content:counter(n);position:absolute;left:0;top:3px;width:21px;height:21px;border-radius:50%;background:var(--mark);color:#fff;font:700 12px/21px "Segoe UI",sans-serif;text-align:center}
+.pair{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.pair figure{flex:0 1 340px;margin-left:0}
+.cmd{margin:8px 0 14px}
+.cmd pre{margin:0;padding:12px 14px;background:var(--side);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;word-break:break-all;font:13.5px/1.6 Consolas,"Cascadia Mono",monospace;user-select:all}
+.cmd button{display:block;margin:0 0 4px auto;font:13px "Segoe UI","Microsoft JhengHei",sans-serif;padding:2px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+details{border:1px solid var(--line);border-radius:8px;padding:6px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600}
+dialog{border:0;padding:0;margin:auto;max-width:98vw;max-height:96vh;background:var(--bg);border-radius:8px;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.8)}
+dialog img{display:block;max-width:96vw;height:auto;cursor:zoom-out}
+dialog.full img{max-width:none}
+dialog .bar{position:sticky;top:0;left:0;display:flex;gap:8px;justify-content:flex-end;padding:6px;background:var(--side)}
+dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:3px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+@media (max-width:760px){
+ .layout{display:block}
+ nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:14px 10px}
+ nav ol{columns:2;column-gap:8px}
+ nav li{break-inside:avoid}
+ nav li.sub a{padding-left:16px}
+ main{padding:18px 14px 60px}
+ table{font-size:14px}
+ .mark{outline-width:2px;border-radius:5px}
+ .mark i{left:-8px;top:-8px;width:16px;height:16px;font:700 10px/16px "Segoe UI",sans-serif}
+ .mark.l i{left:-17px;top:50%;margin-top:-8px}
+ .mark.r i{left:auto;right:-17px;top:50%;margin-top:-8px}
+ .mark.t i{left:50%;margin-left:-8px;top:-17px}
+ .mark.b i{left:50%;margin-left:-8px;top:auto;bottom:-17px}
+}
+@media print{
+ nav,.cmd button,dialog{display:none!important}
+ .layout{display:block}
+ main{max-width:none;padding:0}
+ figure,table,.cmd,.box,.how,ol.legend{break-inside:avoid}
+ h2,h3{break-after:avoid}
+ .zoom{cursor:default}
+ details::details-content{display:block!important;content-visibility:visible!important}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="Contents">
+<p class="brand">Task Manager TM</p>
+<small>User guide, version @VERSION@</small>
+<ol>
+<li><a href="#new">What's new</a></li>
+<li><a href="#install">1&ensp;Install, upgrade, remove</a></li>
+<li class="sub"><a href="#language">1.1 Language</a></li>
+<li><a href="#start">2&ensp;Get started</a></li>
+<li><a href="#processes">3&ensp;Who is busy</a></li>
+<li class="sub"><a href="#copy">3.1 Copy, full text</a></li>
+<li class="sub"><a href="#freeze">3.2 Hold the screen still</a></li>
+<li class="sub"><a href="#slow">3.3 Why the PC is slow</a></li>
+<li class="sub"><a href="#curve">3.4 One program's graph</a></li>
+<li class="sub"><a href="#signature">3.5 Digital signatures</a></li>
+<li class="sub"><a href="#origin">3.6 How was this started</a></li>
+<li class="sub"><a href="#efficiency">3.7 Background efficiency</a></li>
+<li><a href="#performance">4&ensp;Performance</a></li>
+<li class="sub"><a href="#cards">4.1 Cards</a></li>
+<li class="sub"><a href="#cpu">4.2 CPU, power, cores</a></li>
+<li class="sub"><a href="#disk">4.3 Disk space, temperature</a></li>
+<li class="sub"><a href="#other">4.4 Memory, network, GPU</a></li>
+<li class="sub"><a href="#battery">4.5 Battery</a></li>
+<li><a href="#long">5&ensp;Looking back</a></li>
+<li><a href="#pages">6&ensp;Other pages</a></li>
+<li class="sub"><a href="#history">6.1 App history</a></li>
+<li class="sub"><a href="#startup">6.2 Startup apps</a></li>
+<li class="sub"><a href="#users">6.3 Users</a></li>
+<li class="sub"><a href="#details">6.4 Details</a></li>
+<li class="sub"><a href="#services">6.5 Services</a></li>
+<li class="sub"><a href="#connections">6.6 Connections</a></li>
+<li class="sub"><a href="#localai">6.7 Local AI</a></li>
+<li><a href="#sleep">7&ensp;What keeps the PC awake</a></li>
+<li><a href="#tray">8&ensp;Tray icon, mini view</a></li>
+<li><a href="#alerts">9&ensp;Alerts</a></li>
+<li class="sub"><a href="#alertbar">9.1 Alert bar buttons</a></li>
+<li class="sub"><a href="#past">9.2 Past alerts</a></li>
+<li><a href="#settings">10&ensp;Settings and About</a></li>
+<li><a href="#ai">11&ensp;AI connection</a></li>
+<li><a href="#keys">12&ensp;Keyboard shortcuts</a></li>
+<li><a href="#faq">13&ensp;Questions</a></li>
+<li><a href="#limits">14&ensp;What it can't do</a></li>
+</ol>
+</nav>
+<main>
+<h1>Task Manager TM user guide</h1>
+<p class="lead">Version @VERSION@. A task manager for Windows: see what your PC is doing now and what it did over the past 30 days, and end programs. Click a picture to enlarge it. Programs, numbers and paths in the pictures are sample data.</p>
+
+<h2 id="new">What's new in this version</h2>
+<ul>
+<li><b>English interface</b>: pick a language during setup and change it later in Settings. The portable version asks on first start. (<a href="#language">1.1</a>)</li>
+<li><b>Separate switches for what AI tools may do</b>: end programs, control services, change startup items, and see command lines and window titles. (<a href="#ai">11</a>)</li>
+<li><b>Ask me before AI changes anything</b>: on for new installations. If you upgrade, your setting stays as it was. (<a href="#ai">11</a>)</li>
+<li><b>Administrator permission is given back</b>: the helper that does administrator tasks closes after 5 minutes with nothing to do. (<a href="#services">6.5</a>)</li>
+<li><b>Memory use</b>: after a long run with a lot of history, about 8 MB less than 1.1.2.</li>
+<li><b>Project address</b>: a button under Help and about copies it. (<a href="#about">10</a>)</li>
+</ul>
+
+<h2 id="install">1&ensp;Install, upgrade, remove</h2>
+<p>Download one of these from <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a>:</p>
+<ul>
+<li><b>Installer</b> (<code>.msi</code>): creates shortcuts, and newer versions upgrade it in place.</li>
+<li><b>Portable version</b> (file name ends in <code>-portable.zip</code>): nothing to install.</li>
+</ul>
+<div class="box warn">
+<p><b>Check the file before you open it.</b> The program has no code signature, so Windows can't tell who made it. Open PowerShell in your download folder and run the line with your file name:</p>
+<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-@VERSION@-x64.msi</pre></div>
+<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-@VERSION@-x64-portable.zip</pre></div>
+<p>The result must match the value in <code>SHA256SUMS.txt</code> on the release page. If it doesn't, don't open the file. On a company PC, if you see a warning or the file is blocked, ask your IT team. The README on the project page also explains how to verify where a release file was built.</p>
+</div>
+<h3 id="msi">With the installer</h3>
+<ol>
+<li>After checking it, double-click the <code>.msi</code>.</li>
+<li>If you see "Windows protected your PC" (SmartScreen), select <b class="ui">More info</b>, then <b class="ui">Run anyway</b>. If Windows says the publisher is unknown, select <b class="ui">Yes</b>.</li>
+<li>Pick <b class="ui">繁體中文</b> or <b class="ui">English</b> (you aren't asked again if you chose before). When it's done, select <b class="ui">Finish</b>.</li>
+<li>You get shortcuts in the Start menu and on the desktop: "Task Manager TM" for English, "工作管理員 TM" for Chinese.</li>
+</ol>
+<ul>
+<li>Installed for the signed-in user only; no administrator rights needed.</li>
+<li>Location: <code>%LOCALAPPDATA%\Programs\TaskManagerTm\</code></li>
+<li>It doesn't start with Windows. Open it when you need it.</li>
+</ul>
+<h3 id="portable">Portable version</h3>
+<ol>
+<li>After checking it, extract the whole <code>-portable.zip</code> into a folder of your choice (not just one file).</li>
+<li>Double-click <code>tm.exe</code>. Handle Windows warnings as above.</li>
+</ol>
+<ul>
+<li>It asks for the display language the first time.</li>
+<li>Settings and history are stored in the same place as for the installed version.</li>
+<li>To stop using it, delete the folder.</li>
+</ul>
+<h3 id="upgrade">Upgrade</h3>
+<p>Run the new installer. You don't need to remove the old version, and settings and history are kept. When you upgrade from 1.1.2 or earlier, setup asks for a language once. You can upgrade while the program is open; it isn't force-closed. Close and reopen it to get the new version, without restarting the PC. Installing an older version is blocked. Until you close an old window, creating dump files, connecting AI tools or administrator tasks in it may fail; close it, including the tray icon (right-click it), and open it again.</p>
+<p><b class="ui">From 1.0.2 or earlier, if you approved an administrator prompt:</b> close Task Manager TM completely (also from the tray) before installing. If setup shows "Error 1310" or asks you to check your access, select <b class="ui">Cancel</b>, close the program and try again. The old version keeps working.</p>
+<p><b class="ui">From 1.1.0 with a 1.1.0 window still open:</b> the new version shows alerts but doesn't save them to Past alerts until every old window is closed, including its tray icon.</p>
+<p>If a dump file is being created with administrator permission, setup fails. Install after the file is finished.</p>
+<h3 id="remove">Remove</h3>
+<p>Close Task Manager TM, then in Windows go to <b class="ui">Settings → Apps</b> and uninstall "工作管理員 TM" (the list shows this name in both languages; the removal screens are Windows' own).</p>
+<p>Your settings and history stay in <code>%LOCALAPPDATA%\TaskManagerTm\</code>. To remove everything, delete that folder afterwards.</p>
+<p>If an earlier upgrade failed and the program opens but isn't listed under installed apps, just install the new version. After removing it on such a PC, you may have to delete these by hand (an old setup record may remain in Windows; it doesn't affect reinstalling or use):</p>
+<ul>
+<li>The folder <code>%LOCALAPPDATA%\Programs\TaskManagerTm\</code></li>
+<li>The "Task Manager TM" or "工作管理員 TM" shortcut on the desktop</li>
+<li>The shortcut of the same name in <code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\</code></li>
+<li>The registry key <code>HKEY_CURRENT_USER\Software\TaskManagerTm</code></li>
+</ul>
+
+<h3 id="language">1.1 Language</h3>
+<div class="how">
+<p><b>What</b>Show the program in English or Traditional Chinese.</p>
+<p><b>How</b><b class="ui">Settings</b> → <b class="ui">Language</b> → <b class="ui">Same as Windows</b>, <b class="ui">繁體中文</b> or <b class="ui">English</b>.</p>
+</div>
+<!--fig:settings-language|265,282,1332,196|-|The Language row on the Settings page|The Language row is under <b class="ui">Appearance</b>.-->
+<ul>
+<li>It takes effect right away. Other open Task Manager TM windows change after you reopen them.</li>
+<li>If you never chose here, the installed version uses the language picked in setup. <b class="ui">Same as Windows</b> gives Chinese on Chinese Windows and English otherwise.</li>
+<li>The portable version asks on first start.</li>
+<li>Column names in exported CSV files follow the display language. Program names come from Windows and are shown as they are.</li>
+</ul>
+<!--fig:ask-language|510,326,598,348|-|The language question shown on first start|Asked once, on the first start of the portable version.-->
+
+<h2 id="start">2&ensp;Get started</h2>
+<p>The program opens on the Processes page. The darker a cell, the more is being used.</p>
+<!--fig:processes|-|18,66,240,430b;534,13,604,28l;730,70,856,34l;18,906,240,90t|The Processes page with the menu, search box, command buttons and bottom-left buttons marked|-->
+<ol class="legend">
+<li><b>Menu</b>: switches pages. The button at the top makes it narrow.</li>
+<li><b>Search box</b>: type a name, publisher or PID to filter the list.</li>
+<li><b>Command buttons</b>: act on the selected row. In a narrow window they show icons only.</li>
+<li><b>Bottom left</b>: <b class="ui">Run as administrator</b> and <b class="ui">Settings</b>.</li>
+</ol>
+<p><b>When the PC is slow:</b></p>
+<ol>
+<li>On Processes, click the <b class="ui">CPU</b> or <b class="ui">Memory</b> column header to put the heaviest at the top.</li>
+<li>Select the row and choose <b class="ui">End task</b> (or press <kbd>Delete</kbd>). Unsaved work is lost, so don't end something you don't recognise.</li>
+<li>To see who was busy a moment ago, open <b class="ui">Performance</b>, choose <b class="ui">30 minutes</b> and click that moment on the graph.</li>
+</ol>
+
+<h2 id="processes">3&ensp;Who is busy: Processes</h2>
+<div class="how">
+<p><b>What</b>Lists running programs with their CPU, memory, disk, network and GPU use.</p>
+<p><b>How</b><b class="ui">Processes</b> in the menu; right-click a row to see what you can do.</p>
+</div>
+<!--fig:processes-menu|265,0,620,1009|-|The right-click menu of a row|Right-click a row.-->
+<p>Programs are grouped into Apps, Background processes and Windows processes. The arrow before a name shows its individual processes. A leaf in the Status column means Efficiency mode. Invisible control characters in names are replaced with visible marks.</p>
+<p>Command buttons: <b class="ui">Run new task</b>, <b class="ui">Who's using a file</b> (pick a file to see who has it open, for files you can't delete), <b class="ui">End task</b>, <b class="ui">Restart task</b>, <b class="ui">Efficiency mode</b>, <b class="ui">Export CSV</b> and <b class="ui">View</b>. Exports go to Documents by default.</p>
+<ul>
+<li>Right-click also offers <b class="ui">Switch to</b>, <b class="ui">Create memory dump file</b> (saves the program's memory for developers; the file can be large and may contain passwords), <b class="ui">Go to details</b>, <b class="ui">Open file location</b>, <b class="ui">Search online</b> and <b class="ui">Properties</b>.</li>
+<li>The <b class="ui">Resource values</b> items switch memory, disk and network between percentages and values.</li>
+<li>Power usage (estimate) is a level worked out from CPU, GPU and disk, not measured watts.</li>
+<li>Network percentages count physical adapters only; "—" means it can't be worked out.</li>
+</ul>
+<!--fig:processes-columns|500,110,720,870|784,142,430,826|The column list shown by right-clicking a header|Right-click a header to choose columns or move them left and right.-->
+<!--fig:run-new|504,310,610,380|-|The Create new task window|<b class="ui">Run new task</b>: type a program, folder, document or web address. Tick the administrator box only if it needs those rights.-->
+
+<h3 id="copy">3.1 Copy, full text</h3>
+<div class="how">
+<p><b>What</b>Copy names, paths and command lines instead of typing them.</p>
+<p><b>How</b>Right-click a row → <b class="ui">Copy ▸</b> → <b class="ui">Name</b>, <b class="ui">PID</b>, <b class="ui">Path</b>, <b class="ui">Command line</b> or <b class="ui">Whole row</b>.</p>
+</div>
+<!--fig:processes-copy|270,250,640,320|446,322,420,204|The Copy submenu|The <b class="ui">Copy ▸</b> items.-->
+<ul>
+<li><kbd>Ctrl</kbd>+<kbd>C</kbd> copies the selected rows, with tabs between columns so they paste into a spreadsheet.</li>
+<li>Point at a cut-off cell to read all of it.</li>
+<li><b class="ui">View full command line</b> appears when the command line can be read.</li>
+</ul>
+<!--fig:command-line|504,370,610,260|-|The full command line window|<b class="ui">View full command line</b>.-->
+<div class="box warn"><p>Command lines may contain passwords or keys. Check before you paste them to someone.</p></div>
+
+<h3 id="freeze">3.2 Hold the screen still</h3>
+<div class="how">
+<p><b>What</b>Stop the list from jumping while you aim at a row.</p>
+<p><b>How</b>Hold <kbd>Ctrl</kbd>; release to continue.</p>
+</div>
+<!--fig:processes-frozen|-|1344,938,248,36|The paused notice at the bottom right while Ctrl is held|The bottom right shows that updates are paused.-->
+<p>Only the screen stops; recording goes on. Switching to another window releases it too.</p>
+
+<h3 id="slow">3.3 Why the PC is slow</h3>
+<div class="how">
+<p><b>What</b>One line that says what is full and who uses most of it.</p>
+<p><b>How</b>Nothing to set up. It appears at the top of Processes and Performance; click it to jump there.</p>
+</div>
+<!--fig:slow-line|265,56,1332,300|276,66,1309,38|The line at the top of Processes saying how much memory is left|Click the line to jump to the program.-->
+<p>You normally don't see it. It appears after one of these lasts about 5 seconds and goes about 5 seconds after it ends. With several at once, only the first is shown.</p>
+<table>
+<tr><th>What is tight</th><th>When it appears</th></tr>
+<tr><td>Memory</td><td>92% or more in use</td></tr>
+<tr><td>CPU</td><td>90% utilization or more</td></tr>
+<tr><td>Disk</td><td>A disk 95% busy or more</td></tr>
+<tr><td>CPU performance limit</td><td>CPU at 40% or more while Windows reports a limit under 80%</td></tr>
+</table>
+<p>It works whether or not <a href="#alerts">alerts</a> are on. It doesn't judge while updates are paused.</p>
+
+<h3 id="curve">3.4 One program's graph</h3>
+<div class="how">
+<p><b>What</b>Watch how one program's CPU, memory, disk, network and GPU change.</p>
+<p><b>How</b>On Processes or Details, right-click → <b class="ui">View this program's graph</b>.</p>
+</div>
+<!--fig:process-curve|265,180,1332,808|276,792,1309,184t;1430,802,142,34l|Five small graphs below the list, with Pin and Close|-->
+<ol class="legend">
+<li>Five graphs; processes of the same program are added together.</li>
+<li><b class="ui">Pin</b> keeps recording it and lists it at the top. <b class="ui">Close</b> hides the graphs.</li>
+</ol>
+<p>Recording starts when you open or pin the graph, keeps at most 30 minutes in memory, and is lost when the program closes. An unpinned graph records only while you are on Processes or Details.</p>
+<!--fig:process-pinned|265,118,1332,300|276,176,1309,80|Two pinned programs at the top of the list|Pinned programs stay at the top whatever the sort order.-->
+<p>To <b>unpin</b>, choose <b class="ui">Unpin</b> in its graph, or <b class="ui">Remove</b> under <b class="ui">Settings → Pinned programs</b>. Pinning goes by file path, so programs whose path can't be read can't be pinned.</p>
+<!--fig:settings-pinned|265,560,1332,305|286,752,1290,96|The list of pinned programs in Settings, each with a Remove button|<b class="ui">Settings → Pinned programs</b>.-->
+
+<h3 id="signature">3.5 Digital signatures</h3>
+<div class="how">
+<p><b>What</b>See whether a program is signed and whether the signature checks out.</p>
+<p><b>How</b>A tick in the <b class="ui">Publisher</b> column means verified. For the result of each, right-click a header and tick <b class="ui">Signature</b>.</p>
+</div>
+<!--fig:signature|265,56,1332,560|628,124,232,484;866,124,130,484|The Publisher and Signature columns|-->
+<ol class="legend">
+<li><b>Publisher</b>: a tick means verified, and the name is the signer's (if the signer can't be read, it is the company name written in the file, and pointing at it says the signature is verified). Without a tick it is only what the file says about itself, which anyone can write.</li>
+<li><b>Signature</b>: the result of the check.</li>
+</ol>
+<table>
+<tr><th>Signature says</th><th>Meaning</th></tr>
+<tr><td>Verified</td><td>The signature checks out, including Windows' own system files</td></tr>
+<tr><td>Unsigned</td><td>No signature. Not necessarily a problem (this program is unsigned too)</td></tr>
+<tr><td>Failed verification</td><td>Signed, but the file may have been changed, or the certificate isn't trusted or was revoked</td></tr>
+<tr><td>Can't read</td><td>The file can't be opened</td></tr>
+<tr><td>Not checked (network location)</td><td>Files on network drives aren't checked</td></tr>
+</table>
+<ul>
+<li>The check uses only what is already on the PC and <b>doesn't go online</b>, so a later revocation may not show.</li>
+<li>A valid signature says who signed it and that it wasn't changed, not that the program is safe.</li>
+</ul>
+
+<h3 id="origin">3.6 How was this started</h3>
+<div class="how">
+<p><b>What</b>Find out what may have started a program and whether it crashed recently.</p>
+<p><b>How</b>On Processes or Details, right-click → <b class="ui">How was this started</b>.</p>
+</div>
+<!--fig:origin|535,277,548,447|-|The How was this started window|<b class="ui">Copy</b> it to show someone.-->
+<ul>
+<li><b>Parent program</b> and <b>service</b>: what opened it, and whether it is a Windows service.</li>
+<li><b>Startup apps and scheduled tasks</b>: matched by file path only, so "may have started it".</li>
+<li><b>Crashes in the last 30 days</b> of the same file name, which may include another program with that name.</li>
+<li>Some items may be incomplete without administrator permission.</li>
+</ul>
+
+<h3 id="efficiency">3.7 Always use Efficiency mode in background</h3>
+<div class="how">
+<p><b>What</b>For chosen programs: use less while you aren't looking at them, and try to restore them when you switch back.</p>
+<p><b>How</b>Right-click a row → tick <b class="ui">Always use Efficiency mode in background</b> (again to remove).</p>
+</div>
+<!--fig:settings-background|265,790,1332,222|286,828,1289,96;286,932,1289,76|The background Efficiency mode section in Settings|-->
+<ol class="legend">
+<li><b>List</b>: the programs you ticked; <b class="ui">Remove</b> takes one off.</li>
+<li><b class="ui">Only on battery</b>: does nothing on AC power and tries to restore what it turned on.</li>
+</ol>
+<div class="box warn"><p><b>It works only while Task Manager TM is open</b> (minimized or in the tray counts). On a normal close it tries to restore what it turned on itself. If it is force-closed or crashes it can't; turn <b class="ui">Efficiency mode</b> off yourself or restart that program.</p></div>
+<p>Programs Windows doesn't let you change (for example ones running as administrator) are not affected, and may not be restorable. Efficiency mode you turned on yourself is left alone.</p>
+
+<h2 id="performance">4&ensp;Performance</h2>
+<div class="how">
+<p><b>What</b>Graphs of how busy each part of the PC is.</p>
+<p><b>How</b><b class="ui">Performance</b> in the menu; click a card to see that part.</p>
+</div>
+<!--fig:performance-cpu|265,56,1332,1180|286,132,1292,238l;1108,394,462,42l;286,1074,1290,152l|The CPU graph with the cards, time range and busiest programs marked|-->
+<ol class="legend">
+<li><b>Cards</b>: CPU, memory, each disk and network adapter, GPU, NPU if present, battery if present.</li>
+<li><b>Time range</b>: 60 seconds, 30 minutes, 24 hours, 7 days, 30 days.</li>
+<li><b>Busiest programs</b> for what you are looking at.</li>
+</ol>
+<p>The buttons above copy the values as text, open Resource Monitor, show network details and change the view.</p>
+
+<h3 id="cards">4.1 Cards: hide and reorder</h3>
+<div class="how">
+<p><b>What</b>Hide cards you don't need and move the ones you watch to the front.</p>
+<p><b>How</b>Right-click a card → <b class="ui">Hide</b>, <b class="ui">Move up</b>, <b class="ui">Move down</b>.</p>
+</div>
+<!--fig:card-menu|700,128,620,360|832,196,320,128|The right-click menu of a disk card|The card menu.-->
+<p>To bring them back, right-click the graph (or choose <b class="ui">View</b>) → <b class="ui">Show hidden devices</b>. The last card can't be hidden.</p>
+<!--fig:graph-menu|870,228,360,772|886,790,322,32|The graph's right-click menu with Show hidden devices marked|Right-click the graph to change it, bring back cards, open the mini view and more.-->
+
+<h3 id="cpu">4.2 CPU, power, cores</h3>
+<div class="how">
+<p><b>What</b>How busy and fast the processor is, how many watts it uses, and whether it is throttled.</p>
+<p><b>How</b>Click the <b class="ui">CPU</b> card; <b class="ui">Per CPU</b> at the top right shows each core.</p>
+</div>
+<!--fig:performance-cpu-detail|265,378,1332,1015|590,998,90,56t;296,1308,240,22r|Figures below the CPU graph with power and performance limit marked|-->
+<ol class="legend">
+<li><b>Power</b>: watts used by the whole processor. A tall window also shows a power graph.</li>
+<li><b>Performance limit</b>: how far Windows lets the processor run, as a share of base speed; under 100% means throttled.</li>
+</ol>
+<!--fig:performance-logical|265,378,1332,690|1452,396,100,34t;548,540,190,30l|A small graph per logical processor with a tooltip|-->
+<ol class="legend">
+<li>Choose <b class="ui">Per CPU</b>.</li>
+<li>Point at a box for its number, utilization and current speed.</li>
+</ol>
+<p>Some PCs don't report power; it shows "—". Neither value needs administrator permission.</p>
+
+<h3 id="disk">4.3 Disk space and temperature</h3>
+<div class="how">
+<p><b>What</b>Free space per drive letter and drive temperature.</p>
+<p><b>How</b>See the card; click a disk card for details.</p>
+</div>
+<!--fig:performance-disk|265,128,1332,1165|818,190,222,24b;818,230,52,30l;292,1230,1250,50t|A disk card and details with free space and temperature marked|-->
+<ol class="legend">
+<li><b>Free of total</b>, with a bar for the share used.</li>
+<li><b>Temperature</b>: "—" if unreadable. Checked every 30 seconds while visible.</li>
+<li>The list below has them too.</li>
+</ol>
+<ul>
+<li>Sleeping drives aren't woken up; they show as asleep.</li>
+<li>A hard disk is asked for its temperature only if it was read or written in the last 30 seconds.</li>
+<li>Locked BitLocker drives show as locked; empty card readers aren't listed.</li>
+<li>To be warned when space runs low, see <b class="ui">Free disk space below</b> under <a href="#alerts">Alerts</a>.</li>
+</ul>
+
+<h3 id="other">4.4 Memory, network, GPU</h3>
+<!--fig:performance-memory|265,378,1332,362|-|Memory graph and composition|Memory: use and composition.-->
+<!--fig:performance-network|265,378,1332,350|-|Send and receive graph|Network: send and receive. Virtual adapters aren't added to the total when there is a physical one.-->
+<!--fig:performance-gpu|265,378,1332,394|-|A small graph per GPU engine|GPU: engines, dedicated and shared memory, temperature if provided.-->
+<!--fig:performance-gpu-asleep|265,262,1332,505|-|A sleeping discrete GPU|A sleeping discrete GPU is shown as asleep and isn't woken up.-->
+
+<h3 id="battery">4.5 Battery</h3>
+<div class="how">
+<p><b>What</b>Charge left, watts in or out, and how worn the battery is.</p>
+<p><b>How</b>Click the <b class="ui">Battery</b> card. <b>Without a battery there is no card.</b></p>
+</div>
+<!--fig:performance-battery|265,262,1332,1010|1067,273,247,97;286,444,1290,442;286,1222,1290,40|The battery card and details|-->
+<ol class="legend">
+<li><b>Card</b>: percentage, charging or discharging watts, time left.</li>
+<li><b>Graphs</b>: charge level, and watts below it. <b>Charging is green, discharging is blue.</b></li>
+<li><b>Design capacity, full charge capacity, cycle count</b>: the further full charge falls below design, the older the battery.</li>
+</ol>
+<p>The battery has 60-second and 30-minute graphs only.</p>
+
+<h2 id="long">5&ensp;Looking back</h2>
+<h3 id="min30">The last 30 minutes</h3>
+<div class="how">
+<p><b>What</b>The PC stuttered a moment ago: who was busy then?</p>
+<p><b>How</b>On Performance choose <b class="ui">30 minutes</b> and click that moment; <b class="ui">Clear</b> returns to now.</p>
+</div>
+<!--fig:performance-30min|265,378,1332,612|1110,396,96,34t;286,742,1292,228l|The 30-minute graph with the busiest programs of the clicked moment|-->
+<ol class="legend">
+<li>Choose <b class="ui">30 minutes</b>.</li>
+<li>Click a moment to list the busiest programs then. Processes of one program are combined; the number in brackets is how many.</li>
+</ol>
+<p>This graph has one point per second and covers only the current run. What is listed depends on the card:</p>
+<table>
+<tr><th>Card</th><th>A moment lists</th></tr>
+<tr><td>CPU, memory</td><td>Most CPU and memory</td></tr>
+<tr><td>Disk</td><td>Most reading and writing (all disks)</td></tr>
+<tr><td>Network</td><td>Most sent and received (all adapters)</td></tr>
+<tr><td>GPU</td><td>Busiest on the GPU</td></tr>
+</table>
+<!--fig:performance-30min-disk|265,128,1332,1105|806,134,248,126b;1396,1017,170,34l|The disk card's 30-minute graph with the busiest programs|-->
+<ol class="legend">
+<li>Click the disk card first, then a moment.</li>
+<li><b class="ui">Export</b> saves that moment as CSV; <b class="ui">Clear</b> returns to now.</li>
+</ol>
+<h3 id="days">Earlier days</h3>
+<div class="how">
+<p><b>What</b>What was the PC doing last night or last week?</p>
+<p><b>How</b>Choose <b class="ui">24 hours</b>, <b class="ui">7 days</b> or <b class="ui">30 days</b>; click the graph for averages and busiest programs of that period, and <b class="ui">Export</b> to save it.</p>
+</div>
+<!--fig:performance-24h|265,378,1332,322|566,468,311,158;1138,468,156,158;298,658,700,30l|The 24-hour graph with shading for sleep and gaps without records|-->
+<ol class="legend">
+<li><b>Shading</b>: the PC was asleep.</li>
+<li><b>Gap</b>: point at it to see why: PC off, recording paused, TM not running, or no records.</li>
+<li>The line below says when history starts.</li>
+</ol>
+<!--fig:performance-24h-off|930,440,480,200|-|Pointing at a gap: the PC was off|The PC was off.-->
+<!--fig:performance-24h-paused|780,440,480,200|-|Pointing at a gap: recording was paused|Recording was paused.-->
+<!--fig:performance-24h-closed|1150,440,430,200|-|Pointing at a gap: TM was not running|TM wasn't running.-->
+<!--fig:performance-24h-network|265,384,1332,705|1404,873,135,34|The 24-hour network graph with the busiest programs of a period|-->
+<ul>
+<li>Exports go to Documents by default, as <code>History.csv</code>.</li>
+<li>Busiest programs for disk, network and GPU are recorded from 1.1.1 on.</li>
+<li>One record a minute while the program is open, kept for 30 days (at most 64 MB).</li>
+<li>The X button closes the program and stops recording. To keep recording, leave it open or in the tray.</li>
+<li>Multi-day history holds whole-PC totals: not per disk or adapter, only the busiest GPU, no NPU. It also keeps the names of the busiest programs each minute.</li>
+<li>"PC off" comes from the Windows event log, which is only read.</li>
+</ul>
+
+<h2 id="pages">6&ensp;Other pages</h2>
+<h3 id="history">6.1 App history</h3>
+<p><b>What:</b> CPU time and network use added up per program.</p>
+<!--fig:history|265,56,1332,890|-|The App history page|-->
+<ul>
+<li>Only Store apps are listed unless you turn on <b class="ui">Show history for all processes</b> in Settings.</li>
+<li>CPU time comes from Windows' own records for the last 30 days. Programs started from a Store app are counted under that app.</li>
+<li><b class="ui">Delete usage history</b> resets the totals.</li>
+</ul>
+<h3 id="startup">6.2 Startup apps</h3>
+<p><b>What:</b> manage programs that start with Windows.</p>
+<!--fig:startup|265,56,1332,600|-|The Startup apps page|-->
+<ul>
+<li>Select a row and choose <b class="ui">Disable</b> or <b class="ui">Enable</b>. Items for all users need administrator permission. Disabling doesn't uninstall.</li>
+<li>Some Store apps can only be changed in Windows Settings, which is opened for you.</li>
+<li>Startup impact needs administrator permission: <b class="ui">Read startup impact</b>.</li>
+</ul>
+<h3 id="users">6.3 Users</h3>
+<p><b>What:</b> what each signed-in user is using; expand a user to see their programs.</p>
+<!--fig:users|265,56,1332,600|-|The Users page|-->
+<p><b class="ui">Disconnect</b> and <b class="ui">Manage user accounts</b> are above; right-click also offers Connect, Sign out, Send message and Switch user. Signing someone out loses their unsaved work.</p>
+<h3 id="details">6.4 Details</h3>
+<p><b>What:</b> PID, account, architecture and more for every process.</p>
+<!--fig:details|265,56,1332,920|-|The Details page|Processes with the same file name are grouped. Right-click a header to choose columns.-->
+<!--fig:details-menu|265,56,900,944|-|The right-click menu on Details|Right-click: end process tree, set priority, set affinity, analyze wait chain, copy. Risky actions ask first.-->
+<h3 id="services">6.5 Services</h3>
+<p><b>What:</b> see Windows services and start or stop them.</p>
+<!--fig:services|265,56,1332,840|395,603,300,40|The Services page with Recent stops and crashes marked|-->
+<p><b class="ui">Start</b>, <b class="ui">Stop</b> and <b class="ui">Restart</b> usually need administrator permission. <b class="ui">Open Services</b> opens the Windows tool. Don't stop a service you don't recognise.</p>
+<p><b class="ui">Recent stops and crashes</b> lists up to 20 events from the last 30 days. Some PCs don't record normal stops, so an empty list doesn't prove it never stopped.</p>
+<!--fig:service-events|535,364,548,272|-|The recent stops and crashes window|-->
+<div class="box warn"><p>After you approve the Windows prompt, the helper <code>tm-admin.exe</code> stays and <b>closes after 5 minutes with nothing to do</b> (or when Task Manager TM closes). While it runs, administrator actions, including ones AI tools ask for, <b>don't show the Windows prompt again</b>. Afterwards you are asked again. To give up the permission at once, close Task Manager TM. The 5 minutes don't apply if you opened the whole program with <b class="ui">Run as administrator</b>.</p></div>
+<h3 id="connections">6.6 Connections</h3>
+<p><b>What:</b> which program has which port open, and where it connects.</p>
+<!--fig:connections|265,56,1332,870|-|The Connections page|-->
+<p>Type <code>8080</code> in the search box to find a port (<code>:8080</code> on Processes and Details). Right-click to go to details or end the task.</p>
+<h3 id="localai">6.7 Local AI</h3>
+<p><b>What:</b> memory, GPU, NPU and ports used by programs that run AI models on this PC.</p>
+<!--fig:ai|265,56,1332,660|-|The Local AI page|-->
+<p>This page only shows information. It isn't the same as the <a href="#ai">AI connection</a>.</p>
+
+<h2 id="sleep">7&ensp;What keeps the PC awake</h2>
+<div class="how">
+<p><b>What</b>The PC won't sleep or the screen stays on: who is asking?</p>
+<p><b>How</b><b class="ui">View</b> on Processes or Details (right-click the graph on Performance) → <b class="ui">What's keeping the PC awake</b> → <b class="ui">Yes</b> at the Windows prompt.</p>
+</div>
+<!--fig:view-menu|900,56,697,290|1190,278,392,34|The View menu with What's keeping the PC awake marked|At the bottom of the <b class="ui">View</b> menu.-->
+<!--fig:power-requests|504,340,610,320|-|The result window|The kind of request, the program and its reason.-->
+<p>This needs administrator permission and is checked only when you ask.</p>
+
+<h2 id="tray">8&ensp;Tray icon and mini view</h2>
+<h3 id="trayicon">Tray icon</h3>
+<p>While the program is open, a tray icon draws current usage, CPU by default; change it under <b class="ui">Settings → Tray icon bar</b>. Click it to bring the window back; right-click to restore, keep on top or close.</p>
+<!--fig:settings-tray|265,218,1332,540|286,592,1289,70|The tray icon bar option in Settings|-->
+<p>To keep recording in the background, turn on <b class="ui">Hide when minimized</b> and minimize the window.</p>
+<h3 id="mini">Mini view</h3>
+<div class="how">
+<p><b>What</b>A small box for the corner of the screen.</p>
+<p><b>How</b><b class="ui">Open mini view</b> under <b class="ui">Settings</b>, or right-click a performance graph → <b class="ui">Mini view</b>.</p>
+</div>
+<div class="pair">
+<!--fig:mini|-|-|The mini view with current usage, busiest and pinned programs|The mini view.-->
+<!--fig:summary|-|-|Graph summary view with a single graph|Graph summary view.-->
+</div>
+<ul>
+<li>Drag to move it; double-click to return to the main window.</li>
+<li>Right-click to choose what it shows; the top 3 programs and pinned programs are off by default.</li>
+<li>Right-click also has keep on top, open the main window and close.</li>
+</ul>
+
+<h2 id="alerts">9&ensp;Alerts</h2>
+<div class="how">
+<p><b>What</b>Get told when the PC is too busy, short of memory or nearly out of disk space. Off by default.</p>
+<p><b>How</b><b class="ui">Settings</b> → turn on <b class="ui">Alert me when a limit is passed</b>.</p>
+</div>
+<!--fig:settings-alerts|265,390,1332,556|286,866,1288,74|The Alerts section with Free disk space below marked|Shown turned on.-->
+<ul>
+<li><b class="ui">Free disk space below</b> is off by default and has to be set separately.</li>
+<li>Disk space is checked about every 30 seconds and must be low twice in a row.</li>
+<li>Each limit can be off; choose how long it must last: 10 or 30 seconds, 1 or 5 minutes.</li>
+<li>An alert appears at the top of the window, with a Windows notification.</li>
+<li>No alerts while the program is closed or updates are paused.</li>
+</ul>
+<h3 id="alertbar">9.1 Alert bar buttons</h3>
+<!--fig:alert-bar|265,56,1332,150|892,73,326,32b;1226,73,345,32b|The alert bar and its buttons|-->
+<ol class="legend">
+<li>For alerts about one program: <b class="ui">Efficiency mode</b>, <b class="ui">End task</b> (unsaved work is lost) and <b class="ui">Don't alert for this program</b>.</li>
+<li><b class="ui">Past alerts</b>, <b class="ui">View</b> (jump to the program or card) and <b class="ui">OK</b>.</li>
+</ol>
+<p>To get an ignored program back, choose <b class="ui">Remove</b> under <b class="ui">Settings → Ignored programs</b>.</p>
+<!--fig:settings-ignored|265,948,1332,248|286,1031,1290,160|Ignored programs and Past alerts in Settings|Remove ignored programs here.-->
+<h3 id="past">9.2 Past alerts</h3>
+<p><b class="ui">Past alerts</b> on the alert bar, or <b class="ui">Settings → Past alerts → View</b>. Kept for 30 days (at most 2000).</p>
+<!--fig:past-alerts|532,318,553,365|-|The list of past alerts|Newest first.-->
+<p>Graphs carry a small mark where there was an alert; point at it to read it.</p>
+<!--fig:performance-24h-marks|265,384,1332,320|1062,468,424,20|Alert marks above the 24-hour graph|The small squares are alerts.-->
+<h3 id="lowmem">When memory is nearly gone</h3>
+<p><code>tm.exe /lowmemory</code> opens a compact window listing running apps so you can end some.</p>
+<!--fig:low-memory|-|-|The compact low-memory window|When memory is fine again, the title says so.-->
+
+<h2 id="settings">10&ensp;Settings and About</h2>
+<!--fig:settings|265,56,1332,930|-|The top half of the Settings page|<b class="ui">Settings</b> at the bottom left. Scroll for more.-->
+<table>
+<tr><th>Section</th><th>Items</th></tr>
+<tr><td>General</td><td>Default start page; real time update speed (High 0.5 s, Normal 1 s, Low 4 s, Paused)</td></tr>
+<tr><td>Window management</td><td>Always on top, minimize on use, hide when minimized, tray icon only when hidden, tray icon bar, shortcut to show the window</td></tr>
+<tr><td>Mini view</td><td>Keep on top, what it shows, pinned programs</td></tr>
+<tr><td>Background Efficiency mode</td><td>Your list and Only on battery (<a href="#efficiency">3.7</a>)</td></tr>
+<tr><td>Other options</td><td>Full account name, history for all processes, ask before Efficiency mode, confirm before ending</td></tr>
+<tr><td>Appearance</td><td>Light, dark or system theme; language (<a href="#language">1.1</a>)</td></tr>
+<tr><td>Alerts</td><td><a href="#alerts">Alerts</a></td></tr>
+<tr><td>AI connection</td><td><a href="#ai">AI connection</a></td></tr>
+<tr><td>Reset settings</td><td>Reset all settings to default</td></tr>
+<tr><td>Help and about</td><td>Below</td></tr>
+</table>
+<p>While <b class="ui">Paused</b>, nothing is recorded; <kbd>F5</kbd> refreshes once. <code>tm.exe --version</code> prints the version. The shortcut to show the window isn't set by default; it needs Ctrl, Alt or the Windows key, can't be <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>, and works only while the program is open.</p>
+<h3 id="about">Help and about</h3>
+<!--fig:settings-about|265,465,1332,505|1391,511,164,40l;1402,594,153,40l;1385,710,170,40l;1415,826,140,40l;1417,909,138,40l|The Help and about section|At the bottom of Settings.-->
+<ol class="legend">
+<li><b class="ui">Open user guide</b> (<kbd>F1</kbd>): opens this guide from your PC; works offline.</li>
+<li><b class="ui">See what's new</b>: jumps to the list of changes.</li>
+<li><b class="ui">Copy version info</b>: for reporting a problem; your user name in the path is masked.</li>
+<li><b class="ui">Copy address</b>: copies the project address. The program doesn't go online.</li>
+<li><b class="ui">View licenses</b>: the open source packages used.</li>
+</ol>
+
+<h2 id="ai">11&ensp;AI connection</h2>
+<div class="how">
+<p><b>What</b>Let AI tools such as Claude Code or Codex look at this PC through Task Manager TM and, when you ask, end programs or control services. <b>Off by default.</b></p>
+<p><b>How</b>Settings → <b class="ui">Let AI tools use Task Manager TM</b>.</p>
+</div>
+<!--fig:settings-ai|265,190,1332,828|286,225,1288,118;286,352,1288,408;286,767,1288,74;1397,954,157,38l|The AI connection section: main switch, permissions, ask-first and the copy command|Shown turned on.-->
+<ol class="legend">
+<li>Turn it on so AI tools can connect.</li>
+<li>What AI may do (table below).</li>
+<li><b class="ui">Ask me before AI changes anything</b>.</li>
+<li><b class="ui">Copy command</b> and paste it into a command line (Claude Code). For other tools choose <b class="ui">Open guide</b>.</li>
+</ol>
+<table>
+<tr><th>Switch</th><th>When on, AI can</th><th>When off</th></tr>
+<tr><td><b class="ui">See how the computer is doing</b></td><td>Look at processes, performance, history, ports, services, startup items</td><td>Can't be turned off by itself</td></tr>
+<tr><td><b class="ui">End programs and change priority</b></td><td>End programs and change priority</td><td>Look only</td></tr>
+<tr><td><b class="ui">Control services</b></td><td>Start, stop, restart services</td><td>Look only</td></tr>
+<tr><td><b class="ui">Change startup items</b></td><td>Enable or disable startup items</td><td>Look only</td></tr>
+<tr><td><b class="ui">Show AI command lines and window titles</b></td><td>Read command lines and window titles</td><td>AI is told they aren't shared</td></tr>
+</table>
+<ul>
+<li>The switches appear once the connection is on. All are on for new installations and after an upgrade.</li>
+<li>If AI asks for something you turned off, nothing is done and it is told where to turn it on. The same if you turn it off while AI is waiting for your confirmation.</li>
+<li><b class="ui">Ask me before AI changes anything</b>: when on, you confirm every end, priority, service or startup change in the program. If you don't, nothing happens. <b>On for new installations; upgrades keep your setting.</b> When off, changes are made directly, except that system-critical processes and realtime priority always ask.</li>
+<li>Keep Task Manager TM open while using AI tools (minimized or in the tray is fine). The bottom left shows <b class="ui">AI connected</b>, meaning it is waiting for tools, not that one has connected.</li>
+<li>Replies to AI tools are in Traditional Chinese even with the English interface; your AI tool can translate them. Confirmation windows follow the display language.</li>
+</ul>
+<div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, or the helper is still running after you approved a prompt, actions AI asks for don't show the Windows prompt. Turn the switch off when you aren't using AI.</p></div>
+
+<h2 id="keys">12&ensp;Keyboard shortcuts</h2>
+<table>
+<tr><th>Keys</th><th>Action</th></tr>
+<tr><td><kbd>F1</kbd></td><td>Open this guide</td></tr>
+<tr><td>Hold <kbd>Ctrl</kbd></td><td>Hold the screen still</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd></td><td>Copy selected rows, performance values or search text</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Go to the search box</td></tr>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>Move the selection (with <kbd>Shift</kbd> to select more)</td></tr>
+<tr><td><kbd>PageUp</kbd> <kbd>PageDown</kbd></td><td>Move one page</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all</td></tr>
+<tr><td><kbd>→</kbd> <kbd>←</kbd> <kbd>Enter</kbd></td><td>Expand or collapse</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Clear the selection</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>End task</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>F10</kbd> or Menu key</td><td>Right-click menu</td></tr>
+<tr><td><kbd>F5</kbd></td><td>Refresh now</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd> (with <kbd>Shift</kbd> back)</td><td>Next or previous page</td></tr>
+<tr><td><kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd>, <kbd>Alt</kbd>+<kbd>0</kbd></td><td>Go to a page, Settings</td></tr>
+<tr><td><kbd>Alt</kbd>+letter</td><td>Press a command button (hold <kbd>Alt</kbd> to see the letters)</td></tr>
+</table>
+
+<h2 id="faq">13&ensp;Questions</h2>
+<details><summary>Some programs show no data, or administrator permission is required</summary><p>Choose <b class="ui">Run as administrator</b> at the bottom left and approve the Windows prompt. Without an administrator password, everything else still works.</p></details>
+<details><summary>Disabling or stopping something shows a Windows prompt</summary><p>That action needs administrator permission. If you select <b class="ui">No</b>, nothing changes.</p></details>
+<details><summary>There is a gap or shading in a graph</summary><p>Shading is sleep. Point at a gap to see why. See <a href="#long">Looking back</a>.</p></details>
+<details><summary>A card is missing</summary><p>It may be hidden: right-click the graph → <b class="ui">Show hidden devices</b>.</p></details>
+<details><summary>Numbers differ a little from the built-in Task Manager</summary><p>Sampling times and methods differ. Some percentages and power usage are estimates.</p></details>
+<details><summary>How do I change the language?</summary><p><b class="ui">Settings → Language</b> (in Chinese: 設定 → 語言). See <a href="#language">1.1</a>.</p></details>
+<details><summary>How do I restore the settings?</summary><p><b class="ui">Reset settings</b> on the Settings page.</p></details>
+<details><summary>Why does a temperature show "—" or asleep?</summary><p>"—" means it can't be read: the drive or GPU doesn't provide it, or a hard disk had no activity for 30 seconds. Sleeping drives and GPUs aren't woken up.</p></details>
+<details><summary>Who do I contact about a problem?</summary><p>Use <b class="ui">Copy version info</b> and give it, with a description, to your IT team or whoever gave you the installer.</p></details>
+<details><summary>Antivirus blocked or removed the program</summary><p>Give the note for IT on the release page (<code>IT-notes-zh-TW.md</code>, in Chinese) to your IT team. Don't turn antivirus off yourself.</p></details>
+
+<h2 id="limits">14&ensp;What it can't do</h2>
+<ul>
+<li>No CPU temperature or fan speed (Windows doesn't give them to ordinary programs).</li>
+<li>No watts per program.</li>
+<li>It can't take over <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> from the built-in Task Manager.</li>
+<li>Multi-day history isn't per disk, adapter or GPU, and has no NPU or battery.</li>
+<li>A program's graph covers only 30 minutes and is lost when you close.</li>
+<li>While closed it doesn't record, alert or apply background Efficiency mode.</li>
+<li>Signatures aren't checked online, and files on network drives aren't checked.</li>
+<li>The installer isn't code signed, so Windows may say the publisher is unknown.</li>
+<li>It shows this PC only.</li>
+<li>The interface is available in English and Traditional Chinese only.</li>
+</ul>
+</main>
+</div>
+<dialog id="viewer" aria-label="Enlarged picture">
+<div class="bar"><button type="button" data-act="size">Actual size</button><button type="button" data-act="close">Close</button></div>
+<img alt="">
+</dialog>
+<script>
+(function () {
+  var viewer = document.getElementById("viewer");
+  var big = viewer.querySelector("img");
+  var sizeButton = viewer.querySelector('[data-act="size"]');
+  document.querySelectorAll(".zoom").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var small = button.querySelector("img");
+      big.src = small.src;
+      big.alt = small.alt;
+      viewer.classList.remove("full");
+      sizeButton.textContent = "Actual size";
+      viewer.showModal();
+    });
+  });
+  viewer.addEventListener("click", function (event) {
+    if (event.target === sizeButton) {
+      var full = viewer.classList.toggle("full");
+      sizeButton.textContent = full ? "Fit to screen" : "Actual size";
+    } else if (event.target === viewer || event.target === big || event.target.dataset.act === "close") {
+      viewer.close();
+    }
+  });
+  // Open every answer while printing.
+  var closed = [];
+  window.addEventListener("beforeprint", function () {
+    closed = Array.prototype.slice.call(document.querySelectorAll("details:not([open])"));
+    closed.forEach(function (d) { d.open = true; });
+  });
+  window.addEventListener("afterprint", function () {
+    closed.forEach(function (d) { d.open = false; });
+  });
+  document.querySelectorAll(".cmd").forEach(function (box) {
+    var pre = box.querySelector("pre");
+    var button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Copy";
+    box.insertBefore(button, pre);
+    function select() {
+      var range = document.createRange();
+      range.selectNodeContents(pre);
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = "Selected, press Ctrl+C";
+    }
+    button.addEventListener("click", function () {
+      if (!navigator.clipboard) { select(); return; }
+      navigator.clipboard.writeText(pre.textContent).then(function () {
+        button.textContent = "Copied";
+        setTimeout(function () { button.textContent = "Copy"; }, 2000);
+      }, select);
+    });
+  });
+})();
+</script>
+</body>
+</html>

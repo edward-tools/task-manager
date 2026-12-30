@@ -3,9 +3,9 @@
 use std::io::{Cursor, Read};
 
 use mkmsi::{
-    DOCUMENTS, EXECUTABLES, Input, MANUALS, PRODUCT_NAME, Source, Version, agent_component_id,
-    build, component_id, docs_component_id, package_code, product_code, read_stream,
-    table_stream_name, upgrade_code,
+    DOCUMENTS, EXECUTABLES, Input, MANUALS, OPTIONAL_DOCUMENTS, OPTIONAL_MANUALS, PRODUCT_NAME,
+    Source, Version, agent_component_id, build, component_id, docs_component_id, package_code,
+    product_code, read_stream, table_stream_name, upgrade_code,
 };
 use msi::{CodePage, Package, Select, Value};
 
@@ -157,7 +157,7 @@ fn package_tables() {
     assert_eq!(property(p, "REBOOT").as_deref(), Some("ReallySuppress"));
     assert_eq!(
         property(p, "SecureCustomProperties").as_deref(),
-        Some("NEWERVERSIONDETECTED;OLDERVERSIONFOUND")
+        Some("NEWERVERSIONDETECTED;OLDERVERSIONFOUND;TMLANG;TMLANGSAVED")
     );
 
     let directories = rows(p, "Directory");
@@ -169,12 +169,12 @@ fn package_tables() {
 
     // 每個元件（資料夾）：KeyPath 是自己的 HKCU 值（ICE38），資料夾有 RemoveFile（ICE64）。
     let components = rows(p, "Component");
-    assert_eq!(components.len(), 3);
+    assert_eq!(components.len(), 5);
     let registry = rows(p, "Registry");
-    assert_eq!(registry.len(), 3);
+    assert_eq!(registry.len(), 5);
     assert!(registry.iter().all(|r| r[1] == "1"), "只能寫 HKCU");
     let removes = rows(p, "RemoveFile");
-    for component in &components {
+    for component in components.iter().filter(|c| !c[0].starts_with("lang_")) {
         assert_eq!(component[3], "260");
         assert_eq!(row(&registry, &component[5])[5], component[0]);
         assert!(
@@ -187,7 +187,7 @@ fn package_tables() {
     // 四個執行檔在複製前先移走（只在安裝時），開著也換得掉。
     let mut moved: Vec<&str> = removes
         .iter()
-        .filter(|r| r[4] == "1")
+        .filter(|r| r[4] == "1" && r[1] == "main")
         .map(|r| r[2].rsplit('|').next().unwrap())
         .collect();
     moved.sort_unstable();
@@ -204,8 +204,15 @@ fn package_tables() {
     let shortcuts = rows(p, "Shortcut");
     let mut places: Vec<&str> = shortcuts.iter().map(|r| r[1].as_str()).collect();
     places.sort_unstable();
-    assert_eq!(places, ["DesktopFolder", "ProgramMenuFolder"]);
-    assert!(shortcuts.iter().all(|r| r[2].ends_with("|工作管理員 TM")));
+    assert_eq!(
+        places,
+        [
+            "DesktopFolder",
+            "DesktopFolder",
+            "ProgramMenuFolder",
+            "ProgramMenuFolder"
+        ]
+    );
     let files = rows(p, "File");
     assert_eq!(files.len(), 9);
     assert_eq!(row(&directories, "DOCSFOLDER")[1], "INSTALLFOLDER");
@@ -253,9 +260,12 @@ fn upgrade_rules_and_order() {
         .find(|r| r[6] == "NEWERVERSIONDETECTED")
         .unwrap();
     assert_eq!((newer[1].as_str(), newer[4].as_str()), ("1.0.1", "2"));
-    assert_eq!(
-        rows(p, "LaunchCondition")[0][0],
-        "Installed OR NOT NEWERVERSIONDETECTED"
+    let conditions = rows(p, "LaunchCondition");
+    assert_eq!(conditions.len(), 2);
+    assert!(
+        conditions
+            .iter()
+            .all(|r| r[0].starts_with("Installed OR NOT NEWERVERSIONDETECTED OR "))
     );
 
     let execute = rows(p, "InstallExecuteSequence");
@@ -264,7 +274,10 @@ fn upgrade_rules_and_order() {
     // 新版整個裝完（InstallExecute）才移除舊版，失敗時舊版原封不動。
     assert!(at("PublishProduct") < at("InstallExecute"));
     assert!(at("InstallExecute") < at("RemoveExistingProducts"));
-    assert!(at("RemoveExistingProducts") < at("InstallFinalize"));
+    // 舊版移除語言元件會刪掉 `Language`，所以登錄值要在它之後才寫。
+    assert!(at("RemoveExistingProducts") < at("WriteRegistryValues"));
+    assert!(at("WriteRegistryValues") < at("InstallFinalize"));
+    assert!(at("AppSearch") < at("LaunchConditions"));
     assert!(!rows(p, "AdminExecuteSequence").is_empty());
 }
 
@@ -362,4 +375,205 @@ fn version_parsing() {
     for bad in ["1.0", "1.0.0.0", "256.0.0", "1.0.70000", "a.b.c"] {
         assert!(bad.parse::<Version>().is_err(), "{bad}");
     }
+}
+
+/// 中、英捷徑各一個元件：名稱不同、各自收掉對方的舊捷徑、各寫自己的 `Language`。
+#[test]
+fn language_components() {
+    let mut package = open(&make(V1));
+    let p = &mut package;
+    let components = rows(p, "Component");
+    let zh = row(&components, "lang_zh");
+    let en = row(&components, "lang_en");
+    // 324 = 64 位元 + 登錄 KeyPath + transitive（重裝時重新判斷）。
+    assert_eq!((zh[3].as_str(), en[3].as_str()), ("324", "324"));
+    assert_ne!(zh[1], en[1]);
+    assert_eq!(en[4], format!("NOT ({})", zh[4]));
+    for word in [
+        "TMLANG~=\"zh\"",
+        "TMLANGSAVED=\"zh\"",
+        "UserLanguageID=1028",
+    ] {
+        assert!(zh[4].contains(word), "{word}");
+    }
+
+    let registry = rows(p, "Registry");
+    for (component, language) in [("lang_zh", "zh"), ("lang_en", "en")] {
+        let key = &row(&components, component)[5];
+        let value = row(&registry, key);
+        assert_eq!(value[2], "Software\\TaskManagerTm");
+        assert_eq!(
+            (value[3].as_str(), value[4].as_str()),
+            ("Language", language)
+        );
+        assert_eq!(value[5], component);
+    }
+
+    let shortcuts = rows(p, "Shortcut");
+    let removes = rows(p, "RemoveFile");
+    for (component, own, other) in [
+        ("lang_zh", "工作管理員 TM", "Task Manager TM"),
+        ("lang_en", "Task Manager TM", "工作管理員 TM"),
+    ] {
+        let mine: Vec<_> = shortcuts.iter().filter(|r| r[3] == component).collect();
+        assert_eq!(mine.len(), 2);
+        assert!(mine.iter().all(|r| r[2].ends_with(&format!("|{own}"))));
+        assert!(mine.iter().all(|r| r[6] == own));
+        let removed: Vec<_> = removes.iter().filter(|r| r[1] == component).collect();
+        assert_eq!(removed.len(), 2);
+        assert!(
+            removed
+                .iter()
+                .all(|r| r[2].ends_with(&format!("|{other}.lnk")) && r[4] == "1")
+        );
+    }
+
+    let search = rows(p, "AppSearch");
+    assert_eq!(search, [["TMLANGSAVED", "saved_language"]]);
+    let locator = rows(p, "RegLocator");
+    assert_eq!(
+        locator,
+        [[
+            "saved_language",
+            "1",
+            "Software\\TaskManagerTm",
+            "Language",
+            "2"
+        ]]
+    );
+}
+
+/// 畫面的表彼此對得上；語言只問一次；中英控制項成對。
+#[test]
+fn dialogs_are_consistent() {
+    let mut package = open(&make(V1));
+    let p = &mut package;
+    let dialogs = rows(p, "Dialog");
+    let controls = rows(p, "Control");
+    let has =
+        |dialog: &str, control: &str| controls.iter().any(|r| r[0] == dialog && r[1] == control);
+    for dialog in &dialogs {
+        for control in &dialog[7..10] {
+            assert!(
+                control.is_empty() || has(&dialog[0], control),
+                "{}: {control}",
+                dialog[0]
+            );
+        }
+        // Tab 順序要繞得回起點，斷掉的話 Installer 會報錯。
+        let next = |name: &str| {
+            controls
+                .iter()
+                .find(|r| r[0] == dialog[0] && r[1] == name)
+                .unwrap()[10]
+                .clone()
+        };
+        for start in controls
+            .iter()
+            .filter(|r| r[0] == dialog[0] && !r[10].is_empty())
+        {
+            let mut at = next(&start[1]);
+            for _ in 0..controls.len() {
+                if at == start[1] {
+                    break;
+                }
+                at = next(&at);
+            }
+            assert_eq!(at, start[1], "{}", dialog[0]);
+        }
+    }
+    for table in ["ControlEvent", "ControlCondition", "EventMapping"] {
+        for r in rows(p, table) {
+            assert!(has(&r[0], &r[1]), "{table}: {} {}", r[0], r[1]);
+        }
+    }
+    for r in rows(p, "ControlCondition") {
+        assert!(r[3].len() <= 255, "{}", r[3]);
+    }
+    for (table, column) in [("Component", 4), ("LaunchCondition", 0)] {
+        for r in rows(p, table) {
+            assert!(r[column].len() <= 255, "{}", r[column]);
+        }
+    }
+
+    let sequence = rows(p, "InstallUISequence");
+    for (name, number) in [
+        ("ExitDlg", "-1"),
+        ("UserExitDlg", "-2"),
+        ("FatalErrorDlg", "-3"),
+    ] {
+        assert_eq!(row(&sequence, name)[2], number);
+    }
+    for name in ["LanguageZhDlg", "LanguageEnDlg"] {
+        assert!(
+            row(&sequence, name)[1]
+                .starts_with("NOT Installed AND NOT TMLANG AND NOT TMLANGSAVED AND ")
+        );
+    }
+    assert_eq!(property(p, "ErrorDialog").as_deref(), Some("ErrorDlg"));
+}
+
+/// 沒有「使用中檔案」畫面：雙擊升級時開著程式也不問人。
+#[test]
+fn no_files_in_use_dialog() {
+    let mut package = open(&make(V1));
+    let p = &mut package;
+    assert!(
+        rows(p, "Dialog")
+            .iter()
+            .all(|r| r[0] != "FilesInUse" && r[0] != "MsiRMFilesInUse")
+    );
+    assert!(!package.tables().any(|t| t.name() == "ListBox"));
+}
+
+/// 英文版安裝說明：有給就裝進 `agent`，沒給照舊；別的名稱不收。
+#[test]
+fn optional_english_document() {
+    let with = |extra: &str| {
+        let mut documents = documents();
+        documents.push(Source {
+            name: extra.to_string(),
+            data: b"# placeholder\n".to_vec(),
+        });
+        build(&Input {
+            version: V1,
+            files: &sources(),
+            documents: &documents,
+            manuals: &manuals(),
+            icon: b"\x00\x00\x01\x00icon",
+        })
+    };
+    assert!(with("other.md").is_err());
+    let mut package = open(&with(OPTIONAL_DOCUMENTS[0]).unwrap());
+    let files = rows(&mut package, "File");
+    assert_eq!(files.len(), 10);
+    let file = row(&files, "install_for_ai_tools.md");
+    assert_eq!(file[1], "agent");
+    assert_eq!(file[2], "AIINST~1.MD|install-for-ai-tools.md");
+}
+
+/// 英文手冊：有給就裝進 `docs`，沒給照舊；別的名稱不收。
+#[test]
+fn optional_english_manual() {
+    let with = |extra: &str| {
+        let mut manuals = manuals();
+        manuals.push(Source {
+            name: extra.to_string(),
+            data: b"<h1>placeholder</h1>\n".to_vec(),
+        });
+        build(&Input {
+            version: V1,
+            files: &sources(),
+            documents: &documents(),
+            manuals: &manuals,
+            icon: b"\x00\x00\x01\x00icon",
+        })
+    };
+    assert!(with("other.html").is_err());
+    let mut package = open(&with(OPTIONAL_MANUALS[0]).unwrap());
+    let files = rows(&mut package, "File");
+    assert_eq!(files.len(), 10);
+    let file = row(&files, "user_guide.html");
+    assert_eq!(file[1], "docs");
+    assert_eq!(file[2], "USERGU~1.HTM|user-guide.html");
 }

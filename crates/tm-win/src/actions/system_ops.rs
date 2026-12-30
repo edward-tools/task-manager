@@ -18,7 +18,9 @@ const REG_QWORD: u32 = 11;
 
 fn valid_service(name: &str) -> Result<()> {
     if name.is_empty() || name.len() > 256 || name.contains(['\\', '/', '\0']) {
-        Err(ActionError::Failed("服務名稱不對".to_owned()))
+        Err(ActionError::failed(|| {
+            tm_core::t!(win::service::bad_name).to_owned()
+        }))
     } else {
         Ok(())
     }
@@ -36,11 +38,9 @@ fn wait_for(platform: &dyn Platform, name: &str, wanted: ServiceState) -> Result
             && state == ServiceState::Stopped
             && started.elapsed() > Duration::from_secs(2);
         if failed || started.elapsed() > SERVICE_WAIT {
-            return Err(ActionError::Failed(format!(
-                "服務沒有變成「{}」，目前是「{}」",
-                wanted.label(),
-                state.label()
-            )));
+            return Err(ActionError::failed(|| {
+                tm_core::t!(win::service::wrong_state(wanted.label(), state.label()))
+            }));
         }
         platform.pause();
     }
@@ -62,9 +62,9 @@ pub fn service(platform: &dyn Platform, name: &str, op: ServiceOp) -> Result<Don
         ServiceOp::Restart => {
             stop()?;
             start().map_err(|e| match e {
-                ActionError::Failed(why) => {
-                    ActionError::Failed(format!("服務已停止，但沒有啟動起來：{why}"))
-                }
+                ActionError::Failed(why) => ActionError::failed(|| {
+                    tm_core::t!(win::service::stopped_not_started(&why.to_string()))
+                }),
                 other => other,
             })?;
         }
@@ -116,7 +116,9 @@ fn approved_location(source: &StartupSource) -> Result<Option<(Hive, String, Str
                 .rsplit(['\\', '/'])
                 .next()
                 .filter(|f| !f.is_empty())
-                .ok_or_else(|| ActionError::Failed("啟動項目的檔名不對".to_owned()))?;
+                .ok_or_else(|| {
+                    ActionError::failed(|| tm_core::t!(win::system::bad_startup_file).to_owned())
+                })?;
             Some((
                 hive(*scope),
                 format!(r"{APPROVED}\StartupFolder"),
@@ -128,7 +130,7 @@ fn approved_location(source: &StartupSource) -> Result<Option<(Hive, String, Str
 }
 
 fn not_changed() -> ActionError {
-    ActionError::Failed("寫完讀回來不一樣，沒有改成".to_owned())
+    ActionError::failed(|| tm_core::t!(win::system::startup_unchanged).to_owned())
 }
 
 /// 市集應用：改得了就改，改不了（原則鎖住、寫不進去、讀回不對）就打開 Windows 的啟動設定。
@@ -141,7 +143,9 @@ fn packaged(
 ) -> Result<Done> {
     let part = |s: &str| !s.is_empty() && !s.contains(['\\', '/', '\0']);
     if !part(family) || !part(task) {
-        return Err(ActionError::Failed("啟動項目的名稱不對".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::system::bad_startup_name).to_owned()
+        }));
     }
     let path = format!(r"{APP_DATA}\{family}\{task}");
     let read = || {
@@ -259,7 +263,9 @@ pub fn run(platform: &dyn Platform, command: &str, elevated: bool, hidden: bool)
     let expanded = expand(command);
     let (file, arguments) = split_command(&expanded, |p| std::path::Path::new(p).is_file());
     if file.is_empty() {
-        return Err(ActionError::Failed("請輸入要執行的名稱".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::system::enter_name).to_owned()
+        }));
     }
     platform.open(&Open {
         file,
@@ -354,9 +360,9 @@ pub fn restart_shell(platform: &dyn Platform, key: ProcessKey) -> Result<Done> {
     if platform.wait_shell(Duration::from_secs(10)) {
         Ok(Done::Ok)
     } else {
-        Err(ActionError::Failed(
-            "檔案總管已結束，但沒有開回來；請用「執行新工作」輸入 explorer".to_owned(),
-        ))
+        Err(ActionError::failed(|| {
+            tm_core::t!(win::system::explorer_not_back).to_owned()
+        }))
     }
 }
 

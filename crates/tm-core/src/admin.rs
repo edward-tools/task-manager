@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::*;
 use crate::elevated::ElevatedData;
+
+/// 提權小程式這麼久沒有要求、手上也沒有工作，就自己結束。
+pub const IDLE: std::time::Duration = std::time::Duration::from_secs(300);
 use crate::model::{Priority, ProcessKey, StartupSource};
 
 /// 對一個程序做的事（一定跟著 [`ProcessKey`]）。
@@ -62,6 +65,9 @@ pub enum Command {
     ElevatedData,
     /// 系統目錄的 `powercfg /requests`。沒有參數。
     PowerRequests,
+    /// 之後的回覆裡，訊息帶中英兩份。1.1.2 的 `tm` 不會送，拿到的照舊是一個字串；
+    /// 1.1.2 的小程式不認得它、回錯誤，照樣能用。
+    Bilingual,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

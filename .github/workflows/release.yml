@@ -1,0 +1,184 @@
+# 推標籤 v*：從原始碼編譯、打包、附來源證明，建一個「草稿」發佈。
+# 草稿要人下載回來檢查過，才自己按發佈。只用內建的 GITHUB_TOKEN。
+#
+# 分成兩個工作：build 會執行第三方套件的編譯程式，所以只給讀的權限；
+# 能簽來源證明、能寫發佈的是 draft，它不編譯、不執行任何下載回來的東西。
+name: release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  # 跟 ci.yml 用同一版。
+  RUSTUP_TOOLCHAIN: 1.101.0
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag matches the version in Cargo.toml
+        shell: pwsh
+        run: |
+          if ((Get-Content -Raw Cargo.toml) -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') {
+              throw 'version not found in Cargo.toml'
+          }
+          $version = $Matches[1]
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+              throw "tag $env:GITHUB_REF_NAME does not match version $version"
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      # 發佈版不用快取：每次都從原始碼乾淨編譯。
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+
+      - name: Build the executables and the installer
+        shell: pwsh
+        run: ./tools/build-release.ps1
+
+      - name: Name the files, make the portable zip and the notes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:VERSION
+          $base = "task-manager-tm-$version"
+          $dist = New-Item -ItemType Directory -Force 'target/dist'
+
+          $msi = @(Get-ChildItem 'target/release-out' -Filter "*TM-$version-x64.msi")
+          if ($msi.Count -ne 1) { throw 'expected exactly one MSI' }
+          Copy-Item -LiteralPath $msi[0].FullName "$dist/$base-x64.msi"
+
+          # 免安裝版：內容跟安裝檔裝出來的一樣，多一份授權。
+          $folder = New-Item -ItemType Directory -Force "target/portable/$base"
+          New-Item -ItemType Directory -Force "$folder/agent", "$folder/docs" | Out-Null
+          foreach ($exe in 'tm.exe', 'tm-admin.exe', 'tm-dump.exe', 'tm-ai.exe') {
+              Copy-Item "target/package-stage/$exe" $folder
+          }
+          foreach ($name in 'SKILL.md', 'AGENT-GUIDE.md', '安裝到AI工具.md', 'install-for-ai-tools.md') {
+              Copy-Item -LiteralPath "agent/$name" "$folder/agent"
+          }
+          Copy-Item -LiteralPath 'docs/安裝與使用說明.html' "$folder/docs/使用說明.html"
+          Copy-Item 'docs/user-guide.html' "$folder/docs"
+          Copy-Item 'docs/THIRD-PARTY-LICENSES.html' "$folder/docs"
+          Copy-Item 'LICENSE' "$folder/LICENSE.txt"
+          Compress-Archive -LiteralPath $folder.FullName -DestinationPath "$dist/$base-x64-portable.zip"
+
+          $sums = foreach ($file in "$base-x64-portable.zip", "$base-x64.msi") {
+              '{0}  {1}' -f (Get-FileHash "$dist/$file" -Algorithm SHA256).Hash, $file
+          }
+          [IO.File]::WriteAllText("$dist/SHA256SUMS.txt", (($sums -join "`n") + "`n"))
+          Copy-Item -LiteralPath 'docs/給IT的說明.md' "$dist/IT-notes-zh-TW.md"
+
+          # 更新內容：中英兩份 CHANGELOG 裡這一版那一段。
+          $heading = '^## ' + [regex]::Escape($version) + '($|[\s(（])'
+          function Get-Changes([string]$file) {
+              $lines = @()
+              $inside = $false
+              foreach ($line in Get-Content $file -Encoding utf8) {
+                  if ($line -match '^## ') { $inside = $line -match $heading; continue }
+                  if ($inside) { $lines += $line }
+              }
+              $text = ($lines -join "`n").Trim()
+              if (-not $text) { throw "$file has no section for $version" }
+              $text
+          }
+          $changes = Get-Changes 'CHANGELOG.md'
+          $english = Get-Changes 'CHANGELOG.en.md'
+
+          $template = @'
+          @@CHANGES@@
+
+          ## 下載哪一個
+
+          | 檔案 | 給誰用 |
+          |---|---|
+          | `@@BASE@@-x64.msi` | 安裝檔。點兩下安裝，只裝給目前的使用者，不需要系統管理員 |
+          | `@@BASE@@-x64-portable.zip` | 免安裝版。整個資料夾解壓縮後執行 `tm.exe` |
+          | `SHA256SUMS.txt` | 兩個檔案的 SHA-256 |
+          | `IT-notes-zh-TW.md` | 給 IT 的說明：公司的資安軟體詢問或擋下時，交給 IT 看 |
+
+          需要 Windows 10 或 11（x64）。檔案**沒有數位簽章**，Windows 可能顯示「已保護您的電腦」；安裝前請先核對 SHA-256：
+
+          ```powershell
+          Get-FileHash .\@@BASE@@-x64.msi
+          ```
+
+          ```
+          @@SUMS@@
+          ```
+
+          ## 確認檔案是由這份原始碼編出來的
+
+          這一版由 GitHub 的機器從標籤 `v@@VERSION@@` 的原始碼編譯，附有來源證明。裝了 [GitHub CLI](https://cli.github.com/) 並登入後：
+
+          ```powershell
+          gh attestation verify .\@@BASE@@-x64.msi --repo @@REPO@@ --signer-workflow @@REPO@@/.github/workflows/release.yml --source-ref refs/tags/v@@VERSION@@ --deny-self-hosted-runners
+          ```
+
+          ---
+
+          # English
+
+          @@ENGLISH@@
+
+          **Which file:** the `.msi` installs for the current user without administrator rights and lets you pick English or Traditional Chinese. The `-portable.zip` needs no install: extract the whole folder and run `tm.exe`. Windows 10 or 11, x64.
+
+          The files are **not signed**, so Windows may show "Windows protected your PC". They were built by GitHub Actions from tag `v@@VERSION@@`; check a download with the SHA-256 values or the `gh attestation verify` command above.
+          '@
+          $notes = $template.Replace('@@BASE@@', $base).Replace('@@VERSION@@', $version).
+              Replace('@@REPO@@', $env:GITHUB_REPOSITORY).Replace('@@SUMS@@', ($sums -join "`n")).
+              Replace('@@CHANGES@@', $changes).Replace('@@ENGLISH@@', $english)
+          [IO.File]::WriteAllText("$PWD/target/NOTES.md", $notes.Replace("`r", ''))
+          Copy-Item 'target/NOTES.md' "$dist/NOTES.md"
+          Get-Content "$dist/SHA256SUMS.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: target/dist/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # 建草稿發佈
+      id-token: write # 簽來源證明要的身分
+      attestations: write # 存來源證明
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Check the hashes
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.msi
+            dist/*.zip
+
+      - name: Create the draft release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "工作管理員 TM ${GITHUB_REF_NAME#v}" --notes-file NOTES.md \
+            *.msi *.zip SHA256SUMS.txt IT-notes-zh-TW.md

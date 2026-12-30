@@ -18,6 +18,7 @@ use tm_core::action::{
 use tm_core::daylog::{self, Recorder};
 use tm_core::fake::FakeActions;
 use tm_core::history::History;
+use tm_core::settings::AiAllow;
 use tm_core::{Priority, ProcessKey, Reading, Snapshot};
 
 fn world() -> Shared {
@@ -213,7 +214,9 @@ fn the_screen_is_told_how_every_requested_action_ended() {
             .unwrap()
             .drain(..)
             .filter_map(|e| match e {
-                Event::Action { job, what, state } => Some((job, what, state)),
+                Event::Action {
+                    job, what, state, ..
+                } => Some((job, what, state)),
                 _ => None,
             })
             .collect()
@@ -883,4 +886,151 @@ fn asking_for_performance_reads_the_gpu_temperature_that_nobody_was_watching() {
     let perf = data(service.handle(&ask("performance", json!({}))));
     assert_eq!(perf["gpus"][0]["temperature_celsius"], 41.0);
     assert_eq!(world.lock().unwrap().temperature_queries, 1);
+}
+
+fn changes() -> [(&'static str, Value); 4] {
+    [
+        ("end_process", json!({"pid": 100, "created_filetime": "11"})),
+        (
+            "set_priority",
+            json!({"pid": 100, "created_filetime": "11", "priority": "high"}),
+        ),
+        ("service_control", json!({"name": "spooler", "op": "stop"})),
+        (
+            "startup_set",
+            json!({"source": startup_source().key(), "name": "範例", "enabled": false}),
+        ),
+    ]
+}
+
+#[test]
+fn what_the_user_has_not_allowed_is_refused_with_a_reason_not_an_error() {
+    let none = AiAllow {
+        processes: false,
+        services: false,
+        startup: false,
+        commands: true,
+    };
+    for shared in [false, true] {
+        let (_, fake, events, service) = setup();
+        if shared {
+            service.also_allow(move || none);
+        } else {
+            service.set_allow(none);
+        }
+        for (tool, args) in changes() {
+            let reply = data(service.handle(&ask(tool, args)));
+            assert_eq!(reply["status"], "not_allowed", "{tool}");
+            let why = reply["message"].as_str().unwrap();
+            assert!(why.contains("AI 連線") && why.contains("不要重試"), "{why}");
+        }
+        assert!(fake.performed().is_empty());
+        let events = events.lock().unwrap();
+        assert!(!events.iter().any(|e| matches!(e, Event::Confirm { .. })));
+        let refused = events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    Event::Log {
+                        refused: Some(_),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(refused, 4);
+    }
+}
+
+#[test]
+fn each_switch_closes_only_its_own_kind() {
+    let kinds = [
+        (
+            AiAllow {
+                processes: false,
+                ..AiAllow::ALL
+            },
+            [false, false, true, true],
+        ),
+        (
+            AiAllow {
+                services: false,
+                ..AiAllow::ALL
+            },
+            [true, true, false, true],
+        ),
+        (
+            AiAllow {
+                startup: false,
+                ..AiAllow::ALL
+            },
+            [true, true, true, false],
+        ),
+    ];
+    for (allow, open) in kinds {
+        for ((tool, args), open) in changes().into_iter().zip(open) {
+            let (_, fake, _, service) = setup();
+            service.set_allow(allow);
+            data(service.handle(&ask(tool, args)));
+            assert_eq!(!fake.performed().is_empty(), open, "{tool} {allow:?}");
+        }
+    }
+}
+
+/// 等使用者確認的時候他把那一類關掉了：之後按允許也不做。
+#[test]
+fn switching_a_kind_off_while_waiting_cancels_the_action() {
+    let (_, fake, events, service) = setup();
+    service.set_ask_first(true);
+    let (tool, args) = changes()[2].clone();
+    let waiting = data(service.handle(&ask(tool, args)));
+    let id = waiting["job"]["id"].as_u64().unwrap();
+    service.set_allow(AiAllow {
+        services: false,
+        ..AiAllow::ALL
+    });
+    // 畫面定時叫的那一下就收掉確認框，不用等使用者按。
+    assert!(!service.poll());
+    assert!(events.lock().unwrap().iter().any(|e| matches!(
+        e,
+        Event::Action { job: Some(job), state: ActionState::Failed(_), .. } if *job == id
+    )));
+    service.answer(id, true);
+    assert!(fake.performed().is_empty());
+    let job = data(service.handle(&ask("job", json!({"id": id}))));
+    assert_eq!(job["job"]["status"], "not_allowed");
+}
+
+#[test]
+fn command_lines_and_window_titles_are_withheld_when_not_shared() {
+    let (world, _, _, service) = setup();
+    {
+        let mut world = world.lock().unwrap();
+        let mut info = (*world.processes[0].info).clone();
+        info.command_line = Reading::Value("busy.exe --secret-flag".into());
+        world.processes[0].info = Arc::new(info);
+        world.processes[0].windows = vec![text("我的秘密文件")].into();
+    }
+    service.set_allow(AiAllow {
+        commands: false,
+        ..AiAllow::ALL
+    });
+    let one = data(service.handle(&ask("process", json!({"pid": 100}))));
+    for field in ["command_line", "window_titles"] {
+        assert_eq!(one["process"][field], Value::Null, "{field}");
+        assert_eq!(one["process"]["unavailable"][field], "使用者沒有開放");
+    }
+    // 找得到等於看得到：命令列也不能拿來搜尋。
+    let found = data(service.handle(&ask("processes", json!({"filter": "--secret-flag"}))));
+    assert_eq!(found["total"], 0);
+    let items = data(service.handle(&ask("startup", json!({}))));
+    let item = &items["items"][0];
+    assert_eq!(item["command_line"], Value::Null);
+    assert_eq!(item["unavailable"]["command_line"], "使用者沒有開放");
+    let text = format!("{one}{found}{items}");
+    assert!(
+        !text.contains("secret-flag") && !text.contains("秘密文件"),
+        "{text}"
+    );
 }

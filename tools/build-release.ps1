@@ -50,8 +50,11 @@ $OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPat
 # file in docs\, found by pattern) and the licence page made from this Cargo.lock.
 & (Join-Path $PSScriptRoot 'licenses.ps1') -Check
 $manual = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Filter '*.html' |
-    Where-Object Name -ne 'THIRD-PARTY-LICENSES.html')
-if ($manual.Count -ne 1) { throw 'expected exactly one user manual in docs\' }
+    Where-Object Name -notin 'THIRD-PARTY-LICENSES.html', 'user-guide.html')
+if ($manual.Count -ne 1) { throw 'expected exactly one Chinese user manual in docs\' }
+# A release carries both languages. mkmsi alone treats the English one as optional.
+$english = Join-Path $root 'docs\user-guide.html'
+if (-not (Test-Path -LiteralPath $english)) { throw 'the English user manual docs\user-guide.html is missing' }
 
 Push-Location $root
 try {
@@ -96,7 +99,7 @@ try {
     # the list, so the Chinese file name never appears in this ASCII script.
     $agent = Join-Path $root 'agent'
     # User documents, installed to docs\ (mkmsi gives the manual its installed name).
-    $documents = @('--manual', $manual[0].FullName,
+    $documents = @('--manual', $manual[0].FullName, '--manual-en', $english,
         '--licenses', (Join-Path $root 'docs\THIRD-PARTY-LICENSES.html'))
 
     Write-Host '[3/4] build MSI package' -ForegroundColor Cyan

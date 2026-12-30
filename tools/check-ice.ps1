@@ -110,6 +110,10 @@ public static class Ice
 $kinds = @{ '0' = 'FAILURE'; '1' = 'ERROR'; '2' = 'WARNING'; '3' = 'INFO' }
 $bad = 0
 $index = 0
+# The only accepted finding: there is deliberately no FilesInUse dialog, so that upgrading by
+# double-click while TM is open asks nothing (the executables are moved away first). Exact
+# action and text; any other ICE20 message still fails.
+$accepted = "Standard Dialog: 'FilesInUse' not found in Dialog table"
 foreach ($path in $Msi) {
     $full = (Resolve-Path -LiteralPath $path).Path
     $index++
@@ -122,6 +126,10 @@ foreach ($path in $Msi) {
         $parts = $message -split "`t"
         if ($parts[0] -eq 'RAN') { Write-Host "ICE actions run: $($parts[1])"; continue }
         $kind = $kinds[$parts[1]]
+        if ($parts[0] -ceq 'ICE20' -and $kind -eq 'ERROR' -and $parts[2] -ceq $accepted) {
+            Write-Host "ACCEPTED ICE20: $($parts[2])"
+            continue
+        }
         $count[$kind]++
         if ($kind -ne 'INFO') {
             $where = ($parts | Select-Object -Skip 4) -join ' '

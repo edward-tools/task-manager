@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tm_core::elevated::{BootEntry, BootRecord};
+use tm_core::i18n::Localized;
 
 fn unescape(text: &str) -> String {
     text.replace("&lt;", "<")
@@ -82,10 +83,13 @@ fn filetime(time: SystemTime) -> u64 {
     since as u64 + 116_444_736_000_000_000
 }
 
-pub fn read(folder: &Path, user_sid: &str) -> Result<BootRecord, String> {
+pub fn read(folder: &Path, user_sid: &str) -> Result<BootRecord, Localized> {
+    let unreadable = |e: std::io::Error| {
+        Localized::new(|| tm_core::t!(win::admin::boot_record_unreadable(&e.to_string())))
+    };
     let prefix = format!("{}_startupinfo", user_sid.to_lowercase());
     let newest = std::fs::read_dir(folder)
-        .map_err(|e| format!("讀不到開機紀錄（{e}）"))?
+        .map_err(unreadable)?
         .flatten()
         .filter(|f| {
             f.file_name()
@@ -95,8 +99,8 @@ pub fn read(folder: &Path, user_sid: &str) -> Result<BootRecord, String> {
         })
         .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
         .max_by_key(|(time, _)| *time)
-        .ok_or("這個使用者沒有開機紀錄")?;
-    let bytes = std::fs::read(&newest.1).map_err(|e| format!("讀不到開機紀錄（{e}）"))?;
+        .ok_or_else(|| Localized::new(|| tm_core::t!(win::admin::no_boot_record).to_owned()))?;
+    let bytes = std::fs::read(&newest.1).map_err(unreadable)?;
     Ok(BootRecord {
         recorded: filetime(newest.0),
         entries: parse(&decode(&bytes)),

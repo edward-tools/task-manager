@@ -1,6 +1,7 @@
 //! 每個程式只問一次的屬性，以及每次都要問的小數字。
 
 use std::ffi::c_void;
+use tm_core::i18n::code;
 
 use tm_core::{ProcessKey, Reading, Text};
 use windows::Win32::Foundation::{
@@ -200,9 +201,9 @@ pub fn token(process: HANDLE) -> Token {
         token_value::<u32>(handle.0, TokenVirtualizationAllowed),
         token_value::<u32>(handle.0, TokenVirtualizationEnabled),
     ) {
-        (Some(0), _) => Reading::Value("不允許"),
-        (Some(_), Some(0)) => Reading::Value("已停用"),
-        (Some(_), Some(_)) => Reading::Value("已啟用"),
+        (Some(0), _) => Reading::Value(code::NOT_ALLOWED),
+        (Some(_), Some(0)) => Reading::Value(code::DISABLED),
+        (Some(_), Some(_)) => Reading::Value(code::ENABLED),
         _ => Reading::Unsupported,
     };
     // TOKEN_USER：開頭是指向 SID 的指標，SID 放在後面。
@@ -305,7 +306,13 @@ pub fn machine(process: HANDLE) -> (Reading<Text>, Reading<Text>) {
     let platform = unsafe { IsWow64Process2(process, &mut wow, Some(&mut native)) }
         .ok()
         // 0 = 不是 WOW64，跟系統一樣是 64 位元。
-        .map(|()| if wow.0 == 0 { "64 位元" } else { "32 位元" });
+        .map(|()| {
+            if wow.0 == 0 {
+                code::BITS64
+            } else {
+                code::BITS32
+            }
+        });
     (
         crate::track::reading(architecture.map(Text::from)),
         crate::track::reading(platform.map(Text::from)),
@@ -320,15 +327,15 @@ pub fn dpi_awareness(process: HANDLE) -> Reading<Text> {
         if context.0.is_null() {
             None
         } else if is(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) {
-            Some("每個監視器 (v2)")
+            Some(code::PER_MONITOR_V2)
         } else if is(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE) {
-            Some("每個監視器")
+            Some(code::PER_MONITOR)
         } else if is(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) {
-            Some("系統")
+            Some(code::DPI_SYSTEM)
         } else if is(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED) {
-            Some("非識別 (GDI 縮放)")
+            Some(code::UNAWARE_SCALED)
         } else if is(DPI_AWARENESS_CONTEXT_UNAWARE) {
-            Some("非識別")
+            Some(code::UNAWARE)
         } else {
             None
         }
@@ -361,9 +368,9 @@ fn policy(process: HANDLE, which: PROCESS_MITIGATION_POLICY) -> Option<u32> {
 pub fn stack_protection_text(flags: u32) -> &'static str {
     // 位元 0 啟用、1 稽核、4 嚴格模式（所有模組）。
     match (flags & 1 != 0, flags & 2 != 0, flags & 16 != 0) {
-        (true, _, true) => "所有模組",
-        (true, _, false) => "相容模組",
-        (false, true, _) => "稽核模式",
+        (true, _, true) => code::ALL_MODULES,
+        (true, _, false) => code::COMPATIBLE_MODULES,
+        (false, true, _) => code::AUDIT,
         _ => "",
     }
 }
@@ -371,9 +378,9 @@ pub fn stack_protection_text(flags: u32) -> &'static str {
 pub fn control_flow_text(flags: u32) -> &'static str {
     // 位元 3 XFG、4 XFG 稽核。
     if flags & 8 != 0 {
-        "已啟用"
+        code::ENABLED
     } else if flags & 16 != 0 {
-        "稽核模式"
+        code::AUDIT
     } else {
         ""
     }
@@ -383,7 +390,7 @@ pub fn control_flow_text(flags: u32) -> &'static str {
 pub fn mitigations(key: ProcessKey, is_32_bit: Option<bool>) -> Mitigations {
     let handle = open_process(PROCESS_QUERY_INFORMATION, key.pid);
     // 64 位元程式的 DEP 一定是開的，不用問。
-    let always = (is_32_bit == Some(false)).then(|| Reading::Value(Text::from("已啟用")));
+    let always = (is_32_bit == Some(false)).then(|| Reading::Value(Text::from(code::ENABLED)));
     let handle = match handle {
         Ok(handle) if creation_time(handle.0) == Some(key.created) => handle,
         Ok(_) => return Mitigations::default(),
@@ -403,9 +410,9 @@ pub fn mitigations(key: ProcessKey, is_32_bit: Option<bool>) -> Mitigations {
         match unsafe { GetProcessDEPPolicy(handle.0, &mut flags, &mut permanent) } {
             Ok(()) => Reading::Value(
                 if flags & 1 != 0 {
-                    "已啟用"
+                    code::ENABLED
                 } else {
-                    "已停用"
+                    code::DISABLED
                 }
                 .into(),
             ),
@@ -500,11 +507,11 @@ mod tests {
     #[test]
     fn mitigation_words() {
         assert_eq!(stack_protection_text(0), "");
-        assert_eq!(stack_protection_text(1), "相容模組");
-        assert_eq!(stack_protection_text(17), "所有模組");
-        assert_eq!(stack_protection_text(2), "稽核模式");
+        assert_eq!(stack_protection_text(1), code::COMPATIBLE_MODULES);
+        assert_eq!(stack_protection_text(17), code::ALL_MODULES);
+        assert_eq!(stack_protection_text(2), code::AUDIT);
         assert_eq!(control_flow_text(1), "");
-        assert_eq!(control_flow_text(9), "已啟用");
+        assert_eq!(control_flow_text(9), code::ENABLED);
     }
 
     #[test]

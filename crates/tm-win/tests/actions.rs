@@ -209,7 +209,7 @@ impl Platform for FakePc {
         self.service
             .lock()
             .unwrap()
-            .ok_or_else(|| ActionError::Failed("沒有這個服務".to_owned()))
+            .ok_or_else(|| ActionError::Failed("沒有這個服務".into()))
     }
     fn service_start(&self, name: &str) -> Result<()> {
         self.note(format!("start {name}"));
@@ -850,7 +850,9 @@ fn opens_a_package_known_only_by_its_name() {
     for id in ["Other.App_abc", "Some_service_name", "System"] {
         assert_eq!(
             go(id),
-            Err(ActionError::Failed("這一項沒有可以開啟的程式".to_owned()))
+            Err(ActionError::failed(|| {
+                tm_core::t!(win::action::nothing_to_open).to_owned()
+            }))
         );
     }
     assert_eq!(pc.log(), [r"open shell:AppsFolder\Vendor.Tool_abc!Main"; 2]);

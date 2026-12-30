@@ -1,6 +1,6 @@
 """手冊截圖用：在截圖用的設定資料夾寫一天份的假長期紀錄（示範資料）。
 
-用法：python tools/manual-history.py <設定資料夾>
+用法：python tools/manual-history.py <設定資料夾> [zh|en]
 情境：開著 → 電腦睡眠（中間短暫醒來幾次）→ 開著 → 暫停紀錄 → 開著 → 電腦關機 → 開著
 → TM 沒開 → 開著到現在。「電腦關機」要配 manual-patched-exe.py 的假開關機事件。
 """
@@ -83,6 +83,7 @@ def main():
     rows.append(record(now - 2 * hour, 22, started=True, boot_ms=now - 5 * hour))
     span(now - 2 * hour + MINUTE, now - 31 * MINUTE, 40)
 
+    english = sys.argv[2:] == ["en"]
     (folder / "pauses.jsonl").write_text(f"[{paused[0]},{paused[1]}]\n", encoding="utf-8", newline="\n")
 
     # 過去的提醒：清單與圖上的記號用。
@@ -91,6 +92,13 @@ def main():
         (now - 4 * hour, "CPU 使用率 93%，已超過 30 秒"),
         (now - 90 * MINUTE, "llama.cpp 伺服器（PID 1056）使用記憶體 4.6 GB，已超過 30 秒"),
     ]
+    if english:
+        lines = [
+            "Low memory: 92% in use for over 30 seconds. Top processes: llama.cpp server 4.5 GB, ComfyUI 2.6 GB",
+            "CPU at 93% for over 30 seconds",
+            "llama.cpp server (PID 1056) using 4.6 GB of memory for over 30 seconds",
+        ]
+        alerts = [(at, line) for (at, _), line in zip(alerts, lines)]
     text = "".join(json.dumps({"at_ms": at, "text": line}, ensure_ascii=False) + "\n" for at, line in alerts)
     (folder / "alerts.jsonl").write_text(text, encoding="utf-8", newline="\n")
 

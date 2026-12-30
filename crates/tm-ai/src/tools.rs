@@ -108,7 +108,7 @@ pub static TOOLS: [Tool; 13] = [
             optional("limit", Type::Integer, "最多幾筆，預設 30，上限 200。"),
             OFFSET,
         ],
-        description: "列出正在執行的程式與各自的 CPU、記憶體、磁碟、網路、GPU、NPU 用量。要找最忙或占最多的程式時用它。回傳的 pid 與 created_filetime 是結束程式、改優先順序時要帶的識別。",
+        description: "列出正在執行的程式與各自的 CPU、記憶體、磁碟、網路、GPU、NPU 用量。要找最忙或占最多的程式時用它。回傳的 pid 與 created_filetime 是結束程式、改優先順序時要帶的識別。使用者可能沒有開放命令列，那時 filter 不找命令列。",
     },
     Tool {
         name: "process",
@@ -121,7 +121,7 @@ pub static TOOLS: [Tool; 13] = [
                 "給了就核對是不是同一個程式。",
             ),
         ],
-        description: "看單一程式的細節：路徑、命令列、使用者、發行者、優先順序、連接埠、服務、視窗標題。先用 processes 找到 pid。畫面上開著或釘住這個程式的曲線時，另附 curve（最近 30 分鐘、最多 60 點，同一執行檔的程序合計）。",
+        description: "看單一程式的細節：路徑、命令列、使用者、發行者、優先順序、連接埠、服務、視窗標題。先用 processes 找到 pid。畫面上開著或釘住這個程式的曲線時，另附 curve（最近 30 分鐘、最多 60 點，同一執行檔的程序合計）。命令列與視窗標題使用者可能沒有開放。",
     },
     Tool {
         name: "performance",
@@ -206,13 +206,13 @@ pub static TOOLS: [Tool; 13] = [
             optional("limit", Type::Integer, "最多幾筆，預設 50，上限 500。"),
             OFFSET,
         ],
-        description: "開機時自動啟動的項目：名稱、來源、是否啟用、啟動影響。要停用或啟用前先用它拿 source 與 name。",
+        description: "開機時自動啟動的項目：名稱、來源、是否啟用、啟動影響。要停用或啟用前先用它拿 source 與 name。命令列使用者可能沒有開放。",
     },
     Tool {
         name: "end_process",
         effect: Effect::Act,
         params: &[PID, CREATED],
-        description: "結束一個程式（未儲存的資料會遺失）。只在使用者要求結束時用。pid 與 created_filetime 要跟 processes 回的一致，不一致就不動。系統關鍵程式要使用者在畫面上確認。",
+        description: "結束一個程式（未儲存的資料會遺失）。只在使用者要求結束時用。pid 與 created_filetime 要跟 processes 回的一致，不一致就不動。系統關鍵程式要使用者在畫面上確認。使用者可能沒有開放這一類（回 status＝not_allowed，不要重試）。",
     },
     Tool {
         name: "set_priority",
@@ -222,7 +222,7 @@ pub static TOOLS: [Tool; 13] = [
             CREATED,
             required("priority", Type::Choice(PRIORITIES), "要設成的優先順序。"),
         ],
-        description: "變更一個程式的優先順序。只在使用者要求時用。即時（realtime）與系統關鍵程式要使用者在畫面上確認。",
+        description: "變更一個程式的優先順序。只在使用者要求時用。即時（realtime）與系統關鍵程式要使用者在畫面上確認。使用者可能沒有開放這一類（回 status＝not_allowed，不要重試）。",
     },
     Tool {
         name: "service_control",
@@ -231,7 +231,7 @@ pub static TOOLS: [Tool; 13] = [
             required("name", Type::Text, "服務名稱（services 回的 name）。"),
             required("op", Type::Choice(SERVICE_OPS), "start、stop 或 restart。"),
         ],
-        description: "啟動、停止或重新啟動一個 Windows 服務。只在使用者要求時用。需要系統管理員權限時，由使用者在 Windows 的確認視窗按（工作管理員以系統管理員開著、或使用者在它這次開著時已經同意過，就不會跳，直接做）。",
+        description: "啟動、停止或重新啟動一個 Windows 服務。只在使用者要求時用。需要系統管理員權限時，由使用者在 Windows 的確認視窗按（工作管理員以系統管理員開著、或使用者在它這次開著時已經同意過，就不會跳，直接做）。使用者可能沒有開放這一類（回 status＝not_allowed，不要重試）。",
     },
     Tool {
         name: "startup_set",
@@ -245,7 +245,7 @@ pub static TOOLS: [Tool; 13] = [
             ),
             required("enabled", Type::Boolean, "true 啟用，false 停用。"),
         ],
-        description: "啟用或停用一個開機啟動項目。只在使用者要求時用。全機項目要使用者在 Windows 的確認視窗按（工作管理員以系統管理員開著、或使用者在它這次開著時已經同意過，就不會跳，直接做）。",
+        description: "啟用或停用一個開機啟動項目。只在使用者要求時用。全機項目要使用者在 Windows 的確認視窗按（工作管理員以系統管理員開著、或使用者在它這次開著時已經同意過，就不會跳，直接做）。使用者可能沒有開放這一類（回 status＝not_allowed，不要重試）。",
     },
     Tool {
         name: "job",

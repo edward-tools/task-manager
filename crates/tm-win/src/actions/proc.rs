@@ -6,6 +6,7 @@ use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
 
 use tm_core::action::*;
+use tm_core::i18n;
 use tm_core::{Priority, ProcessKey};
 use windows::Win32::Foundation::*;
 use windows::Win32::Security::*;
@@ -24,12 +25,15 @@ pub type Result<T> = std::result::Result<T, ActionError>;
 
 const SYNCHRONIZE: PROCESS_ACCESS_RIGHTS = PROCESS_ACCESS_RIGHTS(0x0010_0000);
 
-pub fn failed(what: &str, error: &windows::core::Error) -> ActionError {
-    ActionError::Failed(format!(
-        "{what}：{}（錯誤 0x{:08X}）",
-        error.message().trim(),
-        error.code().0 as u32
-    ))
+/// `what` 是做什麼失敗（語言檔的字），組訊息時兩種語言各叫一次。
+pub fn failed(what: fn() -> &'static str, error: &windows::core::Error) -> ActionError {
+    ActionError::failed(|| {
+        tm_core::t!(win::proc::failed(
+            what(),
+            error.message().trim(),
+            error.code().0 as u32
+        ))
+    })
 }
 
 pub fn is_code(error: &windows::core::Error, code: WIN32_ERROR) -> bool {
@@ -101,9 +105,9 @@ fn identity(handle: HANDLE, key: ProcessKey) -> Result<()> {
     match query::creation_time(handle) {
         Some(created) if created == key.created => Ok(()),
         Some(_) => Err(ActionError::Replaced),
-        None => Err(ActionError::Failed(
-            "讀不到程式的建立時間，沒有動它".to_owned(),
-        )),
+        None => Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::no_created_time).to_owned()
+        })),
     }
 }
 
@@ -142,12 +146,16 @@ pub fn open_checked(key: ProcessKey, access: PROCESS_ACCESS_RIGHTS) -> Result<Ha
                 Err(_) => Err(missing(key).unwrap_or_else(blocked)),
             }
         }
-        Err(error) => Err(failed("打不開這個程式", &error)),
+        Err(error) => Err(failed(|| tm_core::t!(win::proc::open_failed), &error)),
     }
 }
 
 /// 控制代碼已經開好、身分核對過，之後的呼叫失敗。
-fn refused(handle: HANDLE, what: &str, error: &windows::core::Error) -> ActionError {
+fn refused(
+    handle: HANDLE,
+    what: fn() -> &'static str,
+    error: &windows::core::Error,
+) -> ActionError {
     if exited(handle) || exiting(handle) {
         ActionError::Gone
     } else if is_code(error, ERROR_ACCESS_DENIED) {
@@ -164,13 +172,17 @@ fn refused(handle: HANDLE, what: &str, error: &windows::core::Error) -> ActionEr
 fn terminate(handle: &Handle) -> Result<()> {
     // SAFETY: 身分核對過的控制代碼。
     if let Err(error) = unsafe { TerminateProcess(handle.0, 1) } {
-        return Err(refused(handle.0, "無法結束", &error));
+        return Err(refused(
+            handle.0,
+            || tm_core::t!(win::proc::end_failed),
+            &error,
+        ));
     }
     // SAFETY: 有 SYNCHRONIZE 時等它真的結束；沒有就直接失敗回來。
     match unsafe { WaitForSingleObject(handle.0, 3000) } {
-        WAIT_TIMEOUT => Err(ActionError::Failed(
-            "已經要求結束，但 3 秒後它還沒結束（可能卡在驅動程式）".to_owned(),
-        )),
+        WAIT_TIMEOUT => Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::still_running).to_owned()
+        })),
         _ => Ok(()),
     }
 }
@@ -214,7 +226,9 @@ fn links(list: &ProcessList) -> Vec<(ProcessKey, u32)> {
 pub fn tree(key: ProcessKey) -> Result<Vec<TreeMember>> {
     let mut list = ProcessList::default();
     if !list.refresh() {
-        return Err(ActionError::Failed("讀不到程序清單".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::list_failed).to_owned()
+        }));
     }
     let found = descendants(&links(&list), key);
     if found.is_empty() {
@@ -378,7 +392,7 @@ fn read_priority(handle: HANDLE) -> Result<Priority> {
     from_class(value).ok_or_else(|| {
         refused(
             handle,
-            "讀不到優先順序",
+            || tm_core::t!(win::proc::priority_unreadable),
             &windows::core::Error::from_thread(),
         )
     })
@@ -392,7 +406,7 @@ pub fn priority_of(key: ProcessKey) -> Result<Priority> {
 fn write_priority(handle: HANDLE, priority: Priority) -> Result<()> {
     // SAFETY: 身分核對過的控制代碼。
     unsafe { SetPriorityClass(handle, class(priority)) }
-        .map_err(|e| refused(handle, "無法變更優先順序", &e))
+        .map_err(|e| refused(handle, || tm_core::t!(win::proc::priority_failed), &e))
 }
 
 /// 開啟自己權杖裡的權限（管理員才有；沒有就沒事）。
@@ -454,7 +468,7 @@ fn set_eco(handle: HANDLE, on: bool) -> Result<()> {
             size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
         )
     }
-    .map_err(|e| refused(handle, "無法設定效率模式", &e))
+    .map_err(|e| refused(handle, || tm_core::t!(win::proc::efficiency_failed), &e))
 }
 
 /// 回傳核心實際採用的優先順序。要即時卻只拿到高，就改回原本的並回報要提權。
@@ -472,11 +486,12 @@ pub fn set_priority(key: ProcessKey, priority: Priority) -> Result<Done> {
     if actual != priority {
         write_priority(handle.0, before)?;
         return Err(if self_elevated() {
-            ActionError::Failed(format!(
-                "Windows 只給到「{}」，沒有改成「{}」",
-                actual.label(),
-                priority.label()
-            ))
+            ActionError::failed(|| {
+                tm_core::t!(win::proc::priority_clamped(
+                    actual.label(),
+                    priority.label()
+                ))
+            })
         } else {
             ActionError::NeedsAdmin
         });
@@ -547,11 +562,15 @@ pub fn set_uac_virtualization(key: ProcessKey, on: bool) -> Result<Done> {
     let mut token = HANDLE::default();
     // SAFETY: 開到的權杖交給 Handle 關。
     unsafe { OpenProcessToken(handle.0, TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &mut token) }
-        .map_err(|e| refused(handle.0, "打不開這個程式的權杖", &e))?;
+        .map_err(|e| refused(handle.0, || tm_core::t!(win::proc::token_failed), &e))?;
     let token = Handle(token);
+    // 讀回來的字照目前語言；這裡固定住，比到一半換語言才不會比錯。
+    let _lang = i18n::pin_opt(Some(i18n::lang()));
     let now = query::token(handle.0).virtualization;
-    if now.get() == Some(&"不允許") {
-        return Err(ActionError::Failed("這個程式不允許 UAC 模擬".to_owned()));
+    if now.get() == Some(&tm_core::t!(win::query::not_allowed)) {
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::uac_not_allowed).to_owned()
+        }));
     }
     let value = u32::from(on);
     // SAFETY: 大小即 u32。
@@ -563,14 +582,18 @@ pub fn set_uac_virtualization(key: ProcessKey, on: bool) -> Result<Done> {
             size_of::<u32>() as u32,
         )
     }
-    .map_err(|e| refused(handle.0, "無法變更 UAC 模擬", &e))?;
-    let expected = if on { "已啟用" } else { "已停用" };
+    .map_err(|e| refused(handle.0, || tm_core::t!(win::proc::uac_failed), &e))?;
+    let expected = if on {
+        tm_core::t!(win::query::enabled)
+    } else {
+        tm_core::t!(win::query::disabled)
+    };
     if query::token(handle.0).virtualization.get() == Some(&expected) {
         Ok(Done::Ok)
     } else {
-        Err(ActionError::Failed(
-            "改完讀回來不一樣，UAC 模擬沒有改成".to_owned(),
-        ))
+        Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::uac_unchanged).to_owned()
+        }))
     }
 }
 
@@ -640,7 +663,7 @@ fn process_groups(handle: HANDLE) -> Result<Vec<u16>> {
     // SAFETY: 長度由 count 給。
     unsafe { GetProcessGroupAffinity(handle, &mut count, groups.as_mut_ptr()) }
         .ok()
-        .map_err(|e| refused(handle, "讀不到處理器群組", &e))?;
+        .map_err(|e| refused(handle, || tm_core::t!(win::proc::groups_unreadable), &e))?;
     groups.truncate(usize::from(count));
     Ok(groups)
 }
@@ -649,7 +672,7 @@ fn mask_of(handle: HANDLE) -> Result<usize> {
     let (mut mask, mut system) = (0usize, 0usize);
     // SAFETY: 兩個都是輸出。
     unsafe { GetProcessAffinityMask(handle, &mut mask, &mut system) }
-        .map_err(|e| refused(handle, "讀不到親和性", &e))?;
+        .map_err(|e| refused(handle, || tm_core::t!(win::proc::affinity_unreadable), &e))?;
     Ok(mask)
 }
 
@@ -693,14 +716,20 @@ pub enum Plan {
 
 pub fn affinity_plan(sizes: &[u32], current: &[u16], target: Affinity) -> Result<Plan> {
     let Some(&count) = sizes.get(usize::from(target.group)) else {
-        return Err(ActionError::Failed("沒有這個處理器群組".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::no_group).to_owned()
+        }));
     };
     let all = u64::MAX >> (64 - count.clamp(1, 64));
     if target.mask == 0 {
-        return Err(ActionError::Failed("至少要選一個處理器".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::pick_processor).to_owned()
+        }));
     }
     if target.mask & !all != 0 {
-        return Err(ActionError::Failed("選了不存在的處理器".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::proc::bad_processor).to_owned()
+        }));
     }
     Ok(if current == [target.group] {
         Plan::Mask
@@ -749,7 +778,11 @@ pub fn set_affinity(key: ProcessKey, target: Affinity) -> Result<Done> {
                 if let Ok(thread) = OpenThread(access, false, tid) {
                     let thread = Handle(thread);
                     if let Err(error) = SetThreadGroupAffinity(thread.0, &group, None).ok() {
-                        return Err(refused(handle.0, "無法換處理器群組", &error));
+                        return Err(refused(
+                            handle.0,
+                            || tm_core::t!(win::proc::group_failed),
+                            &error,
+                        ));
                     }
                 }
             }
@@ -757,7 +790,7 @@ pub fn set_affinity(key: ProcessKey, target: Affinity) -> Result<Done> {
     }
     // SAFETY: 身分核對過的控制代碼。
     unsafe { SetProcessAffinityMask(handle.0, target.mask as usize) }
-        .map_err(|e| refused(handle.0, "無法設定親和性", &e))?;
+        .map_err(|e| refused(handle.0, || tm_core::t!(win::proc::affinity_failed), &e))?;
     Ok(Done::Ok)
 }
 
@@ -765,7 +798,7 @@ pub fn set_affinity(key: ProcessKey, target: Affinity) -> Result<Done> {
 pub fn image_and_command(key: ProcessKey) -> Result<(String, Option<String>)> {
     let handle = open_checked(key, PROCESS_ACCESS_RIGHTS(0))?;
     let path = query::image_path(handle.0, PROCESS_NAME_WIN32)
-        .ok_or_else(|| ActionError::Failed("讀不到這個程式的檔案位置".to_owned()))?;
+        .ok_or_else(|| ActionError::failed(|| tm_core::t!(win::proc::no_file_path).to_owned()))?;
     Ok((path.to_string(), nt::command_line(handle.0)))
 }
 

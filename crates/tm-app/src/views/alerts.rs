@@ -9,7 +9,8 @@ use tm_core::alert::{self, Alert, AlertSettings, Kind, Past, Watcher};
 use tm_core::model::Text;
 use tm_core::settings::UpdateSpeed;
 use tm_core::slow::{Cause, Judge, Slow};
-use tm_core::{ProcessKey, Snapshot, format};
+use tm_core::t;
+use tm_core::{ProcessKey, Snapshot};
 
 use super::settings::{card, heading};
 use super::{Command, Device, Dialog, Main, Notified, Page, longview};
@@ -32,7 +33,8 @@ pub(super) enum Target {
 
 struct Line {
     kind: Kind,
-    text: String,
+    /// 說了什麼；句子在畫的時候照目前語言組。
+    record: alert::Record,
     /// 單一程式的提醒：執行檔路徑。
     path: Option<Text>,
 }
@@ -60,27 +62,14 @@ fn target(kind: Kind) -> Target {
     }
 }
 
-/// 記憶體不足時連占最多的程式一起寫。
-fn line(alert: &Alert) -> String {
-    if alert.top.is_empty() {
-        return alert.text.clone();
-    }
-    let top: Vec<String> = alert
-        .top
-        .iter()
-        .map(|(name, bytes)| format!("{name} {}", format::bytes(*bytes)))
-        .collect();
-    format!("{}。占最多：{}", alert.text, top.join("、"))
-}
-
 type Read = fn(&AlertSettings) -> Option<u64>;
 type Write = fn(&mut AlertSettings, Option<u64>);
 
 /// 一個門檻：開關加減號。
 struct Limit {
     ids: [&'static str; 3],
-    title: &'static str,
-    note: &'static str,
+    title: fn() -> &'static str,
+    note: fn() -> &'static str,
     read: Read,
     write: Write,
     /// 打開時的值、每按一次加減多少、上下限。
@@ -105,8 +94,8 @@ fn read_percent(value: Option<f32>) -> Option<u64> {
 const LIMITS: [Limit; 5] = [
     Limit {
         ids: ["alert-cpu", "alert-cpu-less", "alert-cpu-more"],
-        title: "整台電腦的 CPU",
-        note: "使用率到這個數字以上",
+        title: || t!(app::alerts::cpu_title),
+        note: || t!(app::alerts::cpu_note),
         read: |a| read_percent(a.cpu_percent),
         write: |a, v| a.cpu_percent = v.map(|v| v as f32),
         start: 90,
@@ -116,8 +105,8 @@ const LIMITS: [Limit; 5] = [
     },
     Limit {
         ids: ["alert-memory", "alert-memory-less", "alert-memory-more"],
-        title: "記憶體不足",
-        note: "已使用到這個比例以上，並列出占最多的程式",
+        title: || t!(app::alerts::memory_title),
+        note: || t!(app::alerts::memory_note),
         read: |a| read_percent(a.memory_percent),
         write: |a, v| a.memory_percent = v.map(|v| v as f32),
         start: 90,
@@ -131,8 +120,8 @@ const LIMITS: [Limit; 5] = [
             "alert-process-cpu-less",
             "alert-process-cpu-more",
         ],
-        title: "單一程式的 CPU",
-        note: "占整台電腦到這個比例以上",
+        title: || t!(app::alerts::process_cpu_title),
+        note: || t!(app::alerts::process_cpu_note),
         read: |a| read_percent(a.process_cpu_percent),
         write: |a, v| a.process_cpu_percent = v.map(|v| v as f32),
         start: 80,
@@ -146,8 +135,8 @@ const LIMITS: [Limit; 5] = [
             "alert-process-memory-less",
             "alert-process-memory-more",
         ],
-        title: "單一程式的記憶體",
-        note: "用到這麼多以上",
+        title: || t!(app::alerts::process_memory_title),
+        note: || t!(app::alerts::process_memory_note),
         read: |a| a.process_memory_bytes,
         write: |a, v| a.process_memory_bytes = v,
         start: 4 * GB,
@@ -161,8 +150,8 @@ const LIMITS: [Limit; 5] = [
             "alert-disk-free-less",
             "alert-disk-free-more",
         ],
-        title: "磁碟剩不到",
-        note: "任何一個磁碟代號的剩餘空間比這個少",
+        title: || t!(app::alerts::disk_title),
+        note: || t!(app::alerts::disk_note),
         read: |a| a.disk_free_bytes,
         write: |a, v| a.disk_free_bytes = v,
         start: 10 * GB,
@@ -195,7 +184,7 @@ impl Main {
             self.alerts.lines.retain(|l| l.kind != alert.kind);
             self.alerts.lines.push(Line {
                 kind: alert.kind,
-                text: line(alert),
+                record: alert.record.clone(),
                 path: alert.path.clone(),
             });
         }
@@ -214,10 +203,10 @@ impl Main {
             .is_some_and(|at| now.saturating_sub(at) < TOAST_EVERY_MS);
         if notify && !recent {
             self.alerts.toasted_at = Some(now);
-            let body: Vec<String> = alerts.iter().map(line).collect();
+            let body: Vec<String> = alerts.iter().map(Alert::line).collect();
             self.notify(
                 Notified::Alert(first),
-                "工作管理員 TM 提醒",
+                t!(app::alerts::toast_title),
                 &body.join("\n"),
             );
         }
@@ -228,7 +217,12 @@ impl Main {
             .alerts
             .lines
             .iter()
-            .map(|l| format!("提醒：{}", crate::ui::clean(l.text.clone(), false)))
+            .map(|l| {
+                t!(app::alerts::alert_line(&crate::ui::clean(
+                    l.record.line(),
+                    false
+                )))
+            })
             .collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
@@ -241,19 +235,13 @@ impl Main {
         recording: bool,
         cx: &mut Context<Self>,
     ) {
-        let new: Vec<Past> = alerts
-            .iter()
-            .map(|a| Past {
-                at_ms,
-                text: line(a),
-            })
-            .collect();
+        let new: Vec<Past> = alerts.iter().map(|a| Past::new(at_ms, a)).collect();
         if recording
             && self.real_data
             && let Some(folder) = &self.history_dir
             && let Err(error) = alert::add_past(folder, &new, at_ms)
         {
-            self.notice = Some(format!("過去的提醒寫不進去：{error}").into());
+            self.notice = Some(t!(app::alerts::write_failed(&error.to_string())).into());
             cx.notify();
         }
         self.alerts.past.extend(new);
@@ -279,24 +267,23 @@ impl Main {
     pub(super) fn past_alerts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load_past_alerts();
         let body = if self.alerts.past.is_empty() {
-            "還沒有提醒過。".to_owned()
+            t!(app::alerts::none_yet).to_owned()
         } else {
             self.alerts
                 .past
                 .iter()
                 .rev()
                 .map(|p| {
-                    format!(
-                        "{}　{}",
-                        longview::when(p.at_ms),
-                        crate::ui::clean(p.text.clone(), false)
-                    )
+                    t!(app::alerts::past_line(
+                        &longview::when(p.at_ms),
+                        &crate::ui::clean(p.line(), false)
+                    ))
                 })
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        let mut dialog = Dialog::new("過去的提醒", body, "", Command::Close);
-        dialog.cancel = "關閉";
+        let mut dialog = Dialog::new(t!(app::alerts::past_title), body, "", Command::Close);
+        dialog.cancel = t!(app::alerts::close);
         self.ask(dialog, window, cx);
     }
 
@@ -307,7 +294,7 @@ impl Main {
             .iter()
             .filter(|p| p.at_ms <= now && (now - p.at_ms) as f32 / 1000. <= span)
             .map(|p| {
-                let text = format!("提醒 {}　{}", longview::when(p.at_ms), p.text);
+                let text = t!(app::alerts::mark(&longview::when(p.at_ms), &p.line()));
                 (
                     (now - p.at_ms) as f32 / 1000.,
                     crate::ui::clean(text, false),
@@ -320,7 +307,10 @@ impl Main {
     pub(super) fn alert_lines(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
         let mut list = div().flex().flex_col().gap(px(4.));
         for (index, line) in self.alerts.lines.iter().enumerate() {
-            let text = format!("提醒：{}", crate::ui::clean(line.text.clone(), false));
+            let text = t!(app::alerts::alert_line(&crate::ui::clean(
+                line.record.line(),
+                false
+            )));
             let mut row = div()
                 .flex()
                 .flex_wrap()
@@ -343,9 +333,9 @@ impl Main {
                 let efficient = process.is_some_and(|p| p.efficiency);
                 let gone = process.is_none();
                 let label = if efficient {
-                    "效率模式：已開啟"
+                    t!(app::alerts::efficiency_on)
                 } else {
-                    "效率模式"
+                    t!(app::alerts::efficiency)
                 };
                 fn off<E: Styled>(b: E) -> E {
                     b.opacity(0.4)
@@ -361,16 +351,18 @@ impl Main {
                             }))
                         }),
                     )
-                    .child(button("alert-end", "結束工作", !gone).map(|b| {
-                        if gone {
-                            return off(b);
-                        }
-                        b.on_click(cx.listener(move |m, _, w, cx| {
-                            m.alert_act(Action::EndProcess { key }, w, cx);
-                        }))
-                    }))
                     .child(
-                        button("alert-ignore", "這個程式別再提醒", path.is_some()).map(|b| {
+                        button("alert-end", t!(app::alerts::end_task), !gone).map(|b| {
+                            if gone {
+                                return off(b);
+                            }
+                            b.on_click(cx.listener(move |m, _, w, cx| {
+                                m.alert_act(Action::EndProcess { key }, w, cx);
+                            }))
+                        }),
+                    )
+                    .child(
+                        button("alert-ignore", t!(app::alerts::ignore), path.is_some()).map(|b| {
                             if path.is_none() {
                                 return off(b);
                             }
@@ -391,7 +383,7 @@ impl Main {
             return;
         };
         if self.process(key).is_none() {
-            self.notice = Some("這個程式已經不在".into());
+            self.notice = Some(t!(app::alerts::gone).into());
             cx.notify();
             return;
         }
@@ -400,7 +392,7 @@ impl Main {
 
     fn ignore_program(&mut self, path: Option<Text>, cx: &mut Context<Self>) {
         let Some(path) = path else {
-            self.notice = Some("讀不到這個程式的路徑，沒辦法加進忽略清單".into());
+            self.notice = Some(t!(app::alerts::no_path).into());
             cx.notify();
             return;
         };
@@ -547,7 +539,7 @@ impl Main {
                 cx,
             ));
         let Some(value) = value else {
-            return control.child(div().text_color(colors.muted).child("不看"));
+            return control.child(div().text_color(colors.muted).child(t!(app::alerts::off)));
         };
         let step = |id: &'static str, label: &'static str, next: u64, cx: &mut Context<Self>| {
             popup::button(id, label, false, colors)
@@ -571,25 +563,25 @@ impl Main {
                     .justify_center()
                     .child((limit.show)(value)),
             )
-            .child(step(more_id, "＋", more, cx));
+            .child(step(more_id, t!(app::alerts::plus), more, cx));
         control
     }
 
     pub(super) fn alert_settings(&self, colors: Palette, cx: &mut Context<Self>) -> Vec<Div> {
         let settings = &self.settings.alerts;
         let mut list = vec![
-            heading("提醒"),
+            heading(t!(app::alerts::heading)),
             card(
-                "超過門檻時提醒我",
-                "列在視窗上方，另外發 Windows 通知（全螢幕或勿擾時照 Windows 的規則）。暫停更新時不提醒。",
+                t!(app::alerts::enable_title),
+                t!(app::alerts::enable_note),
                 self.alert_switch("alerts", settings.enabled, |a, on| a.enabled = on, cx),
                 colors,
             ),
         ];
         let past = card(
-            "過去的提醒",
-            "跟歷史紀錄一樣留 30 天",
-            segment("past-alerts", "查看", false, colors)
+            t!(app::alerts::history_title),
+            t!(app::alerts::history_note),
+            segment("past-alerts", t!(app::alerts::view), false, colors)
                 .tab_index(0)
                 .test_support()
                 .on_click(cx.listener(|m, _, w, cx| m.past_alerts(w, cx))),
@@ -605,14 +597,14 @@ impl Main {
         }
         for limit in &LIMITS {
             let control = self.limit_control(limit, colors, cx);
-            list.push(card(limit.title, limit.note, control, colors));
+            list.push(card((limit.title)(), (limit.note)(), control, colors));
         }
         let mut times = div().flex().flex_wrap().gap(px(6.));
         for (seconds, label) in [
-            (10, "10 秒"),
-            (30, "30 秒"),
-            (60, "1 分鐘"),
-            (300, "5 分鐘"),
+            (10, t!(app::alerts::seconds_10)),
+            (30, t!(app::alerts::seconds_30)),
+            (60, t!(app::alerts::minute_1)),
+            (300, t!(app::alerts::minutes_5)),
         ] {
             times = times.child(
                 segment(
@@ -629,7 +621,12 @@ impl Main {
                 })),
             );
         }
-        list.push(card("持續多久才提醒", "短暫衝高不算", times, colors));
+        list.push(card(
+            t!(app::alerts::duration_title),
+            t!(app::alerts::duration_note),
+            times,
+            colors,
+        ));
         list.push(self.ignored_card(colors, cx));
         list.push(past);
         list
@@ -638,7 +635,7 @@ impl Main {
     fn ignored_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
         let mut rows = div().flex().flex_col().gap(px(4.)).max_w(px(460.));
         if self.settings.alerts.ignored.is_empty() {
-            rows = rows.child(div().text_color(colors.muted).child("沒有"));
+            rows = rows.child(div().text_color(colors.muted).child(t!(app::alerts::none)));
         }
         for (index, path) in self.settings.alerts.ignored.iter().enumerate() {
             let remove = path.clone();
@@ -654,7 +651,7 @@ impl Main {
                             .child(crate::ui::clean(path.clone(), false)),
                     )
                     .child(
-                        popup::button(("unignore", index), "移除", false, colors)
+                        popup::button(("unignore", index), t!(app::alerts::remove), false, colors)
                             .h(px(24.))
                             .min_w(px(56.))
                             .tab_index(0)
@@ -666,8 +663,8 @@ impl Main {
             );
         }
         card(
-            "不再提醒的程式",
-            "單一程式的提醒不算這些（照執行檔路徑）",
+            t!(app::alerts::ignored_title),
+            t!(app::alerts::ignored_note),
             rows,
             colors,
         )

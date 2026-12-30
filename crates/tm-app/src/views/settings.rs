@@ -5,6 +5,7 @@ use gpui_kit::component::{Sizable as _, switch::Switch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tm_core::settings::{Settings, Theme, TrayIcon, UpdateSpeed};
+use tm_core::t;
 
 use super::{Command, Dialog, Main, Page};
 use crate::theme::{self, Palette, SMALL};
@@ -119,9 +120,9 @@ impl Main {
         }
         let mut themes = row();
         for (value, label) in [
-            (Theme::Light, "淺色"),
-            (Theme::Dark, "深色"),
-            (Theme::System, "使用系統設定"),
+            (Theme::Light, t!(app::settings::light)),
+            (Theme::Dark, t!(app::settings::dark)),
+            (Theme::System, t!(app::settings::system_theme)),
         ] {
             themes = themes.child(
                 segment(
@@ -148,24 +149,29 @@ impl Main {
             .flex_col()
             .gap(px(6.))
             .p(px(16.))
-            .child(heading("一般"))
+            .child(heading(t!(app::settings::general)))
             .child(card(
-                "預設開始網頁",
-                "下次開啟時先看到哪一頁",
+                t!(app::settings::start_page),
+                t!(app::settings::start_page_note),
                 start,
                 colors,
             ))
-            .child(card("即時更新速度", "按 F5 立即重新整理", speed, colors))
-            .child(heading("視窗管理"))
             .child(card(
-                "一律在最上層",
-                "視窗蓋在其他視窗上面",
+                t!(app::settings::speed),
+                t!(app::settings::speed_note),
+                speed,
+                colors,
+            ))
+            .child(heading(t!(app::settings::window_management)))
+            .child(card(
+                t!(app::settings::on_top),
+                t!(app::settings::on_top_note),
                 self.toggle("on-top", s.always_on_top, |s, v| s.always_on_top = v, cx),
                 colors,
             ))
             .child(card(
-                "使用時最小化",
-                "從這裡開啟其他應用程式時，把自己最小化",
+                t!(app::settings::minimize_on_use),
+                t!(app::settings::minimize_on_use_note),
                 self.toggle(
                     "min-use",
                     s.minimize_on_use,
@@ -175,8 +181,8 @@ impl Main {
                 colors,
             ))
             .child(card(
-                "最小化之後隱藏",
-                "縮到系統匣，工作列上不顯示；按系統匣圖示叫回來",
+                t!(app::settings::hide_minimized),
+                t!(app::settings::hide_minimized_note),
                 self.toggle(
                     "min-hide",
                     s.hide_when_minimized,
@@ -186,8 +192,8 @@ impl Main {
                 colors,
             ))
             .child(card(
-                "系統匣圖示只在視窗藏起來時顯示",
-                "關著（跟內建一樣）：程式開著就顯示圖示",
+                t!(app::settings::tray_hidden_only),
+                t!(app::settings::tray_hidden_only_note),
                 self.toggle(
                     "tray-hidden-only",
                     s.tray_only_when_hidden,
@@ -210,13 +216,18 @@ impl Main {
                         .on_click(cx.listener(move |m, _, _, cx| m.set_tray_icon(value, cx))),
                     );
                 }
-                card("系統匣圖示的長條", "圖示裡畫哪一個用量", choices, colors)
+                card(
+                    t!(app::settings::tray_bar),
+                    t!(app::settings::tray_bar_note),
+                    choices,
+                    colors,
+                )
             })
             .child(self.hotkey_card(colors, cx))
-            .child(heading("小視窗"))
+            .child(heading(t!(app::settings::mini_window)))
             .child(card(
-                "小視窗固定在最上層",
-                "圖形摘要檢視也一樣",
+                t!(app::settings::mini_pinned),
+                t!(app::settings::mini_pinned_note),
                 self.toggle(
                     "mini-pinned",
                     !s.mini.unpinned,
@@ -227,11 +238,11 @@ impl Main {
             ))
             .child(self.mini_card(colors, cx))
             .child(self.pinned_card(colors, cx))
-            .child(heading("背景效率模式"))
+            .child(heading(t!(app::settings::background)))
             .child(self.background_card(colors, cx))
             .child(card(
-                "只在用電池時",
-                "接上電源時不做，自己開過的會還原",
+                t!(app::settings::battery_only),
+                t!(app::settings::battery_only_note),
                 self.toggle(
                     "background-battery",
                     self.settings.background_efficiency_battery_only,
@@ -240,10 +251,10 @@ impl Main {
                 ),
                 colors,
             ))
-            .child(heading("其他選項"))
+            .child(heading(t!(app::settings::other)))
             .child(card(
-                "顯示完整的帳戶名稱",
-                "使用者頁",
+                t!(app::settings::full_name),
+                t!(app::settings::full_name_note),
                 self.toggle(
                     "full-name",
                     s.full_account_name,
@@ -253,13 +264,13 @@ impl Main {
                 colors,
             ))
             .child(card(
-                "顯示所有處理程序的歷程記錄",
-                "應用程式歷程記錄頁；預設只列市集應用程式",
+                t!(app::settings::all_history),
+                t!(app::settings::all_history_note),
                 self.toggle("all-history", s.all_history, |s, v| s.all_history = v, cx),
                 colors,
             ))
             .child(card(
-                "套用效率模式前先詢問我",
+                t!(app::settings::ask_efficiency),
                 "",
                 self.toggle(
                     "ask-efficiency",
@@ -270,27 +281,28 @@ impl Main {
                 colors,
             ))
             .child(card(
-                "結束前確認",
-                "結束工作之前先問一次；關掉時只有危險的才問",
+                t!(app::settings::confirm_end),
+                t!(app::settings::confirm_end_note),
                 self.toggle("confirm-end", s.confirm_end, |s, v| s.confirm_end = v, cx),
                 colors,
             ))
-            .child(heading("外觀"))
-            .child(card("應用程式佈景主題", "", themes, colors))
+            .child(heading(t!(app::settings::appearance)))
+            .child(card(t!(app::settings::theme), "", themes, colors))
+            .child(self.language_card(colors, cx))
             .children(self.alert_settings(colors, cx))
             .children(self.ai_settings(colors, cx))
-            .child(heading("重設設定"))
+            .child(heading(t!(app::settings::reset_section)))
             .child(card(
-                "將所有設定重設為預設值",
-                "欄位、排序、主題與其他選項",
-                popup::button("reset", "重設設定", false, colors)
+                t!(app::settings::reset_title),
+                t!(app::settings::reset_note),
+                popup::button("reset", t!(app::settings::reset_button), false, colors)
                     .test_support()
                     .on_click(cx.listener(|m, _, w, cx| {
                         m.ask(
                             Dialog::new(
-                                "重設設定",
-                                "是否要將所有設定重設為預設值?",
-                                "確定",
+                                t!(app::settings::reset_button),
+                                t!(app::settings::reset_ask),
+                                t!(app::settings::ok),
                                 Command::ResetSettings,
                             ),
                             w,
@@ -315,13 +327,11 @@ impl Main {
         match &self.hotkey_problem {
             // 錄製中按到不能用的組合：先講原因，仍可以接著按。
             Some(problem) if self.capture.is_some() => {
-                format!("{problem}可以再按別的，或按 Esc 取消。").into()
+                t!(app::settings::hotkey_retry(problem)).into()
             }
-            None if self.capture.is_some() => {
-                "請按下組合鍵（要有 Ctrl、Alt 或 Windows 鍵）；按 Esc 取消".into()
-            }
+            None if self.capture.is_some() => t!(app::settings::hotkey_listening).into(),
             Some(problem) => problem.clone(),
-            None => "不管在用什麼程式，按了就叫出這個視窗。預設不設".into(),
+            None => t!(app::settings::hotkey_hint).into(),
         }
     }
 
@@ -332,7 +342,7 @@ impl Main {
             .settings
             .hotkey
             .clone()
-            .unwrap_or_else(|| "未設定".into());
+            .unwrap_or_else(|| t!(app::settings::hotkey_unset).into());
         let control = div()
             .flex()
             .items_center()
@@ -347,7 +357,11 @@ impl Main {
             .child(
                 popup::button(
                     "hotkey-set",
-                    if capturing { "取消" } else { "設定" },
+                    if capturing {
+                        t!(app::settings::cancel)
+                    } else {
+                        t!(app::settings::set)
+                    },
                     false,
                     colors,
                 )
@@ -356,17 +370,17 @@ impl Main {
             )
             .when(self.settings.hotkey.is_some(), |this| {
                 this.child(
-                    popup::button("hotkey-clear", "清除", false, colors)
+                    popup::button("hotkey-clear", t!(app::settings::clear), false, colors)
                         .test_support()
                         .on_click(cx.listener(|m, _, _, cx| m.choose_hotkey(None, cx))),
                 )
             });
-        card("叫出視窗的快捷鍵", note, control, colors)
+        card(t!(app::settings::hotkey_title), note, control, colors)
     }
 
     fn mini_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
         let mut items = div().flex().flex_wrap().gap(px(6.));
-        for (id, label) in tm_core::settings::MINI_ITEMS {
+        for (id, label) in tm_core::settings::mini_items() {
             let shown = !self.settings.mini.hidden.iter().any(|h| h == id);
             items = items.child(
                 segment(
@@ -392,18 +406,27 @@ impl Main {
             );
         }
         items = items.child(
-            popup::button("mini-show", "開啟小視窗", false, colors)
+            popup::button("mini-show", t!(app::settings::open_mini), false, colors)
                 .h(px(26.))
                 .test_support()
                 .on_click(cx.listener(|m, _, w, cx| m.run(Command::MiniOpen, w, cx))),
         );
-        card("小視窗顯示哪些", "亮著的會顯示", items, colors)
+        card(
+            t!(app::settings::mini_items),
+            t!(app::settings::mini_items_note),
+            items,
+            colors,
+        )
     }
 
     fn pinned_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
         let mut rows = div().flex().flex_col().gap(px(4.)).max_w(px(460.));
         if self.settings.pinned.is_empty() {
-            rows = rows.child(div().text_color(colors.muted).child("沒有"));
+            rows = rows.child(
+                div()
+                    .text_color(colors.muted)
+                    .child(t!(app::settings::none)),
+            );
         }
         for (index, path) in self.settings.pinned.iter().enumerate() {
             let remove = path.clone();
@@ -419,7 +442,7 @@ impl Main {
                             .child(crate::ui::clean(path.clone(), false)),
                     )
                     .child(
-                        popup::button(("unpin", index), "移除", false, colors)
+                        popup::button(("unpin", index), t!(app::settings::remove), false, colors)
                             .h(px(24.))
                             .min_w(px(56.))
                             .tab_index(0)
@@ -428,13 +451,22 @@ impl Main {
                     ),
             );
         }
-        card("釘住的程式", "排在清單最上面（照執行檔路徑）", rows, colors)
+        card(
+            t!(app::settings::pinned),
+            t!(app::settings::pinned_note),
+            rows,
+            colors,
+        )
     }
 
     fn background_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
         let mut rows = div().flex().flex_col().gap(px(4.)).max_w(px(460.));
         if self.settings.background_efficiency.is_empty() {
-            rows = rows.child(div().text_color(colors.muted).child("沒有"));
+            rows = rows.child(
+                div()
+                    .text_color(colors.muted)
+                    .child(t!(app::settings::none)),
+            );
         }
         for (index, path) in self.settings.background_efficiency.iter().enumerate() {
             let remove = path.clone();
@@ -450,27 +482,37 @@ impl Main {
                             .child(crate::ui::clean(path.clone(), false)),
                     )
                     .child(
-                        popup::button(("background-remove", index), "移除", false, colors)
-                            .h(px(24.))
-                            .min_w(px(56.))
-                            .tab_index(0)
-                            .test_support()
-                            .on_click(cx.listener(move |m, _, _, cx| {
-                                m.toggle_background_efficiency(remove.clone(), cx);
-                            })),
+                        popup::button(
+                            ("background-remove", index),
+                            t!(app::settings::remove),
+                            false,
+                            colors,
+                        )
+                        .h(px(24.))
+                        .min_w(px(56.))
+                        .tab_index(0)
+                        .test_support()
+                        .on_click(cx.listener(move |m, _, _, cx| {
+                            m.toggle_background_efficiency(remove.clone(), cx);
+                        })),
                     ),
             );
         }
         card(
-            "在背景時一律使用效率模式的程式",
-            "在處理程序上按右鍵加入。切到前景就還原；工作管理員開著才有效，正常關閉才會還原自己開過的。",
+            t!(app::settings::keep_efficient),
+            t!(app::settings::keep_efficient_note),
             rows,
             colors,
         )
     }
 
     pub(super) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings = Settings::default();
+        // 語言不跟著重設：選過的照舊，重開也不用再問。
+        let language = self.settings.language;
+        self.settings = Settings {
+            language,
+            ..Settings::fresh()
+        };
         self.perf.logical = false;
         self.perf.numa = false;
         self.theme_override = None;
@@ -489,7 +531,7 @@ impl Main {
         self.record_curves(&snapshot);
         self.refresh_view(cx);
         self.notify_mini(cx);
-        self.notice = Some("重設完成".into());
+        self.notice = Some(t!(app::settings::reset_done).into());
         self.overwrite_settings();
         self.apply_background_efficiency();
         self.sync_ai(cx);

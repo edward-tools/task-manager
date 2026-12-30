@@ -28,9 +28,20 @@ pub struct OriginFacts {
     pub late: Vec<&'static str>,
 }
 
-pub const STARTUP: &str = "啟動項目";
-pub const TASKS: &str = "排程工作";
-pub const CRASHES: &str = "當掉紀錄";
+/// 來源代號（`OriginFacts::late` 裡的值）；顯示用 [`source_name`]。
+pub const STARTUP: &str = "startup";
+pub const TASKS: &str = "tasks";
+pub const CRASHES: &str = "crashes";
+
+/// 來源的名稱，照目前語言。
+pub fn source_name(source: &str) -> &str {
+    match source {
+        STARTUP => crate::t!(core::origin::source_startup),
+        TASKS => crate::t!(core::origin::source_tasks),
+        CRASHES => crate::t!(core::origin::source_crashes),
+        other => other,
+    }
+}
 
 /// 一次服務停止或當掉。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,8 +63,11 @@ pub fn parents(processes: &[Process], key: ProcessKey) -> Vec<String> {
             p.key.pid == pid && p.key != current.key && p.key.created <= current.key.created
         });
         match parent {
-            Some(parent) => chain.push(format!("{}（PID {pid}）", parent.info.display_name())),
-            None => chain.push(format!("PID {pid}（已經結束）")),
+            Some(parent) => chain.push(crate::t!(core::origin::parent(
+                &crate::i18n::relabel_program(&parent.info.display_name()),
+                pid
+            ))),
+            None => chain.push(crate::t!(core::origin::parent_ended(pid))),
         }
         // 建立時間相同的互指不能繞圈。
         if chain.len() >= 32 {
@@ -67,36 +81,50 @@ pub fn parents(processes: &[Process], key: ProcessKey) -> Vec<String> {
 fn section(lines: &mut Vec<String>, title: &str, found: Option<&[String]>, none: &str) {
     lines.push(title.to_owned());
     match found {
-        None => lines.push("　讀不到".to_owned()),
-        Some([]) => lines.push(format!("　{none}")),
-        Some(found) => lines.extend(found.iter().map(|line| format!("　{line}"))),
+        None => lines.push(crate::t!(core::origin::unreadable).to_owned()),
+        Some([]) => lines.push(format!("{}{none}", crate::t!(core::origin::indent))),
+        Some(found) => lines.extend(
+            found
+                .iter()
+                .map(|line| format!("{}{line}", crate::t!(core::origin::indent))),
+        ),
     }
 }
 
 /// 畫面上的幾行。
 pub fn report(parents: &[String], services: &[String], facts: &OriginFacts) -> Vec<String> {
     let mut lines = Vec::new();
-    section(&mut lines, "上層程式", Some(parents), "沒有");
-    section(&mut lines, "所屬服務", Some(services), "不是服務");
-    let late = ["查太久，這次沒查完".to_owned()];
+    section(
+        &mut lines,
+        crate::t!(core::origin::parents),
+        Some(parents),
+        crate::t!(core::origin::none),
+    );
+    section(
+        &mut lines,
+        crate::t!(core::origin::services),
+        Some(services),
+        crate::t!(core::origin::not_service),
+    );
+    let late = [crate::t!(core::origin::late).to_owned()];
     for (title, source, found, none) in [
         (
-            "啟動項目（比對路徑，可能來自）",
+            crate::t!(core::origin::startup),
             STARTUP,
             facts.startup.as_deref(),
-            "沒有指向這個檔案的",
+            crate::t!(core::origin::no_startup),
         ),
         (
-            "排程工作（比對路徑，可能來自）",
+            crate::t!(core::origin::tasks),
             TASKS,
             facts.tasks.as_deref(),
-            "沒有找到執行這個檔案的",
+            crate::t!(core::origin::no_tasks),
         ),
         (
-            "最近 30 天同檔名的當掉紀錄",
+            crate::t!(core::origin::crashes),
             CRASHES,
             facts.crashes.as_deref(),
-            "沒有",
+            crate::t!(core::origin::none),
         ),
     ] {
         let found = if facts.late.contains(&source) {
@@ -107,7 +135,7 @@ pub fn report(parents: &[String], services: &[String], facts: &OriginFacts) -> V
         section(&mut lines, title, found, none);
     }
     if facts.partial {
-        lines.push("有些項目沒有權限讀，可能不完整".to_owned());
+        lines.push(crate::t!(core::origin::partial).to_owned());
     }
     lines
 }

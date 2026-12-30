@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alert::AlertSettings;
+use crate::i18n::Language;
 
 const FILE_NAME: &str = "settings.json";
 pub const MIN_WIDTH: f32 = 48.0;
@@ -37,10 +38,10 @@ impl UpdateSpeed {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::High => "高",
-            Self::Normal => "標準",
-            Self::Low => "低",
-            Self::Paused => "暫停中",
+            Self::High => crate::t!(core::settings::speed_high),
+            Self::Normal => crate::t!(core::settings::speed_normal),
+            Self::Low => crate::t!(core::settings::speed_low),
+            Self::Paused => crate::t!(core::settings::speed_paused),
         }
     }
 
@@ -60,6 +61,9 @@ pub struct ColumnSetting {
     pub id: String,
     pub width: f32,
     pub visible: bool,
+    /// 使用者手動拉過欄寬。沒有這個欄位是 1.1.2 以前存的檔。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<bool>,
 }
 
 /// 一張表的欄位順序、寬度、顯示與排序。
@@ -96,6 +100,8 @@ pub enum CpuGraph {
 #[serde(default)]
 pub struct Settings {
     pub window: Option<WindowPlace>,
+    /// 畫面語言；`None` 是還沒選過（照安裝時選的，或跟 Windows 一樣）。
+    pub language: Option<Language>,
     /// 效能頁左側清單不畫小圖。
     pub hide_graphs: bool,
     /// 效能頁收起來的裝置（代號，例如「disk:1」「net:Wi-Fi」）。
@@ -133,8 +139,17 @@ pub struct Settings {
     pub confirm_end: bool,
     /// 「AI 連線」：打開後 AI 工具（`tm-ai.exe`）才能用。預設關。
     pub ai_connection: bool,
-    /// AI 要改東西時一律先在畫面上問。預設關。
+    /// AI 要改東西時一律先在畫面上問。全新安裝開（[`Settings::fresh`]）；舊設定檔沒寫這項的是關。
     pub ai_ask_first: bool,
+    /// 下面四個記「不開放」：沒寫的舊設定檔就是全部開放。
+    /// 不讓 AI 結束程式、改優先順序。
+    pub ai_block_processes: bool,
+    /// 不讓 AI 啟動、停止服務。
+    pub ai_block_services: bool,
+    /// 不讓 AI 啟用、停用啟動項目。
+    pub ai_block_startup: bool,
+    /// 不給 AI 看命令列與視窗標題。
+    pub ai_hide_commands: bool,
     /// 在背景時一律使用效率模式的程式（執行檔完整路徑）。
     pub background_efficiency: Vec<String>,
     /// 上面那個只在用電池時做。
@@ -151,14 +166,65 @@ pub struct Settings {
     pub mini: MiniSettings,
 }
 
+/// AI 可以做哪些事。看電腦狀況隨「AI 連線」一直開著。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AiAllow {
+    /// 結束程式、改優先順序。
+    pub processes: bool,
+    pub services: bool,
+    pub startup: bool,
+    /// 看命令列與視窗標題。
+    pub commands: bool,
+}
+
+impl AiAllow {
+    pub const ALL: Self = Self {
+        processes: true,
+        services: true,
+        startup: true,
+        commands: true,
+    };
+
+    /// 兩邊都開放才算。
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            processes: self.processes && other.processes,
+            services: self.services && other.services,
+            startup: self.startup && other.startup,
+            commands: self.commands && other.commands,
+        }
+    }
+}
+
+impl Settings {
+    /// 沒有舊設定可沿用時（全新安裝、重設、設定檔壞掉）用的值。
+    pub fn fresh() -> Self {
+        Self {
+            ai_ask_first: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn ai_allow(&self) -> AiAllow {
+        AiAllow {
+            processes: !self.ai_block_processes,
+            services: !self.ai_block_services,
+            startup: !self.ai_block_startup,
+            commands: !self.ai_hide_commands,
+        }
+    }
+}
+
 /// 小視窗可以選看的項目：(代號, 名稱)。
-pub const MINI_ITEMS: [(&str, &str); 5] = [
-    ("cpu", "CPU"),
-    ("memory", "記憶體"),
-    ("disk", "磁碟"),
-    ("network", "網路"),
-    ("gpu", "GPU"),
-];
+pub fn mini_items() -> [(&'static str, &'static str); 5] {
+    [
+        ("cpu", crate::t!(core::settings::cpu)),
+        ("memory", crate::t!(core::settings::memory)),
+        ("disk", crate::t!(core::settings::disk)),
+        ("network", crate::t!(core::settings::network)),
+        ("gpu", crate::t!(core::settings::gpu)),
+    ]
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -192,7 +258,7 @@ impl TrayIcon {
     pub fn label(self) -> &'static str {
         match self {
             Self::Cpu => "CPU",
-            Self::Memory => "記憶體",
+            Self::Memory => crate::t!(core::settings::memory),
             Self::Gpu => "GPU",
         }
     }
@@ -244,6 +310,12 @@ impl Store {
             Some(settings) => settings.ai_ask_first,
             None => self.file().try_exists().unwrap_or(true),
         }
+    }
+
+    /// 設定檔現在開放 AI 做哪些事。沒有檔案或讀不出來時不另外限制
+    /// （各視窗自己的值照樣算，讀不出來時 [`Store::asks_first`] 會要求先問）。
+    pub fn ai_allow(&self) -> AiAllow {
+        self.peek().map_or(AiAllow::ALL, |s| s.ai_allow())
     }
 
     /// 舊版會把整份設定檔改寫成它認得的欄位，所以新欄位另外存一份在它不碰的檔案；
@@ -305,7 +377,7 @@ impl Store {
         let bytes = match fs::read(self.file()) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok((Settings::default(), None));
+                return Ok((Settings::fresh(), None));
             }
             Err(error) => return Err(error),
         };
@@ -317,8 +389,8 @@ impl Store {
                     .map_or(0, |d| d.as_millis());
                 let kept = self.folder.join(format!("settings.broken-{stamp}.json"));
                 fs::rename(self.file(), &kept)?;
-                let message = format!("設定檔讀不懂，已改用預設值；原檔保留在 {}", kept.display());
-                Ok((Settings::default(), Some(message)))
+                let message = crate::t!(core::settings::broken(&kept.display().to_string()));
+                Ok((Settings::fresh(), Some(message)))
             }
         }
     }
@@ -362,8 +434,13 @@ impl Store {
 const EXTRA_FILE: &str = "settings-new.json";
 
 /// 1.1 之後加的欄位：(上一層, 欄位)。
-const ADDED: [(&str, &str); 8] = [
+const ADDED: [(&str, &str); 13] = [
+    ("", "language"),
     ("", "ai_ask_first"),
+    ("", "ai_block_processes"),
+    ("", "ai_block_services"),
+    ("", "ai_block_startup"),
+    ("", "ai_hide_commands"),
     ("", "background_efficiency"),
     ("", "background_efficiency_battery_only"),
     ("", "tray_icon"),
@@ -680,7 +757,7 @@ mod tests {
             .join(format!("settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         let store = Store::new(&folder);
-        assert_eq!(store.load().unwrap(), (Settings::default(), None));
+        assert_eq!(store.load().unwrap(), (Settings::fresh(), None));
         let settings = Settings {
             theme: Theme::Dark,
             tree_view: true,
@@ -690,8 +767,100 @@ mod tests {
         assert_eq!(store.load().unwrap().0, settings);
         fs::write(store.file(), "{壞").unwrap();
         let (loaded, warning) = store.load().unwrap();
-        assert_eq!(loaded, Settings::default());
+        assert_eq!(loaded, Settings::fresh());
         assert!(warning.is_some());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// 1.0.3、1.1.0、1.1.2 寫出來的設定檔：升級後 AI 能做的事、要不要先問都跟原本一樣。
+    #[test]
+    fn upgrading_keeps_what_ai_could_do_and_whether_it_asks() {
+        let old = [
+            (
+                "1.0.3",
+                include_str!("../tests/fixtures/settings-1.0.3.json"),
+            ),
+            (
+                "1.1.0",
+                include_str!("../tests/fixtures/settings-1.1.0.json"),
+            ),
+            (
+                "1.1.2",
+                include_str!("../tests/fixtures/settings-1.1.2.json"),
+            ),
+        ];
+        for (version, text) in old {
+            let asked: &[bool] = if version == "1.1.2" {
+                &[false, true]
+            } else {
+                &[false]
+            };
+            for &ask in asked {
+                for connected in [false, true] {
+                    let mut value: Value = serde_json::from_str(text).unwrap();
+                    value["ai_connection"] = connected.into();
+                    if version == "1.1.2" {
+                        value["ai_ask_first"] = ask.into();
+                    }
+                    let folder = folder(&format!("upgrade-{version}-{ask}-{connected}"));
+                    let _ = fs::remove_dir_all(&folder);
+                    fs::create_dir_all(&folder).unwrap();
+                    let store = Store::new(&folder);
+                    fs::write(store.file(), value.to_string()).unwrap();
+                    let check = |when: &str| {
+                        let (loaded, warning) = store.load().unwrap();
+                        assert_eq!(warning, None);
+                        let got = (loaded.ai_connection, loaded.ai_ask_first, loaded.ai_allow());
+                        assert_eq!(got, (connected, ask, AiAllow::ALL), "{version} {when}");
+                        assert_eq!(store.asks_first(), ask, "{version} {when}");
+                        assert_eq!(store.ai_allow(), AiAllow::ALL, "{version} {when}");
+                        loaded
+                    };
+                    let loaded = check("第一次開");
+                    let mut changed = loaded.clone();
+                    changed.tree_view = true;
+                    store.save_changes(&loaded, &changed).unwrap();
+                    check("存過之後");
+                    fs::remove_dir_all(&folder).unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_settings_with_nothing_to_carry_over_start_asking_first() {
+        let folder = folder("fresh");
+        let _ = fs::remove_dir_all(&folder);
+        let store = Store::new(&folder);
+        // 沒有設定檔。
+        assert!(store.load().unwrap().0.ai_ask_first);
+        assert_eq!(store.load().unwrap().0.ai_allow(), AiAllow::ALL);
+        // 壞掉的設定檔。
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(store.file(), "{壞").unwrap();
+        assert!(store.asks_first());
+        assert!(store.load().unwrap().0.ai_ask_first);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// 關掉的開關不能被舊版改寫設定檔弄回全開。
+    #[test]
+    fn an_older_version_rewriting_the_file_keeps_what_was_switched_off() {
+        let folder = folder("blocked");
+        let _ = fs::remove_dir_all(&folder);
+        let store = Store::new(&folder);
+        let off = Settings {
+            ai_block_processes: true,
+            ai_block_services: true,
+            ai_block_startup: true,
+            ai_hide_commands: true,
+            ..Settings::fresh()
+        };
+        store.save(&off).unwrap();
+        fs::write(store.file(), br#"{"tree_view":true}"#).unwrap();
+        let loaded = store.load().unwrap().0;
+        assert_eq!(loaded.ai_allow(), off.ai_allow());
+        assert!(loaded.ai_ask_first);
         fs::remove_dir_all(&folder).unwrap();
     }
 }

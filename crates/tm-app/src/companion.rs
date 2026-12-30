@@ -20,6 +20,7 @@ use tm_core::action::Actions;
 use tm_core::curves::Curves;
 use tm_core::daylog::{self, Recorder};
 use tm_core::history::History;
+use tm_core::settings::AiAllow;
 
 /// 還沒被畫面拿走的事最多留幾件。
 const EVENTS: usize = 200;
@@ -64,6 +65,7 @@ pub struct Companion {
     /// 單一程式的曲線。畫面記、AI 服務讀，同一份。
     pub curves: Arc<Mutex<Curves>>,
     ask_first: bool,
+    allow: AiAllow,
 }
 
 impl Companion {
@@ -89,6 +91,7 @@ impl Companion {
             problem: None,
             curves: Arc::default(),
             ask_first: false,
+            allow: AiAllow::ALL,
         }
     }
 
@@ -136,9 +139,12 @@ impl Companion {
         service.publish(history);
         service.share_curves(self.curves.clone());
         service.set_ask_first(self.ask_first);
+        service.set_allow(self.allow);
         if let Some(dir) = &self.config_dir {
             let store = tm_core::settings::Store::new(dir);
             service.also_ask_first(move || store.asks_first());
+            let store = tm_core::settings::Store::new(dir);
+            service.also_allow(move || store.ai_allow());
         }
         match Server::start(Arc::new(service), self.pipe.as_deref()) {
             Ok(Some(server)) => {
@@ -216,6 +222,14 @@ impl Companion {
         self.ask_first = ask;
         if let Some(server) = &self.server {
             server.service().set_ask_first(ask);
+        }
+    }
+
+    /// 「AI 可以做哪些事」；跟上面一樣，管道重開後要再給一次。
+    pub fn set_allow(&mut self, allow: AiAllow) {
+        self.allow = allow;
+        if let Some(server) = &self.server {
+            server.service().set_allow(allow);
         }
     }
 

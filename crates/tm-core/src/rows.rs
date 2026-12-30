@@ -10,7 +10,7 @@ use crate::reading::{DASH, Reading, sum, sum_known};
 use crate::search::Query;
 
 macro_rules! fields {
-    ($($variant:ident => $id:literal, $title:literal, $numeric:literal, $width:literal;)*) => {
+    ($($variant:ident => $id:literal, $key:ident, $numeric:literal, $width:literal;)*) => {
         /// 程式清單的欄位。
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Field { $($variant),* }
@@ -24,7 +24,7 @@ macro_rules! fields {
             }
 
             pub fn title(self) -> &'static str {
-                match self { $(Self::$variant => $title),* }
+                match self { $(Self::$variant => crate::t!(core::field::$key)),* }
             }
 
             /// 靠右對齊、第一次排序由大到小。
@@ -44,71 +44,71 @@ macro_rules! fields {
 }
 
 fields! {
-    Name => "name", "名稱", false, 280;
-    Kind => "kind", "類型", false, 120;
-    Status => "status", "狀態", false, 80;
-    Publisher => "publisher", "發行者", false, 150;
-    Signature => "signature", "簽章", false, 90;
-    Image => "image", "處理程序名稱", false, 160;
-    PackageName => "package", "套件名稱", false, 180;
-    Pid => "pid", "PID", true, 68;
-    User => "user", "使用者名稱", false, 110;
-    SessionId => "session", "工作階段識別碼", true, 116;
-    JobObjectId => "job", "工作物件識別碼", true, 116;
-    Cpu => "cpu", "CPU", true, 72;
-    CpuTime => "cputime", "CPU 時間", true, 90;
-    CpuUtility => "cpuutility", "CPU 公用程式", true, 104;
-    Cycles => "cycles", "週期", true, 120;
-    WorkingSet => "workingset", "工作集 (記憶體)", true, 116;
-    PeakWorkingSet => "peakws", "尖峰工作集 (記憶體)", true, 140;
-    WorkingSetDelta => "wsdelta", "工作集差異 (記憶體)", true, 140;
-    Memory => "memory", "記憶體", true, 104;
-    PrivateWorkingSet => "privatews", "記憶體 (私人工作集)", true, 140;
-    SharedWorkingSet => "sharedws", "記憶體 (共用工作集)", true, 140;
-    Commit => "commit", "認可大小", true, 104;
-    PagedPool => "pagedpool", "分頁集區", true, 92;
-    NonPagedPool => "nonpagedpool", "非分頁集區", true, 100;
-    PageFaults => "pagefaults", "分頁錯誤", true, 92;
-    PageFaultDelta => "pfdelta", "分頁錯誤差異", true, 108;
-    BasePriority => "priority", "基本優先順序", false, 108;
-    Handles => "handles", "控制代碼", true, 80;
-    Threads => "threads", "執行緒", true, 72;
-    UserObjects => "userobjects", "使用者物件", true, 96;
-    GdiObjects => "gdiobjects", "GDI 物件", true, 84;
-    IoReads => "ioreads", "I/O 讀取次數", true, 108;
-    IoWrites => "iowrites", "I/O 寫入次數", true, 108;
-    IoOther => "ioother", "其他 I/O 次數", true, 112;
-    IoReadBytes => "ioreadbytes", "I/O 讀取位元組", true, 120;
-    IoWriteBytes => "iowritebytes", "I/O 寫入位元組", true, 120;
-    IoOtherBytes => "iootherbytes", "其他 I/O 位元組", true, 124;
-    Path => "path", "映像路徑名稱", false, 320;
-    CommandLine => "cmdline", "命令列", false, 320;
-    OsContext => "oscontext", "作業系統內容", false, 120;
-    Platform => "platform", "平台", false, 72;
-    Architecture => "arch", "架構", false, 64;
-    Elevated => "elevated", "已提高權限", false, 92;
-    Uac => "uac", "UAC 模擬", false, 88;
-    Description => "description", "描述", false, 220;
-    Dep => "dep", "資料執行防止", false, 108;
-    Enterprise => "enterprise", "企業內容", false, 88;
-    PowerThrottling => "throttling", "電源節流", false, 84;
-    Disk => "disk", "磁碟", true, 92;
-    Network => "network", "網路", true, 92;
-    Gpu => "gpu", "GPU", true, 68;
-    GpuEngine => "gpuengine", "GPU 引擎", false, 156;
-    GpuDedicated => "gpudedicated", "專屬 GPU 記憶體", true, 128;
-    GpuShared => "gpushared", "共用 GPU 記憶體", true, 128;
-    StackProtection => "stackprotection", "硬體強制堆疊保護", false, 136;
-    ControlFlowGuard => "cfg", "延伸控制流量防護", false, 136;
-    Dpi => "dpi", "DPI 感知", false, 120;
-    Isolation => "isolation", "隔離", false, 100;
-    Npu => "npu", "NPU", true, 68;
-    NpuEngine => "npuengine", "NPU 引擎", false, 156;
-    NpuDedicated => "npudedicated", "專用 NPU 記憶體", true, 128;
-    NpuShared => "npushared", "共用 NPU 記憶體", true, 128;
-    Power => "power", "電源用量(估算)", false, 112;
-    PowerTrend => "powertrend", "電源用量趨勢(估算)", false, 136;
-    Efficiency => "efficiency", "效率模式", false, 84;
+    Name => "name", name, false, 280;
+    Kind => "kind", kind, false, 120;
+    Status => "status", status, false, 80;
+    Publisher => "publisher", publisher, false, 150;
+    Signature => "signature", signature, false, 90;
+    Image => "image", image, false, 160;
+    PackageName => "package", package, false, 180;
+    Pid => "pid", pid, true, 68;
+    User => "user", user, false, 110;
+    SessionId => "session", session, true, 116;
+    JobObjectId => "job", job, true, 116;
+    Cpu => "cpu", cpu, true, 72;
+    CpuTime => "cputime", cputime, true, 90;
+    CpuUtility => "cpuutility", cpuutility, true, 104;
+    Cycles => "cycles", cycles, true, 120;
+    WorkingSet => "workingset", workingset, true, 116;
+    PeakWorkingSet => "peakws", peakws, true, 140;
+    WorkingSetDelta => "wsdelta", wsdelta, true, 140;
+    Memory => "memory", memory, true, 104;
+    PrivateWorkingSet => "privatews", privatews, true, 140;
+    SharedWorkingSet => "sharedws", sharedws, true, 140;
+    Commit => "commit", commit, true, 104;
+    PagedPool => "pagedpool", pagedpool, true, 92;
+    NonPagedPool => "nonpagedpool", nonpagedpool, true, 100;
+    PageFaults => "pagefaults", pagefaults, true, 92;
+    PageFaultDelta => "pfdelta", pfdelta, true, 108;
+    BasePriority => "priority", priority, false, 108;
+    Handles => "handles", handles, true, 80;
+    Threads => "threads", threads, true, 72;
+    UserObjects => "userobjects", userobjects, true, 96;
+    GdiObjects => "gdiobjects", gdiobjects, true, 84;
+    IoReads => "ioreads", ioreads, true, 108;
+    IoWrites => "iowrites", iowrites, true, 108;
+    IoOther => "ioother", ioother, true, 112;
+    IoReadBytes => "ioreadbytes", ioreadbytes, true, 120;
+    IoWriteBytes => "iowritebytes", iowritebytes, true, 120;
+    IoOtherBytes => "iootherbytes", iootherbytes, true, 124;
+    Path => "path", path, false, 320;
+    CommandLine => "cmdline", cmdline, false, 320;
+    OsContext => "oscontext", oscontext, false, 120;
+    Platform => "platform", platform, false, 72;
+    Architecture => "arch", arch, false, 64;
+    Elevated => "elevated", elevated, false, 92;
+    Uac => "uac", uac, false, 88;
+    Description => "description", description, false, 220;
+    Dep => "dep", dep, false, 108;
+    Enterprise => "enterprise", enterprise, false, 88;
+    PowerThrottling => "throttling", throttling, false, 84;
+    Disk => "disk", disk, true, 92;
+    Network => "network", network, true, 92;
+    Gpu => "gpu", gpu, true, 68;
+    GpuEngine => "gpuengine", gpuengine, false, 156;
+    GpuDedicated => "gpudedicated", gpudedicated, true, 128;
+    GpuShared => "gpushared", gpushared, true, 128;
+    StackProtection => "stackprotection", stackprotection, false, 136;
+    ControlFlowGuard => "cfg", cfg, false, 136;
+    Dpi => "dpi", dpi, false, 120;
+    Isolation => "isolation", isolation, false, 100;
+    Npu => "npu", npu, true, 68;
+    NpuEngine => "npuengine", npuengine, false, 156;
+    NpuDedicated => "npudedicated", npudedicated, true, 128;
+    NpuShared => "npushared", npushared, true, 128;
+    Power => "power", power, false, 112;
+    PowerTrend => "powertrend", powertrend, false, 136;
+    Efficiency => "efficiency", efficiency, false, 84;
 }
 
 /// 可以相加的欄位。尖峰與共用工作集加起來沒有意義，不在裡面。
@@ -187,6 +187,12 @@ pub fn value(process: &Process, field: Field) -> Reading<Value<'_>> {
     fn text(reading: &Reading<Text>) -> Reading<Value<'_>> {
         reading.as_ref().map(|t| Value::Text(t))
     }
+    // TM 自己查出來的值存的是代號，這裡取字：畫面、排序、匯出 CSV 共用。
+    fn coded(reading: &Reading<Text>) -> Reading<Value<'_>> {
+        reading
+            .as_ref()
+            .map(|t| Value::Text(crate::i18n::code_text(t)))
+    }
     fn fixed<'a>(t: &'a str) -> Reading<Value<'a>> {
         Reading::Value(Value::Text(t))
     }
@@ -212,14 +218,18 @@ pub fn value(process: &Process, field: Field) -> Reading<Value<'_>> {
         SessionId => small(traits.session_id),
         JobObjectId => small(traits.job_object_id),
         OsContext => text(&traits.os_context),
-        Platform => text(&traits.platform),
-        Elevated => yes_no(traits.elevated, "是", "否"),
-        Uac => text(&traits.uac_virtualization),
-        Dep => text(&traits.data_execution_prevention),
+        Platform => coded(&traits.platform),
+        Elevated => yes_no(
+            traits.elevated,
+            crate::t!(core::cell::yes),
+            crate::t!(core::cell::no),
+        ),
+        Uac => coded(&traits.uac_virtualization),
+        Dep => coded(&traits.data_execution_prevention),
         Enterprise => text(&traits.enterprise_context),
-        StackProtection => text(&traits.stack_protection),
-        ControlFlowGuard => text(&traits.control_flow_guard),
-        Dpi => text(&traits.dpi_awareness),
+        StackProtection => coded(&traits.stack_protection),
+        ControlFlowGuard => coded(&traits.control_flow_guard),
+        Dpi => coded(&traits.dpi_awareness),
         Isolation => text(&traits.isolation),
         GpuEngine => text(&process.gpu_engine),
         NpuEngine => text(&process.npu_engine),
@@ -255,7 +265,11 @@ pub fn value(process: &Process, field: Field) -> Reading<Value<'_>> {
         IoReadBytes => count(c.io_read_bytes),
         IoWriteBytes => count(c.io_write_bytes),
         IoOtherBytes => count(c.io_other_bytes),
-        PowerThrottling => yes_no(c.power_throttling, "已啟用", "已停用"),
+        PowerThrottling => yes_no(
+            c.power_throttling,
+            crate::t!(core::cell::enabled),
+            crate::t!(core::cell::disabled),
+        ),
         Disk => count(process.disk),
         Network => count(process.network),
         Gpu => share(process.gpu),
@@ -268,7 +282,11 @@ pub fn value(process: &Process, field: Field) -> Reading<Value<'_>> {
         PowerTrend => process
             .power_trend
             .map(|l| Value::Integer(i128::from(l as u8))),
-        Efficiency => fixed(if process.efficiency { "開啟" } else { "" }),
+        Efficiency => fixed(if process.efficiency {
+            crate::t!(core::cell::on)
+        } else {
+            ""
+        }),
     }
 }
 
@@ -1542,12 +1560,13 @@ pub(crate) mod tests {
 
 #[cfg(test)]
 mod group_power_tests {
-    use super::{Field, Mode, Row, Sort, View, build, group_power, totals};
-    use crate::model::{PowerLevel, Process};
+    use super::tests::process;
+    use super::{Field, Mode, Row, Sort, View, build, display, group_power, totals};
+    use crate::model::{PowerLevel, Process, Role};
     use crate::reading::Reading;
 
     fn quiet(pid: u32, name: &str) -> Process {
-        let mut p = super::tests::process(pid, u64::from(pid), None, name);
+        let mut p = process(pid, u64::from(pid), None, name);
         p.cpu = Reading::Value(0.);
         p.gpu = Reading::Unsupported;
         p.gpu_engines = [].into();
@@ -1594,5 +1613,48 @@ mod group_power_tests {
         };
         let rows = build(&list, &view);
         assert!(matches!(rows[0], Row::Image { .. }), "{:?}", rows[0]);
+    }
+
+    /// 快照存代號：暫停更新時換語言，畫面與匯出的值跟著欄名走。
+    #[test]
+    fn coded_values_follow_the_language_in_cells_and_search() {
+        use crate::i18n::{Lang, code, pin};
+        let mut one = process(1, 1, None, "服務主機");
+        let traits = &mut std::sync::Arc::make_mut(&mut one.info).traits;
+        traits.platform = Reading::Value(code::BITS64.into());
+        traits.uac_virtualization = Reading::Value(code::DISABLED.into());
+        traits.control_flow_guard = Reading::Value("".into());
+        std::sync::Arc::make_mut(&mut one.info).role = Some(Role::Child(code::RENDERER.into()));
+        for (lang, platform, uac, shown) in [
+            (Lang::Zh, "64 位元", "已停用", "服務主機: 轉譯器"),
+            (Lang::En, "64-bit", "Disabled", "Service Host: Renderer"),
+        ] {
+            let _pin = pin(lang);
+            assert_eq!(display(&one, Field::Platform, None), platform);
+            assert_eq!(display(&one, Field::Uac, None), uac);
+            assert_eq!(display(&one, Field::ControlFlowGuard, None), "");
+            assert_eq!(one.info.display_name(), shown);
+        }
+        // AI 的搜尋兩種語言都找得到。
+        for word in ["轉譯器", "renderer", "服務主機", "Service Host"] {
+            assert!(
+                crate::search::Query::new(word).matches_with(&one, None),
+                "{word}"
+            );
+        }
+    }
+
+    #[test]
+    fn service_names_are_joined_in_the_current_language() {
+        use crate::i18n::{Lang, pin};
+        let mut one = process(1, 1, None, "服務主機");
+        std::sync::Arc::make_mut(&mut one.info).role = Some(Role::ServiceHost("A\u{1f}B".into()));
+        for (lang, shown) in [
+            (Lang::Zh, "服務主機: A、B"),
+            (Lang::En, "Service Host: A, B"),
+        ] {
+            let _pin = pin(lang);
+            assert_eq!(one.info.display_name(), shown);
+        }
     }
 }

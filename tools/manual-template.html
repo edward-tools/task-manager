@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>工作管理員 TM 1.1.2 安裝與使用說明</title>
+<title>工作管理員 TM @VERSION@ 安裝與使用說明</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 12h4l3 8 5-16 3 8h5' fill='none' stroke='%231f66d8' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;--bg:#fdfeff;--side:#f3f6fa;--card:#f7f9fc;--fg:#1b2430;--dim:#56627a;--line:#dfe4ec;--accent:#1f66d8;--soft:#dbe9ff;--warn:#fdf3dd;--warnline:#b36b00;--mark:#d6336c}
@@ -97,10 +97,11 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <div class="layout">
 <nav aria-label="目錄">
 <p class="brand">工作管理員 TM</p>
-<small>版本 1.1.2 安裝與使用說明</small>
+<small>版本 @VERSION@ 安裝與使用說明</small>
 <ol>
 <li><a href="#new">這一版更新了什麼</a></li>
 <li><a href="#install">1　安裝、升級、移除</a></li>
+<li class="sub"><a href="#language">1.1 語言</a></li>
 <li><a href="#start">2　五分鐘上手</a></li>
 <li><a href="#processes">3　看誰在忙</a></li>
 <li class="sub"><a href="#copy">3.1 複製、看完整文字</a></li>
@@ -139,17 +140,16 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </nav>
 <main>
 <h1>工作管理員 TM 安裝與使用說明</h1>
-<p class="lead">版本 1.1.2。一個 Windows 工作管理員：看電腦現在在忙什麼、過去 30 天忙過什麼，也能結束程式。圖片點一下可以放大。圖裡的程式、數字、路徑都是示範資料。</p>
+<p class="lead">版本 @VERSION@。一個 Windows 工作管理員：看電腦現在在忙什麼、過去 30 天忙過什麼，也能結束程式。圖片點一下可以放大。圖裡的程式、數字、路徑都是示範資料。</p>
 
 <h2 id="new">這一版更新了什麼</h2>
 <ul>
-<li><b>檢查數位簽章</b>：驗證過的發行者打勾，多一個「簽章」欄位。（<a href="#signature">3.5</a>）</li>
-<li><b>這是怎麼啟動的</b>：右鍵看一個程式可能是誰叫起來的、最近有沒有當掉；服務也看得到最近停止或當掉的紀錄。（<a href="#origin">3.6</a>、<a href="#services">6.5</a>）</li>
-<li><b>在背景時一律使用效率模式</b>：指定幾個程式，不在前景時就讓它少占資源。（<a href="#efficiency">3.7</a>）</li>
-<li><b>電池</b>：有電池的電腦，效能頁多一張電池卡片。（<a href="#battery">4.5</a>）</li>
-<li><b>給 AI 的命令列會遮掉看得出是密碼的值</b>（不保證全部認得出來）。（<a href="#ai">11</a>）</li>
-<li><b>AI 要改東西時先問我</b>：打開後，AI 每次要改東西都得你按確認。預設關。（<a href="#ai">11</a>）</li>
-<li><b>AI 呼叫排隊有上限</b>：排太多時直接回「忙碌」，不會越排越長。（<a href="#ai">11</a>）</li>
+<li><b>可以用英文介面</b>：安裝時選語言，之後在設定頁切換；免安裝版第一次開啟會問。另有英文版使用說明。（<a href="#language">1.1</a>）</li>
+<li><b>AI 可以做哪些事分開管</b>：結束程式、控制服務、改啟動項目、看命令列與視窗標題，各有一個開關。（<a href="#ai">11</a>）</li>
+<li><b>AI 要改東西時先問我</b>：全新安裝預設打開；從舊版升級的人維持原本的設定。（<a href="#ai">11</a>）</li>
+<li><b>系統管理員權限用完會收回</b>：替你做需要權限的事的小程式，連續 5 分鐘沒事做就自己結束。（<a href="#services">6.5</a>）</li>
+<li><b>記憶體用量</b>：開久了、累積很多紀錄時，比 1.1.2 少用約 8 MB。</li>
+<li><b>專案網址</b>：設定頁的「說明與關於」多一個複製網址的按鈕。（<a href="#about">10</a>）</li>
 </ul>
 
 <h2 id="install">1　安裝、升級、移除</h2>
@@ -159,17 +159,17 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b>免安裝版</b>（檔名結尾是 <code>-portable.zip</code>）：不用安裝。</li>
 </ul>
 <div class="box warn">
-<p><b>下載後先核對檔案，再打開。</b>程式沒有數位簽章，Windows 認不出是誰做的。在下載的檔案所在的資料夾開 PowerShell，照你手上的檔名打其中一行：</p>
-<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.1.2-x64.msi</pre></div>
-<div class="cmd"><pre>Get-FileHash -LiteralPath .\工作管理員TM-1.1.2-x64.msi</pre></div>
-<p>發佈頁上的安裝檔叫 <code>task-manager-tm-1.1.2-x64.msi</code>；別人直接給你的可能叫 <code>工作管理員TM-1.1.2-x64.msi</code>。是同一個東西。免安裝版就把檔名換成你下載的 <code>.zip</code>。</p>
-<p>把算出來的值跟發佈頁上 <code>SHA256SUMS.txt</code> 列的值比對（安裝檔和 zip 都有），一樣才往下做；不一樣就不要打開。公司電腦跳出警告或被擋下，交給 IT 處理。</p>
+<p><b>下載後先核對檔案，再打開。</b>程式沒有數位簽章，Windows 認不出是誰做的。在下載的檔案所在的資料夾開 PowerShell，照你手上的檔名打這一行：</p>
+<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-@VERSION@-x64.msi</pre></div>
+<p>發佈頁上的安裝檔叫 <code>task-manager-tm-@VERSION@-x64.msi</code>。免安裝版就把檔名換成你下載的 <code>.zip</code>。</p>
+<p>把算出來的值跟發佈頁上 <code>SHA256SUMS.txt</code> 列的值比對（安裝檔和 zip 都有），一樣才往下做；不一樣就不要打開。公司電腦跳出警告或被擋下，交給 IT 處理。想確認檔案是從哪份原始碼編出來的，做法在專案首頁的 README「怎麼驗證安裝檔」。</p>
 </div>
 <h3 id="msi">用安裝檔</h3>
 <ol>
 <li>核對過了，點兩下下載的 <code>.msi</code>。</li>
 <li>出現「Windows 已保護您的電腦」（SmartScreen）：按 <b class="ui">其他資訊</b>，再按 <b class="ui">仍要執行</b>。出現「發行者：不明」的詢問：按 <b class="ui">是</b>。</li>
-<li>裝完後，開始功能表和桌面都會有「工作管理員 TM」。</li>
+<li>安裝畫面第一步選 <b class="ui">繁體中文</b> 或 <b class="ui">English</b>（以前選過就不再問）。裝完按 <b class="ui">完成</b>。</li>
+<li>開始功能表和桌面都會有捷徑：選中文叫「工作管理員 TM」，選英文叫「Task Manager TM」。</li>
 </ol>
 <ul>
 <li>只裝給目前登入的人，不需要系統管理員。</li>
@@ -182,24 +182,39 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>點兩下裡面的 <code>tm.exe</code>。跳出 Windows 的警告時，做法同上。</li>
 </ol>
 <ul>
+<li>第一次開啟會問畫面語言。</li>
 <li>設定與紀錄放的位置跟安裝版一樣。</li>
 <li>不用時把那個資料夾刪掉即可。</li>
 </ul>
 <h3 id="upgrade">升級</h3>
-<p>直接裝新版，不用先移除，設定和紀錄都會留著。程式開著也能裝，不會被強制關掉；關掉再開就是新版，不用重新開機。裝舊版會被擋下。裝完還開著的舊視窗，建立傾印檔、讓 AI 工具連線或做需要系統管理員權限的事可能失敗，把它關掉（右下角系統匣的圖示也要按右鍵關閉）再開就好。</p>
+<p>直接裝新版，不用先移除，設定和紀錄都會留著。從 1.1.2 或更早升上來，安裝時會問一次語言。程式開著也能裝，不會被強制關掉；關掉再開就是新版，不用重新開機。裝舊版會被擋下。裝完還開著的舊視窗，建立傾印檔、讓 AI 工具連線或做需要系統管理員權限的事可能失敗，把它關掉（右下角系統匣的圖示也要按右鍵關閉）再開就好。</p>
 <p><b class="ui">從 1.0.2 或更早的版本升上來，而且按過系統管理員確認的：</b>先把工作管理員 TM 整個關掉（右下角系統匣的圖示也要按右鍵關閉），再安裝。如果安裝時出現「錯誤 1310」或「檢查您是否有權限」，按 <b class="ui">取消</b>、關掉工作管理員，再裝一次。原本的版本照常能用。</p>
 <p><b class="ui">從 1.1.0 升上來，如果還有 1.1.0 的視窗開著：</b>這段時間新版看得到提醒，但不會存進「過去的提醒」。把舊視窗全部關掉（含系統匣圖示）後，新版會自己接手存檔，不用重開。</p>
 <p>另外，如果正在用系統管理員權限建立傾印檔（你在 Windows 確認視窗按過「是」之後建立的），這時安裝會失敗；等傾印檔寫完再裝。</p>
 <h3 id="remove">移除</h3>
-<p>先關掉工作管理員 TM，再到 Windows 的 <b class="ui">設定 → 應用程式</b>，找「工作管理員 TM」解除安裝。</p>
+<p>先關掉工作管理員 TM，再到 Windows 的 <b class="ui">設定 → 應用程式</b>，找「工作管理員 TM」解除安裝（選英文安裝的，清單上也是這個名稱；移除時的畫面是 Windows 內建的）。</p>
 <p>你的設定與歷史紀錄會留著，位置是 <code>%LOCALAPPDATA%\TaskManagerTm\</code>。想全部清掉，移除程式後把這個資料夾刪掉。</p>
 <p>以前升級失敗過、「已安裝的應用程式」裡找不到工作管理員、但程式還打得開的電腦：直接裝新版就裝得上。這種電腦之後移除時，下面這些可能留下，手動清掉即可（Windows 裡可能還留著舊的安裝登記，不影響重裝與使用）：</p>
 <ul>
 <li>資料夾 <code>%LOCALAPPDATA%\Programs\TaskManagerTm\</code></li>
-<li>桌面上的「工作管理員 TM」捷徑</li>
-<li>開始功能表的捷徑：<code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\工作管理員 TM.lnk</code></li>
+<li>桌面上的「工作管理員 TM」或「Task Manager TM」捷徑</li>
+<li>開始功能表的捷徑：<code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\</code> 裡同樣名稱的 <code>.lnk</code></li>
 <li>登錄編輯程式裡的 <code>HKEY_CURRENT_USER\Software\TaskManagerTm</code> 機碼</li>
 </ul>
+
+<h3 id="language">1.1 語言</h3>
+<div class="how">
+<p><b>做什麼</b>畫面用繁體中文或英文。</p>
+<p><b>怎麼按</b><b class="ui">設定</b> → <b class="ui">語言</b> → <b class="ui">跟 Windows 一樣</b>、<b class="ui">繁體中文</b> 或 <b class="ui">English</b>。</p>
+</div>
+<!--fig:settings-language|265,282,1332,196|-|設定頁的語言列|語言那一列在 <b class="ui">外觀</b> 底下。-->
+<ul>
+<li>選了立刻生效，不用重開。另外開著的工作管理員 TM 視窗要重開才會換。</li>
+<li>沒選過的話：安裝版照安裝時選的語言；<b class="ui">跟 Windows 一樣</b> 是中文的 Windows 用繁體中文，其他語言用英文。</li>
+<li>免安裝版第一次開啟會跳出選語言的視窗。</li>
+<li>匯出的 CSV 欄名跟目前的畫面語言。程式名稱由 Windows 提供，照原樣顯示。</li>
+</ul>
+<!--fig:ask-language|510,326,598,348|-|第一次開啟時的語言詢問視窗|免安裝版第一次開啟時問一次。-->
 
 <h2 id="start">2　五分鐘上手</h2>
 <p>打開就是處理程序頁。顏色越深，用得越多。</p>
@@ -222,7 +237,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>列出正在跑的程式，各用了多少 CPU、記憶體、磁碟、網路、顯示卡。</p>
 <p><b>怎麼按</b>左邊選單 <b class="ui">處理程序</b>；在一列上按右鍵看能做的事。</p>
 </div>
-<!--fig:processes-menu|265,0,620,1009|446,615,308,39;446,827,308,39|在一列上按右鍵出現的選單，框出這一版新增的兩項|在一列上按右鍵。框起來的兩項是這一版新增的。-->
+<!--fig:processes-menu|265,0,620,1009|-|在一列上按右鍵出現的選單|在一列上按右鍵。-->
 <p>程式分成「應用程式」「背景處理程序」「Windows 處理程序」三組。名稱前面的箭頭可以展開，看同一個程式的各個行程。狀態欄的葉子表示效率模式。名稱裡看不見的控制字元會換成看得到的記號。</p>
 <p>上方按鈕：<b class="ui">執行新工作</b>、<b class="ui">誰占用檔案</b>（選一個檔案，看誰正開著它，檔案刪不掉時用）、<b class="ui">結束工作</b>、<b class="ui">重新啟動工作</b>、<b class="ui">效率模式</b>、<b class="ui">匯出 CSV</b>、<b class="ui">檢視</b>。匯出的檔案預設放在「文件」。</p>
 <ul>
@@ -243,7 +258,6 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <ul>
 <li>鍵盤：選好列按 <kbd>Ctrl</kbd>+<kbd>C</kbd>，複製整列（欄位之間用 Tab 分開，貼到試算表會分欄）。可以先多選幾列。</li>
 <li>欄位太窄、字被截掉時，滑鼠停上去看得到全部。名稱本來就有說明的（例如記憶體壓縮），名稱和說明兩行一起顯示。</li>
-<li>要把程式原樣再開一次：複製它的 <b class="ui">命令列</b>，貼到命令提示字元執行。</li>
 <li><b class="ui">檢視完整命令列</b> 選到的程式拿得到命令列時才出現；選好幾列就一起列出來。</li>
 </ul>
 <!--fig:command-line|504,370,610,260|-|完整命令列視窗，有複製與關閉按鈕|<b class="ui">檢視完整命令列</b>。-->
@@ -334,15 +348,15 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h3 id="efficiency">3.7 在背景時一律使用效率模式</h3>
 <div class="how">
-<p><b>做什麼</b>指定幾個程式：你沒在看它時讓它少占資源，切回來就恢復。</p>
+<p><b>做什麼</b>指定幾個程式：你沒在看它時讓它少占資源，切回來時嘗試還原。</p>
 <p><b>怎麼按</b>在一列上按右鍵 → 勾 <b class="ui">在背景時一律使用效率模式</b>（再按一次取消）。</p>
 </div>
 <!--fig:settings-background|265,790,1332,222|286,828,1289,96;286,932,1289,76|設定頁的背景效率模式區段，列出勾選的程式|-->
 <ol class="legend">
 <li><b>清單</b>：勾過的程式，按 <b class="ui">移除</b> 拿掉。</li>
-<li><b class="ui">只在用電池時</b>：接上電源時不做，自己開過的會還原。</li>
+<li><b class="ui">只在用電池時</b>：接上電源時不做，自己開過的會嘗試還原。</li>
 </ol>
-<div class="box warn"><p><b>要工作管理員 TM 開著才有效</b>（最小化、收進系統匣都算開著）。正常關閉時會還原它自己開過的；你或別的程式改過的不動。被強制結束或當掉就不會，要自己按 <b class="ui">效率模式</b> 關掉，或把那個程式重開。</p></div>
+<div class="box warn"><p><b>要工作管理員 TM 開著才有效</b>（最小化、收進系統匣都算開著）。正常關閉時會嘗試還原它自己開過的；你或別的程式改過的不動。被強制結束或當掉就不會，要自己按 <b class="ui">效率模式</b> 關掉，或把那個程式重開。</p></div>
 <ul>
 <li>照程式的檔案位置認；系統關鍵程式和工作管理員自己沒有這一項。Windows 不讓改的程式（例如用系統管理員開的）會沒有效果，也可能還原不了。</li>
 <li>你本來就自己開了效率模式的，它不會去動；你中途改掉的，那一次也不再改回去。</li>
@@ -507,7 +521,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <h3 id="details">6.4 詳細資料</h3>
 <p><b>做什麼：</b>看每一個行程的 PID、帳戶、架構等細節。</p>
 <!--fig:details|265,56,1332,920|-|詳細資料頁|同一個檔名收成一組，箭頭展開看每個行程。欄頭按右鍵可以勾選要加的欄位，或 <b class="ui">隱藏欄位</b>。-->
-<!--fig:details-menu|265,56,900,944|538,312,318,39;538,615,318,39|詳細資料頁的右鍵選單，框出這一版新增的兩項|右鍵：<b class="ui">結束處理程序樹狀目錄</b>、<b class="ui">設定優先順序</b>、<b class="ui">設定親和性</b>（指定用哪幾顆處理器）、<b class="ui">分析等待鏈結</b>（程式卡住時看它在等誰）、複製。危險的動作會先問一次。框起來的兩項是這一版新增的。-->
+<!--fig:details-menu|265,56,900,944|-|詳細資料頁的右鍵選單|右鍵：<b class="ui">結束處理程序樹狀目錄</b>、<b class="ui">設定優先順序</b>、<b class="ui">設定親和性</b>（指定用哪幾顆處理器）、<b class="ui">分析等待鏈結</b>（程式卡住時看它在等誰）、複製。危險的動作會先問一次。-->
 
 <h3 id="services">6.5 服務</h3>
 <p><b>做什麼：</b>看 Windows 服務，啟動或停止。</p>
@@ -515,7 +529,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b class="ui">啟動</b>、<b class="ui">停止</b>、<b class="ui">重新啟動</b> 多半要系統管理員權限，會跳確認視窗。<b class="ui">開啟服務</b> 打開 Windows 的服務管理畫面。不確定是什麼的服務不要停。</p>
 <p>右鍵的 <b class="ui">最近停止或當掉的紀錄</b> 列出這個服務最近 30 天的啟動失敗、非預期終止等（讀 Windows 的事件記錄，最多 20 筆）。有些電腦的 Windows 不記正常的停止；事件紀錄也只往回看一定數量，太久以前的可能沒列。所以沒列出來不代表沒停過。</p>
 <!--fig:service-events|535,364,548,272|-|服務最近停止或當掉的紀錄視窗|-->
-<div class="box warn"><p>在 Windows 的確認視窗同意過一次之後，提權小程式 <code>tm-admin.exe</code> 會一直留到工作管理員 TM 關掉為止；這段時間裡需要系統管理員權限的動作（包括 AI 工具要求的）<b>不會再跳 Windows 確認視窗</b>。要收回權限，就把工作管理員 TM 整個關掉。</p></div>
+<div class="box warn"><p>在 Windows 的確認視窗同意之後，提權小程式 <code>tm-admin.exe</code> 會留著，<b>連續 5 分鐘沒有要做的事就自己結束</b>（工作管理員 TM 關掉時也結束）。它還在的期間，需要系統管理員權限的動作（包括 AI 工具要求的）<b>不會再跳 Windows 確認視窗</b>；結束後再需要時會再問一次。想馬上收回權限，就把工作管理員 TM 整個關掉。用「以系統管理員身分執行」打開整個工作管理員的不受這 5 分鐘影響。</p></div>
 
 <h3 id="connections">6.6 連線</h3>
 <p><b>做什麼：</b>看哪個程式開了哪個連接埠、連到哪裡。</p>
@@ -562,7 +576,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>太忙、記憶體不夠、磁碟快滿時告訴你。預設關閉。</p>
 <p><b>怎麼按</b><b class="ui">設定</b> → 打開 <b class="ui">超過門檻時提醒我</b>。</p>
 </div>
-<!--fig:settings-alerts|265,330,1332,620|286,809,1288,74|設定頁的提醒區段，框出磁碟剩不到|框起來的 <b class="ui">磁碟剩不到</b>：任何一個磁碟代號的剩餘空間比設定值少就提醒。圖裡是打開後的樣子。-->
+<!--fig:settings-alerts|265,390,1332,556|286,866,1288,74|設定頁的提醒區段，框出磁碟剩不到|框起來的 <b class="ui">磁碟剩不到</b>：任何一個磁碟代號的剩餘空間比設定值少就提醒。圖裡是打開後的樣子。-->
 <ul>
 <li><b class="ui">磁碟剩不到</b> 預設是 <b class="ui">不看</b>，只打開總開關不會提醒，這一列要另外打開。</li>
 <li>磁碟剩餘空間大約 30 秒查一次，連續兩次都低於門檻才提醒。所以持續時間選 10 秒，也要大約 30 秒後才收到；提醒裡寫的是實際隔了幾秒。</li>
@@ -582,7 +596,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ol>
 <p>程式已經結束時，前兩個按鈕會變淡、按了沒有作用。程式已經在效率模式時，第一顆會寫「效率模式：已開啟」，不能再按；查不到程式路徑時，「這個程式別再提醒」不能按。</p>
 <p><b>拿回不再提醒的程式：</b><b class="ui">設定 → 不再提醒的程式</b> 按 <b class="ui">移除</b>。</p>
-<!--fig:settings-ignored|265,962,1332,256|286,1051,1290,161|設定頁的不再提醒的程式與過去的提醒|不再提醒的程式在這裡移除。-->
+<!--fig:settings-ignored|265,948,1332,248|286,1031,1290,160|設定頁的不再提醒的程式與過去的提醒|不再提醒的程式在這裡移除。-->
 
 <h3 id="past">9.2 過去的提醒</h3>
 <div class="how">
@@ -607,7 +621,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>小視窗</td><td><b class="ui">小視窗固定在最上層</b>、<b class="ui">小視窗顯示哪些</b>（同一列有 <b class="ui">開啟小視窗</b> 按鈕）、<b class="ui">釘住的程式</b></td></tr>
 <tr><td>背景效率模式</td><td>勾選的程式清單、<b class="ui">只在用電池時</b>（見 <a href="#efficiency">3.7</a>）</td></tr>
 <tr><td>其他選項</td><td><b class="ui">顯示完整的帳戶名稱</b>、<b class="ui">顯示所有處理程序的歷程記錄</b>、<b class="ui">套用效率模式前先詢問我</b>、<b class="ui">結束前確認</b></td></tr>
-<tr><td>外觀</td><td><b class="ui">淺色</b>、<b class="ui">深色</b>、<b class="ui">使用系統設定</b></td></tr>
+<tr><td>外觀</td><td><b class="ui">淺色</b>、<b class="ui">深色</b>、<b class="ui">使用系統設定</b>；<b class="ui">語言</b>（見 <a href="#language">1.1</a>）</td></tr>
 <tr><td>提醒</td><td>見 <a href="#alerts">提醒</a></td></tr>
 <tr><td>AI 連線</td><td>見 <a href="#ai">AI 連線</a></td></tr>
 <tr><td>重設設定</td><td><b class="ui">將所有設定重設為預設值</b></td></tr>
@@ -621,11 +635,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>開使用說明、看版本與授權。</p>
 <p><b>怎麼按</b>設定頁最下面；使用說明也可以直接按 <kbd>F1</kbd>。</p>
 </div>
-<!--fig:settings-about|265,540,1332,440|1421,594,136,42l;1421,677,136,42l;1421,793,136,42l;1435,909,122,42l|設定頁最下面的說明與關於|-->
+<!--fig:settings-about|265,458,1332,520|1418,504,134,40l;1433,588,120,40l;1418,706,134,40l;1433,823,120,40l;1433,908,120,40l|設定頁最下面的說明與關於|-->
 <ol class="legend">
-<li><b class="ui">開啟使用說明</b>：用瀏覽器打開裝在電腦裡的這份說明，沒有網路也能看。</li>
+<li><b class="ui">開啟使用說明</b>：用瀏覽器打開裝在電腦裡的這份說明，沒有網路也能看。英文畫面開英文版。</li>
 <li><b class="ui">看更新內容</b>：直接跳到「這一版更新了什麼」。</li>
 <li><b class="ui">複製版本資訊</b>：回報問題時貼上用；安裝位置裡只會遮掉使用者資料夾那一層的名稱（C:\Users\ 後面那一段）。</li>
+<li><b class="ui">複製網址</b>：專案網址。只複製到剪貼簿，程式自己不連網。</li>
 <li><b class="ui">看套件授權</b>：用到的開放原始碼套件與授權。</li>
 </ol>
 
@@ -634,17 +649,31 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>讓 Claude Code、Codex 這類 AI 工具透過工作管理員看這台電腦，你要求時也能結束程式、啟停服務。<b>預設關閉。</b></p>
 <p><b>怎麼按</b>設定頁打開 <b class="ui">讓 AI 工具使用工作管理員</b>。</p>
 </div>
-<!--fig:settings-ai|265,210,1332,396|1502,280,58,32b;1502,375,58,32l;1431,541,124,42l|設定頁的 AI 連線區段，框出兩個開關與複製指令|-->
+<!--fig:settings-ai|265,190,1332,820|286,228,1288,98;286,334,1288,413;286,756,1288,76;1433,944,120,40l|設定頁的 AI 連線區段：總開關、各類權限、先問我與複製指令|打開後的樣子。-->
 <ol class="legend">
-<li>打開開關。</li>
-<li><b class="ui">AI 要改東西時先問我</b>（預設關）。</li>
+<li>打開開關，AI 工具才連得到。</li>
+<li>AI 可以做哪些事（下表）。</li>
+<li><b class="ui">AI 要改東西時先問我</b>。</li>
 <li>按 <b class="ui">複製指令</b>，貼到命令列（Claude Code 用）。其他工具按 <b class="ui">開啟說明</b> 照著做。</li>
 </ol>
-<p>AI 工具查得到的包括功耗、效能上限、磁碟溫度與剩餘空間、過去 30 天的紀錄與提醒，以及你開著或釘住的程式曲線。</p>
-<p><b class="ui">AI 要改東西時先問我</b> 打開後，AI 要結束程式、改優先順序、啟停服務、改啟動項目，每次都要你在工作管理員畫面上按確認。按鈕通常寫 <b class="ui">允許</b>；本來就會問的事，寫的是動作名稱，例如 <b class="ui">結束</b>、<b class="ui">變更優先順序</b>。沒按就什麼都不做。沒打開時照直接做（系統關鍵程式和即時優先順序本來就會問）。</p>
-<p>AI 一次叫太多事時，每個 AI 連線排在後面等的最多 64 個，再多就直接回「忙碌」，請它等一下再試。</p>
-<p>用 AI 工具時，工作管理員要開著（最小化、收進系統匣都可以）。開關打開後左下角顯示 <b class="ui">AI 連線中</b>，表示在等 AI 工具，不代表已經接上；可以在 AI 工具裡問它「現在誰最忙」確認。</p>
-<div class="box warn"><p>打開後，程式名稱、路徑、命令列與視窗標題會送進 AI 工具，也就是送到它背後的模型服務。命令列裡看得出是密碼、金鑰、token 的值會換成 <code>***</code>，但只認常見寫法，<b>不保證全部認得出來</b>（工作管理員畫面、複製和匯出看到的還是原文）。遮的只有命令列；使用者名稱、視窗標題這類不遮。系統關鍵程式與即時（<code>realtime</code>）優先順序要你在工作管理員畫面上按確認。如果工作管理員是以系統管理員身分開著的，AI 要求的動作不會再跳 Windows 的確認視窗；同意過一次確認視窗之後也一樣。不用 AI 時把開關關掉。</p></div>
+<table>
+<tr><th>開關</th><th>開著時 AI 可以</th><th>關掉之後</th></tr>
+<tr><td><b class="ui">看電腦狀況</b></td><td>查程式、效能、紀錄、連接埠、服務、啟動項目</td><td>不能單獨關，AI 連線打開就有</td></tr>
+<tr><td><b class="ui">結束程式、改優先順序</b></td><td>結束程式、改優先順序</td><td>只能看，不能做</td></tr>
+<tr><td><b class="ui">控制服務</b></td><td>啟動、停止、重新啟動服務</td><td>只能看，不能做</td></tr>
+<tr><td><b class="ui">改啟動項目</b></td><td>啟用、停用開機啟動項目</td><td>只能看，不能做</td></tr>
+<tr><td><b class="ui">給 AI 看命令列與視窗標題</b></td><td>看到命令列與視窗標題</td><td>那些欄位回「使用者沒有開放」</td></tr>
+</table>
+<ul>
+<li>這些開關在打開 AI 連線後才出現。全新安裝時全部開著；從舊版升級的人也全部維持開著。</li>
+<li>AI 要做關掉的那一類事時，工作管理員回它「沒有開放」和要到哪裡打開，什麼都不做。AI 正在等你確認時你把那一類關掉，也不會做。</li>
+<li><b class="ui">AI 要改東西時先問我</b>：打開時，AI 要結束程式、改優先順序、啟停服務、改啟動項目，每次都要你在工作管理員畫面上按確認。按鈕通常寫 <b class="ui">允許</b>；本來就會問的事，寫的是動作名稱，例如 <b class="ui">結束</b>、<b class="ui">變更優先順序</b>。沒按就什麼都不做。<b>全新安裝預設打開；升級的人維持原本的設定。</b>關著時 AI 要求就直接做（系統關鍵程式和即時優先順序本來就會問）。</li>
+<li>AI 工具查得到的包括功耗、效能上限、磁碟溫度與剩餘空間、過去 30 天的紀錄與提醒，以及你開著或釘住的程式曲線。</li>
+<li>AI 一次叫太多事時，每個 AI 連線排在後面等的最多 64 個，再多就直接回「忙碌」，請它等一下再試。</li>
+<li>用 AI 工具時，工作管理員要開著（最小化、收進系統匣都可以）。開關打開後左下角顯示 <b class="ui">AI 連線中</b>，表示在等 AI 工具，不代表已經接上；可以在 AI 工具裡問它「現在誰最忙」確認。</li>
+<li>畫面切成英文時，回給 AI 工具的訊息仍是中文；確認視窗跟著畫面語言。</li>
+</ul>
+<div class="box warn"><p>打開後，程式名稱、路徑、命令列與視窗標題會送進你接的 AI 工具；工具用雲端模型的話，也會送到它的服務（命令列與視窗標題可以關掉）。命令列裡看得出是密碼、金鑰、token 的值會換成 <code>***</code>，但只認常見寫法，<b>不保證全部認得出來</b>（工作管理員畫面、複製和匯出看到的還是原文）。遮的只有命令列；使用者名稱、視窗標題這類不遮。系統關鍵程式與即時（<code>realtime</code>）優先順序要你在工作管理員畫面上按確認。如果工作管理員是以系統管理員身分開著的，AI 要求的動作不會再跳 Windows 的確認視窗；同意過確認視窗、提權小程式還沒結束的期間也一樣。不用 AI 時把開關關掉。</p></div>
 
 <h2 id="keys">12　快捷鍵</h2>
 <table>
@@ -674,6 +703,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <details><summary>少了一張卡片</summary><p>可能被藏起來了：在效能圖上按右鍵 → <b class="ui">顯示隱藏的裝置</b>。</p></details>
 <details><summary>出現「有一部分舊紀錄壞掉了、讀不出來」</summary><p>其他紀錄照常顯示。不處理也沒關係，30 天後舊檔會自己清掉。</p></details>
 <details><summary>數字跟內建工作管理員不完全一樣</summary><p>取樣時間點與算法不同。百分比分攤、電源用量是估算值。</p></details>
+<details><summary>怎麼換成英文或中文</summary><p><b class="ui">設定 → 語言</b>（英文畫面是 <b class="ui">Settings → Language</b>）。見 <a href="#language">1.1</a>。</p></details>
 <details><summary>想把設定還原</summary><p>設定頁的 <b class="ui">重設設定</b>。</p></details>
 <details><summary>溫度為什麼是「—」或「休眠中」</summary><p>「—」是讀不到：硬碟或顯示卡沒有提供，或傳統硬碟最近 30 秒沒有讀寫（不會為了查溫度叫醒它）。「休眠中」是硬碟或獨立顯示卡睡著了，也不會叫醒它。</p></details>
 <details><summary>出問題要找誰</summary><p>到設定頁最下面按 <b class="ui">複製版本資訊</b>，連同問題一起交給公司的 IT，或給你安裝檔的人。</p></details>
@@ -691,6 +721,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>電池沒有跨日紀錄。</li>
 <li>安裝檔沒有數位簽章，Windows 可能顯示「不明的發行者」。</li>
 <li>只能看這台電腦，不能看別台。</li>
+<li>畫面語言只有繁體中文和英文。</li>
 </ul>
 </main>
 </div>

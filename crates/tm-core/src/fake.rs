@@ -4,8 +4,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::action::*;
+use crate::i18n::{self, Lang};
 use crate::model::ProcessKey;
 use crate::origin::{OriginFacts, OriginQuery, ServiceEvent};
+
+/// 示範畫面看得到的字跟畫面語言走。
+fn pick(zh: &'static str, en: &'static str) -> &'static str {
+    match i18n::screen() {
+        Lang::Zh => zh,
+        Lang::En => en,
+    }
+}
 
 type Answer = Box<dyn Fn(&Action) -> Result<Done, ActionError> + Send>;
 
@@ -98,9 +107,13 @@ impl Actions for FakeActions {
             depth,
         };
         Pending::ready(Ok(vec![
-            member(key.pid, "示範程式.exe", 0),
-            member(key.pid.wrapping_add(4), "子程式.exe", 1),
-            member(key.pid.wrapping_add(8), "孫程式.exe", 2),
+            member(key.pid, pick("示範程式.exe", "demo-app.exe"), 0),
+            member(key.pid.wrapping_add(4), pick("子程式.exe", "child.exe"), 1),
+            member(
+                key.pid.wrapping_add(8),
+                pick("孫程式.exe", "grandchild.exe"),
+                2,
+            ),
         ]))
     }
 
@@ -121,24 +134,32 @@ impl Actions for FakeActions {
         if self.refused.load(Ordering::Relaxed) {
             return Pending::ready(Err(ActionError::Cancelled));
         }
-        Pending::ready(Ok(
-            "SYSTEM:\r\n[PROCESS] \\Device\\HarddiskVolume3\\示範\\player.exe\r\n正在播放影片\r\n"
-                .to_owned(),
-        ))
+        Pending::ready(Ok(pick(
+            "SYSTEM:\r\n[PROCESS] \\Device\\HarddiskVolume3\\示範\\player.exe\r\n正在播放影片\r\n",
+            "SYSTEM:\r\n[PROCESS] \\Device\\HarddiskVolume3\\Demo\\player.exe\r\nPlaying video\r\n",
+        )
+        .to_owned()))
     }
 
     fn origin(&self, query: OriginQuery) -> Pending<OriginFacts> {
         Pending::ready(Ok(OriginFacts {
-            startup: query
-                .path
-                .as_ref()
-                .map(|_| vec![format!("{}（登錄（目前使用者），已啟用）", query.image)]),
+            startup: query.path.as_ref().map(|_| {
+                let image = &query.image;
+                vec![match i18n::screen() {
+                    Lang::Zh => format!("{image}（登錄（目前使用者），已啟用）"),
+                    Lang::En => format!("{image} (Registry (current user), enabled)"),
+                }]
+            }),
             tasks: query
                 .path
                 .as_ref()
-                .map(|_| vec!["\\示範\\每日工作".to_owned()]),
+                .map(|_| vec![pick("\\示範\\每日工作", "\\Demo\\Daily job").to_owned()]),
             crashes: Some(vec![
-                "2026/12/29 21:14　當掉（例外代碼 0xc0000005）".to_owned(),
+                pick(
+                    "2026/12/29 21:14　當掉（例外代碼 0xc0000005）",
+                    "2026/12/29 21:14  Crashed (exception code 0xc0000005)",
+                )
+                .to_owned(),
             ]),
             ..OriginFacts::default()
         }))
@@ -147,7 +168,7 @@ impl Actions for FakeActions {
     fn service_events(&self, _: &str, _: &str) -> Pending<Option<Vec<ServiceEvent>>> {
         Pending::ready(Ok(Some(vec![ServiceEvent {
             at: "2026/12/29 03:02".to_owned(),
-            what: "非預期地終止".to_owned(),
+            what: pick("非預期地終止", "Terminated unexpectedly").to_owned(),
         }])))
     }
 
@@ -155,8 +176,8 @@ impl Actions for FakeActions {
         Pending::ready(Ok(vec![WaitThread {
             tid: key.pid.wrapping_add(1),
             nodes: vec![WaitNode {
-                kind: "執行緒".to_owned(),
-                status: "正常執行中".to_owned(),
+                kind: pick("執行緒", "Thread").to_owned(),
+                status: pick("正常執行中", "Running").to_owned(),
                 pid: Some(key.pid),
                 process: Some(key),
                 tid: Some(key.pid.wrapping_add(1)),

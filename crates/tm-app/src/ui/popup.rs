@@ -4,11 +4,14 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use tm_core::t;
 
 use super::{icon, line};
 use crate::theme::{self, Palette, SMALL, TEXT};
 
 const WIDTH: f32 = 260.;
+/// 英文的選單字比較長。
+const WIDTH_EN: f32 = 350.;
 const ROW: f32 = 32.;
 /// 分隔線連上下空白的高度。
 const RULE: f32 = 9.;
@@ -70,6 +73,10 @@ pub fn menu<C: Clone + 'static, V: 'static>(
     cx: &mut Context<V>,
     run: fn(&mut V, C, &mut Window, &mut Context<V>),
 ) -> impl IntoElement + use<C, V> {
+    let mut width = match tm_core::i18n::lang() {
+        tm_core::i18n::Lang::Zh => WIDTH,
+        tm_core::i18n::Lang::En => WIDTH_EN,
+    };
     let full: f32 = items
         .iter()
         .map(|item| match item {
@@ -79,15 +86,19 @@ pub fn menu<C: Clone + 'static, V: 'static>(
         .sum::<f32>()
         + FRAME;
     let view = window.viewport_size();
+    // 小視窗比英文選單窄：英文版縮到視窗裡。
+    if tm_core::i18n::lang() == tm_core::i18n::Lang::En {
+        width = width.min(f32::from(view.width) - 8.);
+    }
     let height = full.min(f32::from(view.height) - 8.);
     // 上下各還藏著多少。
     let above = -f32::from(scroll.offset().y);
     let below = full - height - above;
-    let x = f32::from(at.x).min(f32::from(view.width) - WIDTH - 4.);
+    let x = f32::from(at.x).min(f32::from(view.width) - width - 4.);
     let y = f32::from(at.y).min(f32::from(view.height) - height - 4.);
     let mut list = div()
         .id("context-menu")
-        .w(px(WIDTH))
+        .w(px(width))
         .max_h(px(height))
         .overflow_y_scroll()
         .track_scroll(scroll)
@@ -170,7 +181,7 @@ pub fn menu<C: Clone + 'static, V: 'static>(
             .text_size(px(SMALL))
             .text_color(colors.muted)
             .child(icon(arrow, 12., colors.muted))
-            .child("還有項目")
+            .child(t!(app::popup::more))
     };
     div()
         .absolute()

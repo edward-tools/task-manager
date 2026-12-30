@@ -3359,6 +3359,16 @@ fn settings_opens_the_manual_and_copies_the_version(cx: &mut TestAppContext) {
     let text = clipboard(&mut app);
     assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
     assert!(text.contains("Windows 組建"), "{text}");
+
+    // 只複製，什麼都不開。
+    let before = app.actions.performed().len();
+    app.click("copy-address");
+    assert_eq!(
+        clipboard(&mut app),
+        "https://github.com/edward-tools/task-manager"
+    );
+    assert_eq!(app.notice(), "已複製網址");
+    assert_eq!(app.actions.performed().len(), before);
 }
 
 #[gpui_kit::test]
@@ -3481,6 +3491,11 @@ fn holding_ctrl_keeps_the_list_until_released_or_refreshed(cx: &mut TestAppConte
     app.wait_for(|app| app.rows() == 4);
 }
 
+static ALWAYS_ON: tm_core::timeline::PowerLog = tm_core::timeline::PowerLog {
+    since_ms: Some(0),
+    events: Vec::new(),
+};
+
 #[gpui_kit::test]
 fn the_day_chart_labels_a_pause_that_is_still_going(cx: &mut TestAppContext) {
     let dir = config("pausing-now");
@@ -3495,6 +3510,10 @@ fn the_day_chart_labels_a_pause_that_is_still_going(cx: &mut TestAppContext) {
         .unwrap()
         .as_millis() as u64;
     let paused = now - hour;
+    // 開關機紀錄用固定的（一直開著）：用這台真的紀錄的話，剛開機的電腦會照實寫「關機」。
+    app.cx.update(|_, cx| {
+        app.main.update(cx, |m, _| m.use_power_log(|| &ALWAYS_ON));
+    });
     // 先看過一次圖，去設定頁暫停，馬上回來也要標出來。
     app.click("span-day");
     app.wait_for(|app| app.read(|m, _| m.long_blank(paused).is_some()));
@@ -3985,6 +4004,15 @@ fn temperatures_and_space_are_asked_only_when_someone_needs_them(cx: &mut TestAp
     let mut app = open(cx, Page::Performance, None);
     let watch = app.read(|m, _| m.watch());
     assert!(watch.disk_space && watch.disk_temperature && !watch.gpus.is_empty());
+    assert!(watch.power);
+    // 換到別頁：瓦數不用每次讀。
+    let main = app.main.clone();
+    app.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.show_page(Page::Processes, window, cx)));
+    assert!(app.read(|m, _| !m.watch().power));
+    app.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.show_page(Page::Performance, window, cx)));
+    assert!(app.read(|m, _| m.watch().power));
     let main = app.main.clone();
     app.cx.update(|_, cx| {
         main.update(cx, |m, cx| {

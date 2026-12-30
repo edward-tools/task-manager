@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use tm_core::t;
 
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
@@ -112,14 +113,30 @@ const DETAIL_DEFAULT: [Field; 8] = [
 ];
 
 /// 磁碟欄頭停上去看的說明。
-pub(super) const DISK_TIP: &str = "欄頭是所有實體磁碟使用中時間的平均。各列切成百分比時是依讀寫量分攤的估計值，跟內建工作管理員可能不同。";
+pub(super) fn disk_tip() -> &'static str {
+    t!(app::columns::disk_tip)
+}
+
+/// 英文欄名比較長：預設欄寬放到標題放得下。中文照原本的寬度。
+pub(super) fn fit_width(title: &str, width: f32) -> f32 {
+    match tm_core::i18n::lang() {
+        tm_core::i18n::Lang::Zh => width,
+        tm_core::i18n::Lang::En => width.max((title.chars().count() as f32 * 7. + 24.).min(260.)),
+    }
+}
 
 pub fn process_columns() -> Vec<Column> {
     PROCESS_FIELDS
         .iter()
         .map(|&(f, shown)| Column {
-            tip: (f == Field::Disk).then_some(DISK_TIP),
-            ..Column::new(f.id(), f.title(), f.default_width(), f.numeric(), shown)
+            tip: (f == Field::Disk).then_some(disk_tip()),
+            ..Column::new(
+                f.id(),
+                f.title(),
+                fit_width(f.title(), f.default_width()),
+                f.numeric(),
+                shown,
+            )
         })
         .collect()
 }
@@ -129,14 +146,14 @@ pub fn detail_columns() -> Vec<Column> {
         .iter()
         .map(|&f| {
             let (title, width) = match f {
-                Field::Image => ("名稱", 220.),
-                Field::Memory => ("記憶體 (使用中的私人工作集)", 190.),
+                Field::Image => (t!(app::columns::name), 220.),
+                Field::Memory => (t!(app::columns::memory_private), 190.),
                 _ => (f.title(), f.default_width()),
             };
             Column::new(
                 f.id(),
                 title,
-                width,
+                fit_width(title, width),
                 f.numeric(),
                 DETAIL_DEFAULT.contains(&f),
             )
@@ -247,7 +264,7 @@ pub(super) fn network_share(
         (Reading::Value(_), Reading::Value(external)) => (Reading::Value(external), None),
         (Reading::Value(_), _) => (
             Reading::Unsupported,
-            Some("沒有不含本機迴路的網路量，算不出百分比"),
+            Some(t!(app::columns::no_external_total)),
         ),
         (other, _) => (other, None),
     };
@@ -488,7 +505,7 @@ impl ProcessCells {
                         display(process, field, None)
                     };
                     let platform = process.info.traits.platform.get();
-                    if platform.is_some_and(|p| p.starts_with("32")) {
+                    if platform.is_some_and(|p| **p == *tm_core::i18n::code::BITS32) {
                         name.push_str(" *32");
                     }
                     if field == Field::Name && *descendants > 0 {
@@ -550,12 +567,12 @@ fn verified(process: &tm_core::Process) -> bool {
 /// 特殊列的說明。
 fn process_note(process: &tm_core::Process) -> Option<SharedString> {
     if process.info.kind == ProcessKind::ShortLived {
-        Some("CPU 使用量歸因於短暫執行的程序".into())
+        Some(t!(app::columns::short_lived_note).into())
     } else if matches!(
         &*process.info.image,
         "Memory Compression" | "MemCompression"
     ) {
-        Some("用於記憶體壓縮的 Windows 系統處理程序".into())
+        Some(t!(app::columns::compression_note).into())
     } else {
         None
     }

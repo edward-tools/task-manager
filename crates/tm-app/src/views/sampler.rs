@@ -9,6 +9,7 @@ use tm_core::action::Action;
 use tm_core::history::{History, SPAN_MS};
 use tm_core::settings::UpdateSpeed;
 use tm_core::source::{FileUserQuery, Readings, Watch};
+use tm_core::t;
 use tm_core::{FileUser, Reading, Snapshot, Source, SourceView};
 
 use super::lists::ListData;
@@ -114,9 +115,10 @@ impl FileQueries {
         if let Some((id, result)) = &self.running {
             let result = match result.try_recv() {
                 Ok(result) => Some(result),
-                Err(TryRecvError::Disconnected) => {
-                    Some((Instant::now(), Err("背景查詢中斷".into())))
-                }
+                Err(TryRecvError::Disconnected) => Some((
+                    Instant::now(),
+                    Err(t!(perf::file_users::interrupted).into()),
+                )),
                 Err(TryRecvError::Empty) => None,
             };
             if let Some((done, result)) = result {
@@ -131,7 +133,7 @@ impl FileQueries {
                     let result = if done.duration_since(start) < FILE_TIMEOUT {
                         result
                     } else {
-                        Err("Windows 查詢逾時".into())
+                        Err(t!(perf::file_users::timed_out).into())
                     };
                     return Some(Response::FileUsers(id, path, result));
                 }
@@ -144,7 +146,7 @@ impl FileQueries {
             return Some(Response::FileUsers(
                 id,
                 path,
-                Err("Windows 查詢逾時".into()),
+                Err(t!(perf::file_users::timed_out).into()),
             ));
         }
         if self.running.is_none() {

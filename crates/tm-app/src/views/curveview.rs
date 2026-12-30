@@ -7,7 +7,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::*;
 use tm_core::curves::{Curves, METRICS, Sample, Who};
 use tm_core::reading::DASH;
-use tm_core::{ProcessKey, Snapshot, format, same_path};
+use tm_core::{ProcessKey, Snapshot, format, same_path, t};
 
 use super::{Main, Page};
 use crate::theme::{self, Palette, SMALL};
@@ -77,7 +77,7 @@ impl Main {
 
     pub(super) fn show_curve(&mut self, key: ProcessKey, cx: &mut Context<Self>) {
         let Some(process) = self.process(key) else {
-            self.notice = Some("這個處理程序已經不在".into());
+            self.notice = Some(t!(perf::curve::gone).into());
             cx.notify();
             return;
         };
@@ -179,11 +179,11 @@ impl Main {
 
         let pinned = matches!(&open.who, Who::Path(p) if self.is_pinned(p));
         let note = match (&open.who, latest.processes) {
-            (Who::Process(_), 0) => "這個程式已經結束。".to_owned(),
-            (Who::Process(_), _) => "讀不到執行檔路徑：只記這一次執行，不能釘住。".to_owned(),
-            (Who::Path(_), 0) => "現在沒有在執行；重新開啟後接著記。".to_owned(),
+            (Who::Process(_), 0) => t!(perf::curve::ended).to_owned(),
+            (Who::Process(_), _) => t!(perf::curve::no_path).to_owned(),
+            (Who::Path(_), 0) => t!(perf::curve::not_running).to_owned(),
             (Who::Path(_), 1) => String::new(),
-            (Who::Path(_), n) => format!("{n} 個程序合計"),
+            (Who::Path(_), n) => t!(perf::curve::total(n)),
         };
         let header = div()
             .flex()
@@ -192,7 +192,7 @@ impl Main {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{} 的曲線", open.name)),
+                    .child(t!(perf::curve::title(&open.name))),
             )
             .child(
                 div()
@@ -206,7 +206,11 @@ impl Main {
             .children(matches!(open.who, Who::Path(_)).then(|| {
                 segment(
                     "curve-pin",
-                    if pinned { "取消釘住" } else { "釘住" },
+                    if pinned {
+                        t!(perf::curve::unpin)
+                    } else {
+                        t!(perf::curve::pin)
+                    },
                     pinned,
                     colors,
                 )
@@ -215,7 +219,7 @@ impl Main {
                 .on_click(cx.listener(|m, _, _, cx| m.toggle_pin(cx)))
             }))
             .child(
-                segment("curve-close", "關閉", false, colors)
+                segment("curve-close", t!(perf::curve::close), false, colors)
                     .tab_index(0)
                     .test_support()
                     .on_click(cx.listener(|m, _, _, cx| m.close_curve(cx))),
@@ -225,14 +229,19 @@ impl Main {
         let shows: [Show; METRICS] = [
             ("CPU", colors.cpu, |v| format::percent(v.into()), Some(100.)),
             (
-                "記憶體",
+                t!(perf::device::memory),
                 colors.memory,
                 |v| format::megabytes(v.into()),
                 None,
             ),
-            ("磁碟", colors.disk, |v| format::disk_rate(v.into()), None),
             (
-                "網路",
+                t!(perf::device::disk),
+                colors.disk,
+                |v| format::disk_rate(v.into()),
+                None,
+            ),
+            (
+                t!(perf::device::network),
                 colors.network,
                 |v| format::network_rate(v.into()),
                 None,
@@ -293,10 +302,7 @@ impl Main {
                     ),
             );
         }
-        let since = format!(
-            "最近 {}",
-            format::ago(span.round() as u64).trim_end_matches('前')
-        );
+        let since = t!(perf::curve::recent(span.round() as u64));
         Some(
             div()
                 .flex_shrink_0()

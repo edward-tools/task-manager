@@ -291,6 +291,7 @@ fn main() {
         gpus: Vec::new(),
         disk_space: true,
         disk_temperature: true,
+        power: true,
     });
     source.snapshot(now_ms());
     std::thread::sleep(Duration::from_secs(2));
@@ -300,6 +301,7 @@ fn main() {
         gpus: snapshot.perf.gpus.iter().map(|g| g.adapter_id).collect(),
         disk_space: true,
         disk_temperature: true,
+        power: true,
     });
     for _ in 0..3 {
         source.snapshot(now_ms());

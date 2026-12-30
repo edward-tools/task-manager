@@ -144,7 +144,7 @@ pub fn properties(
             .map(|a| Text::from(if a { "AppContainer" } else { "" }));
         let (machine, platform) = query::machine(handle.0);
         info.architecture = machine;
-        let is_32_bit = platform.get().map(|p| p.starts_with("32"));
+        let is_32_bit = platform.get().map(|p| **p == *tm_core::i18n::code::BITS32);
         info.traits.platform = platform;
         info.traits.package_name = query::package_name(handle.0);
         info.traits.dpi_awareness = query::dpi_awareness(handle.0);
@@ -187,9 +187,9 @@ pub fn properties(
 
 pub fn system_row(kind: ProcessKind, raw: Option<&nt::Raw>, cpu: Reading<f32>) -> Process {
     let (pid, name) = match kind {
-        ProcessKind::SystemIdle => (0, "系統閒置處理程序"),
-        ProcessKind::SystemInterrupts => (u32::MAX, "系統插斷"),
-        ProcessKind::ShortLived => (u32::MAX - 1, "短暫程序"),
+        ProcessKind::SystemIdle => (0, tm_core::t!(win::names::idle)),
+        ProcessKind::SystemInterrupts => (u32::MAX, tm_core::t!(win::names::interrupts)),
+        ProcessKind::ShortLived => (u32::MAX - 1, tm_core::t!(win::names::short_lived)),
         ProcessKind::Normal => unreachable!(),
     };
     Process {

@@ -91,13 +91,13 @@ fn form_factor(code: u8) -> Option<&'static str> {
     Some(match code {
         0x03 => "SIMM",
         0x04 => "SIP",
-        0x05 => "晶片",
+        0x05 => tm_core::i18n::code::CHIP,
         0x06 => "DIP",
         0x07 => "ZIP",
-        0x08 => "專利卡",
+        0x08 => tm_core::i18n::code::PROPRIETARY,
         0x09 => "DIMM",
         0x0a => "TSOP",
-        0x0b => "晶片列",
+        0x0b => tm_core::i18n::code::ROW_OF_CHIPS,
         0x0c => "RIMM",
         0x0d => "SODIMM",
         0x0e => "SRIMM",
@@ -362,6 +362,51 @@ fn per_processor<T>(
 
 /// `Energy Meter` 的 `Power` 單位是毫瓦；每個插槽一個 `..._PKG`，加起來。
 /// 在 Ryzen AI Max+ 395 上核對過：整顆約 90～100 W、各核心 2～9 W。
+/// 沒人在看瓦數時隔多久讀一次：讀到的值最舊不超過 5 秒。
+/// 最慢的更新速度是 4 秒一次，門檻低一些才不會因為差幾毫秒又多等一輪。
+const POWER_EVERY_MS: u64 = 3_500;
+
+/// 處理器瓦數另開一個查詢：讀一次電表約 2.5 毫秒，是整份效能計數器其他部分的好幾倍。
+/// 沒讀的取樣沿用上一次的值（那段時間的平均）。
+pub struct Power {
+    query: Query,
+    counter: Counter,
+    read_at: Option<u64>,
+    watts: Option<f32>,
+}
+
+impl Power {
+    pub fn new() -> Self {
+        let mut query = Query::new();
+        let counter = query.add(r"\Energy Meter(*)\Power");
+        query.collect(false);
+        Self {
+            query,
+            counter,
+            read_at: None,
+            watts: None,
+        }
+    }
+
+    /// `watched`：畫面看得到瓦數。`restarted`：睡眠回來之類，舊的值不能接著用。
+    pub fn sample(&mut self, now_ms: u64, watched: bool, restarted: bool) -> Reading<f32> {
+        if power_due(watched, restarted, self.read_at, now_ms) {
+            self.query.collect(restarted);
+            self.watts = self
+                .query
+                .rates(self.counter)
+                .and_then(|v| package_watts(&v));
+            // 重新起算的那一次沒有值：下一次就再讀。
+            self.read_at = (!restarted).then_some(now_ms);
+        }
+        reading(self.watts)
+    }
+}
+
+fn power_due(watched: bool, restarted: bool, read_at: Option<u64>, now_ms: u64) -> bool {
+    watched || restarted || read_at.is_none_or(|at| now_ms < at || now_ms - at >= POWER_EVERY_MS)
+}
+
 fn package_watts(values: &Values) -> Option<f32> {
     let mut sum = None;
     for (name, value) in values {
@@ -386,7 +431,6 @@ pub struct Counters {
     modified: Counter,
     standby: [Counter; 3],
     free: Counter,
-    power: Counter,
     limit: Counter,
 }
 
@@ -411,7 +455,6 @@ impl Counters {
                 memory("Standby Cache Reserve Bytes"),
             ],
             free: memory("Free & Zero Page List Bytes"),
-            power: query.add(r"\Energy Meter(*)\Power"),
             limit: cpu("% Performance Limit"),
         }
     }
@@ -446,7 +489,6 @@ impl Counters {
         let ratio = total(&performance).get().copied();
         let frequencies = query.rates(self.frequency);
         let actual = total(&frequencies).get().copied();
-        let watts = query.rates(self.power).and_then(|v| package_watts(&v));
         let percent = |r: Reading<f32>| r.map(|v| v.min(100.0));
         let mut sample = CpuSample {
             total: percent(total(&time)),
@@ -458,7 +500,6 @@ impl Counters {
             speed_ghz: reading(speed_ghz(actual, ratio, base_ghz.get().copied())),
             utility: total(&utility),
             parked: Reading::Value(per_processor(parking.as_ref(), &self.ids, |v| v != 0.0)),
-            package_watts: reading(watts),
             performance_limit: total(&query.rates(self.limit)),
             core_ghz: core_ghz(per_processor(frequencies.as_ref(), &self.ids, |v| {
                 (v / 1000.0) as f32
@@ -570,6 +611,21 @@ mod tests {
             (speed / expected - 1.0).abs() < 0.15,
             "{speed} 對 {expected}（基本 {base}）"
         );
+    }
+
+    #[test]
+    fn unwatched_power_is_read_every_few_seconds() {
+        let due = |read_at, now| power_due(false, false, read_at, now);
+        assert!(due(None, 10_000));
+        assert!(!due(Some(10_000), 11_000));
+        assert!(!due(Some(10_000), 13_499));
+        assert!(due(Some(10_000), 13_500));
+        // 最慢的更新速度差幾毫秒也要讀到。
+        assert!(due(Some(10_000), 13_990));
+        // 時鐘往回跳不能一直不讀。
+        assert!(due(Some(10_000), 9_000));
+        // 切到效能頁後的第一筆馬上讀，不管上次多近。
+        assert!(power_due(true, false, Some(10_000), 10_500));
     }
 
     #[test]

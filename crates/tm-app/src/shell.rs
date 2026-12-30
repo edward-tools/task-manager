@@ -1,6 +1,7 @@
 //! 畫面跟系統匣、快捷鍵之間的那一層。測試換成假的。
 
 use std::path::Path;
+use tm_core::t;
 
 use tm_core::Snapshot;
 use tm_core::hotkey::Hotkey;
@@ -55,8 +56,8 @@ impl Shell for TrayShell {
     fn hotkey(&mut self, hotkey: Option<Hotkey>) -> Result<(), String> {
         self.tray.set_hotkey(hotkey).map_err(|code| match code {
             // ERROR_HOTKEY_ALREADY_REGISTERED
-            1409 => "這組按鍵已經被別的程式占用，請換一組。".to_owned(),
-            _ => format!("Windows 不接受這組按鍵（錯誤 {code}）。"),
+            1409 => t!(app::shell::hotkey_taken).to_owned(),
+            _ => t!(app::shell::hotkey_refused(code)),
         })
     }
 

@@ -12,11 +12,12 @@ use windows::core::{PCWSTR, PWSTR};
 use crate::sys::{from_wide, wide};
 
 pub fn file_users(path: &str) -> Result<Vec<FileUser>, String> {
-    let meta = std::fs::metadata(path).map_err(|error| format!("打不開這個檔案（{error}）"))?;
+    let meta = std::fs::metadata(path)
+        .map_err(|error| tm_core::t!(win::occupancy::open_failed(&error.to_string())))?;
     if meta.is_dir() {
-        return Err("只能查檔案，資料夾不支援".to_owned());
+        return Err(tm_core::t!(win::occupancy::folders).to_owned());
     }
-    let failed = |code: u32| format!("系統查詢失敗（錯誤 {code}）");
+    let failed = |code: u32| tm_core::t!(win::occupancy::query_failed(code));
     let mut session = 0u32;
     let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
     // SAFETY: 兩個都是有效的輸出，key 長度照規定。
@@ -56,7 +57,7 @@ pub fn file_users(path: &str) -> Result<Vec<FileUser>, String> {
             }
             list = vec![RM_PROCESS_INFO::default(); needed as usize + 4];
         }
-        Err("占用的程式一直在變，請再查一次".to_owned())
+        Err(tm_core::t!(win::occupancy::changing).to_owned())
     })();
     // SAFETY: 上面開的工作階段。
     let _ = unsafe { RmEndSession(session) };

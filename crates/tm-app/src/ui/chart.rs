@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tm_core::format;
+use tm_core::{format, t};
 
 use crate::theme::{self, Palette, SMALL};
 
@@ -394,7 +394,7 @@ pub fn chart(
                     .gap(px(6.))
                     .items_center()
                     .child(div().size(px(8.)).rounded(px(2.)).bg(series.color))
-                    .child(format!("{}　{value}", series.label)),
+                    .child(format!("{}{}{value}", series.label, t!(perf::gap))),
             );
         }
         if let Some(note) = spec.note {
@@ -431,14 +431,15 @@ pub fn chart(
             );
         }
         if near.len() > MARKS_SHOWN {
-            card = card.child(div().text_color(colors.muted).child(format!(
-                "另有 {} 則（見「過去的提醒」）",
-                near.len() - MARKS_SHOWN
-            )));
+            card = card.child(
+                div()
+                    .text_color(colors.muted)
+                    .child(t!(perf::chart::more_alerts(near.len() - MARKS_SHOWN))),
+            );
         }
         // 線在左半邊就把說明放右邊。
         if from_right > width / 2. {
-            card.right((px(from_right - 170.)).max(px(6.)))
+            card.right((px(from_right - t!(perf::width::chart_card))).max(px(6.)))
         } else {
             card.right(px(from_right + 10.))
         }

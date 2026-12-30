@@ -3,12 +3,16 @@
 pub mod pipe;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tm_core::action::ActionError;
 use tm_core::admin::*;
-use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessId, PROCESS_NAME_WIN32};
+use tm_core::i18n::Localized;
+use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessId, INFINITE, PROCESS_NAME_WIN32, WaitForSingleObject,
+};
 use windows::Win32::UI::Shell::SEE_MASK_NOCLOSEPROCESS;
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
@@ -51,7 +55,9 @@ fn helper(process: Handle) -> Result<Helper> {
     // SAFETY: 剛啟動的程序控制代碼。
     let pid = unsafe { GetProcessId(process.0) };
     if pid == 0 {
-        return Err(ActionError::Failed("認不出剛啟動的提權小程式".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::admin::unknown_helper).to_owned()
+        }));
     }
     Ok(Helper { process, pid })
 }
@@ -87,7 +93,9 @@ impl Launcher for PlainLauncher {
             .raw_arg(arguments)
             .creation_flags(0x0800_0000)
             .spawn()
-            .map_err(|e| ActionError::Failed(format!("無法啟動 tm-admin.exe：{e}")))?;
+            .map_err(|e| {
+                ActionError::failed(|| tm_core::t!(win::admin::start_failed(&e.to_string())))
+            })?;
         Helper::from_child(child)
     }
 }
@@ -99,23 +107,33 @@ pub fn current_user_sid() -> Result<String> {
         .sid
         .get()
         .cloned()
-        .ok_or_else(|| ActionError::Failed("讀不到目前帳號".to_owned()))
+        .ok_or_else(|| ActionError::failed(|| tm_core::t!(win::admin::no_account).to_owned()))
 }
 
 /// 傳給小程式的參數。
 pub fn arguments(pipe: &str) -> Result<String> {
     // SAFETY: 虛擬控制代碼。
     let created = query::creation_time(unsafe { GetCurrentProcess() })
-        .ok_or_else(|| ActionError::Failed("讀不到自己的建立時間".to_owned()))?;
+        .ok_or_else(|| ActionError::failed(|| tm_core::t!(win::admin::no_own_time).to_owned()))?;
     Ok(format!(
         "--pipe {pipe} --parent {} --parent-created {created}",
         std::process::id()
     ))
 }
 
+/// 小程式閒置滿 [`IDLE`] 就自己結束；快到的時候直接換一個新的，不把指令送給正要結束的那個。
+const MARGIN: Duration = Duration::from_secs(10);
+
+/// 上次做完指令是這麼久以前：不再用那個小程式。
+fn expiring(last: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(last) >= IDLE - MARGIN
+}
+
 struct Connection {
     pipe: PipeServer,
     helper: Helper,
+    /// 最後一次指令做完的時間。
+    last: Instant,
     /// 小程式回報的、讀歷程用的身分。
     user_sid: String,
 }
@@ -137,11 +155,50 @@ struct State {
 
 pub struct AdminClient {
     launcher: Box<dyn Launcher>,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
+    clock: Box<dyn Fn() -> Instant + Send + Sync>,
+}
+
+/// 小程式一結束就把連線丟掉：閒置自己結束的時候沒有人會來呼叫。
+fn watch(state: &Arc<Mutex<State>>, helper: &Helper) {
+    let (process, pid) = (helper.process.0, helper.pid);
+    let mut copy = HANDLE::default();
+    // SAFETY: 複製一份自己的控制代碼，交給監看執行緒關。
+    let copied = unsafe {
+        let me = GetCurrentProcess();
+        DuplicateHandle(me, process, me, &mut copy, 0, false, DUPLICATE_SAME_ACCESS)
+    };
+    if copied.is_err() {
+        return;
+    }
+    let copy = Handle(copy);
+    let state = Arc::downgrade(state);
+    std::thread::spawn(move || {
+        let copy = copy;
+        // SAFETY: 控制代碼由這個執行緒擁有。
+        unsafe { WaitForSingleObject(copy.0, INFINITE) };
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+        // 已經換過新的就不動。
+        if state
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.helper.pid == pid)
+        {
+            state.connection = None;
+        }
+    });
 }
 
 fn lost(error: impl std::fmt::Display) -> ActionError {
-    ActionError::Failed(format!("提權小程式中斷了：{error}"))
+    ActionError::failed(|| tm_core::t!(win::admin::interrupted(&error.to_string())))
+}
+
+/// 兩種語言各一份的原因，交給 [`lost`]。
+fn said(text: fn() -> &'static str) -> Localized {
+    Localized::new(|| text().to_owned())
 }
 
 /// 升級時開著的 `tm` 會被安裝程式移到別處：新的小程式認不得它，連不上。
@@ -156,14 +213,19 @@ fn moved_by_update() -> bool {
     )
 }
 
-const UPDATED: &str = "工作管理員已經更新，請關掉再重新開啟後再試。";
-
 impl AdminClient {
     pub fn new(launcher: Box<dyn Launcher>) -> Self {
         Self {
             launcher,
-            state: Mutex::new(State::default()),
+            state: Arc::default(),
+            clock: Box::new(Instant::now),
         }
+    }
+
+    /// 測試換掉算閒置用的時鐘。
+    pub fn with_clock(mut self, clock: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
     }
 
     /// 放在 `tm.exe` 旁邊的 `tm-admin.exe`，提權啟動。
@@ -172,7 +234,9 @@ impl AdminClient {
     }
 
     fn connect(&self) -> Result<Connection> {
-        let fail = |e: std::io::Error| ActionError::Failed(format!("建不起管道：{e}"));
+        let fail = |e: std::io::Error| {
+            ActionError::failed(|| tm_core::t!(win::admin::no_pipe(&e.to_string())))
+        };
         let name = pipe::random_name().map_err(fail)?;
         // 管道先開好才啟動小程式。
         let user = (!self.launcher.elevates())
@@ -182,7 +246,7 @@ impl AdminClient {
         let helper = self.launcher.launch(&arguments(&name)?)?;
         accept(&server, &helper).map_err(|error| {
             if moved_by_update() {
-                ActionError::Failed(UPDATED.to_owned())
+                ActionError::failed(|| tm_core::t!(win::admin::updated).to_owned())
             } else {
                 error
             }
@@ -193,12 +257,21 @@ impl AdminClient {
             .and_then(|()| pipe::read_frame(&mut server))
             .map_err(lost)?;
         match serde_json::from_slice::<Response>(&pong).map_err(lost)?? {
-            Reply::Pong { user_sid, .. } => Ok(Connection {
-                pipe: server,
-                helper,
-                user_sid,
-            }),
-            _ => Err(lost("回應不對")),
+            Reply::Pong { user_sid, .. } => {
+                // 舊的小程式回「不認得的指令」：沒關係，它的訊息就只有中文。
+                serde_json::to_vec(&Command::Bilingual)
+                    .map_err(std::io::Error::from)
+                    .and_then(|d| pipe::write_frame(&mut server, &d))
+                    .and_then(|()| pipe::read_frame(&mut server))
+                    .map_err(lost)?;
+                Ok(Connection {
+                    pipe: server,
+                    helper,
+                    last: (self.clock)(),
+                    user_sid,
+                })
+            }
+            _ => Err(lost(said(|| tm_core::t!(win::action::bad_reply)))),
         }
     }
 
@@ -206,12 +279,24 @@ impl AdminClient {
     /// 同一批排隊的指令不再跳確認視窗。
     pub fn call(&self, command: &Command, submitted: Instant) -> Result<Reply> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = (self.clock)();
+        if state
+            .connection
+            .as_ref()
+            .is_some_and(|c| expiring(c.last, now))
+        {
+            // 關掉管道，舊的小程式跟著結束。
+            state.connection = None;
+        }
         if state.connection.is_none() {
             if state.cancelled.is_some_and(|at| at >= submitted) {
                 return Err(ActionError::Cancelled);
             }
             match self.connect() {
-                Ok(connection) => state.connection = Some(connection),
+                Ok(connection) => {
+                    watch(&self.state, &connection.helper);
+                    state.connection = Some(connection);
+                }
                 Err(error) => {
                     if error == ActionError::Cancelled {
                         state.cancelled = Some(Instant::now());
@@ -221,7 +306,7 @@ impl AdminClient {
             }
         }
         let Some(connection) = state.connection.as_mut() else {
-            return Err(lost("沒有連線"));
+            return Err(lost(said(|| tm_core::t!(win::admin::not_connected))));
         };
         // 切換視窗要讓小程式能把視窗帶到前面。
         if matches!(
@@ -237,7 +322,10 @@ impl AdminClient {
             }
         }
         match connection.call(command) {
-            Ok(response) => response,
+            Ok(response) => {
+                connection.last = (self.clock)();
+                response
+            }
             Err(error) => {
                 state.connection = None;
                 Err(lost(error))
@@ -282,8 +370,12 @@ pub fn accept(server: &PipeServer, helper: &Helper) -> Result<()> {
                 }
                 server.disconnect();
             }
-            Accepted::ClientExited => return Err(lost("還沒連上就結束了")),
-            Accepted::TimedOut => return Err(lost("等太久沒有連上")),
+            Accepted::ClientExited => {
+                return Err(lost(said(|| tm_core::t!(win::admin::left_early))));
+            }
+            Accepted::TimedOut => {
+                return Err(lost(said(|| tm_core::t!(win::admin::connect_timeout))));
+            }
         }
     }
 }
@@ -293,6 +385,14 @@ mod tests {
     use std::sync::mpsc::{Sender, channel};
 
     use super::*;
+
+    #[test]
+    fn a_helper_is_replaced_from_290_seconds_without_work() {
+        let last = Instant::now();
+        let after = |ms| expiring(last, last + Duration::from_millis(ms));
+        assert!(!after(289_999));
+        assert!(after(290_000));
+    }
 
     fn pipe_name(arguments: &str) -> String {
         arguments.split_whitespace().nth(1).unwrap().to_owned()

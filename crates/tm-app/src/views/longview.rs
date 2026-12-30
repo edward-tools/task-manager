@@ -8,7 +8,9 @@ use gpui_kit::*;
 use tm_core::daylog::{MINUTE_MS, Minute, Program};
 use tm_core::format;
 use tm_core::history::Busy;
+use tm_core::i18n;
 use tm_core::reading::DASH;
+use tm_core::t;
 use tm_core::timeline::{Blank, Range, Timeline, live_record};
 
 use super::performance::{Device, busy_rows};
@@ -17,8 +19,6 @@ use crate::theme::{self, Palette, SMALL};
 use crate::ui::chart::{ChartSpec, Curve, Series, chart, nice_max};
 use crate::ui::{line, segment};
 
-/// 舊版的紀錄沒有這一項。
-const NOT_RECORDED: &str = "當時沒記";
 /// 看著長範圍時多久重讀一次。
 const RELOAD_MS: u64 = MINUTE_MS;
 
@@ -51,7 +51,9 @@ fn percent_text(value: f32) -> String {
 }
 
 fn rate_text(value: f32) -> String {
-    format!("{}/秒", format::bytes(value.max(0.) as u64))
+    t!(perf::value::per_second(
+        &format::bytes(value.max(0.) as u64)
+    ))
 }
 
 fn bit_text(value: f32) -> String {
@@ -91,13 +93,14 @@ impl Main {
         let folder = self.history_dir.clone();
         let live = self.shown_history().clone();
         let real = self.real_data;
+        let power = self.power_log;
         // 正在暫停的這一段還沒寫進檔案。
         let pausing = self.companion.paused_from();
         let read = cx.background_executor().spawn(async move {
             let mut timeline = Timeline::load(folder.as_deref(), &live, range, now)?;
             timeline.pausing(pausing, now);
             if real {
-                timeline.apply_power(tm_win::power_log::read());
+                timeline.apply_power(power());
             }
             Ok::<_, String>(timeline)
         });
@@ -159,26 +162,26 @@ impl Main {
             match self.perf.device {
                 Device::Cpu => (
                     "CPU",
-                    "整體使用率 %",
-                    vec![("使用率", colors.cpu, true, |m| m.cpu_percent)],
+                    t!(perf::long::cpu_note),
+                    vec![(t!(perf::label::usage), colors.cpu, true, |m| m.cpu_percent)],
                     Some(100.),
                     percent_text,
                 ),
                 Device::Memory => (
-                    "記憶體",
-                    "使用中",
-                    vec![("使用中", colors.memory, true, gib)],
+                    t!(perf::device::memory),
+                    t!(perf::label::in_use),
+                    vec![(t!(perf::label::in_use), colors.memory, true, gib)],
                     Some(total_gb),
                     gib_text,
                 ),
                 Device::Disk(_) => (
-                    "磁碟",
-                    "所有磁碟合計的讀寫速度（紀錄沒有分顆）",
+                    t!(perf::device::disk),
+                    t!(perf::long::disk_note),
                     vec![
-                        ("讀取", colors.disk, true, |m| {
+                        (t!(perf::label::read), colors.disk, true, |m| {
                             m.disk_read_bytes_per_second
                         }),
-                        ("寫入", colors.memory, false, |m| {
+                        (t!(perf::label::write), colors.memory, false, |m| {
                             m.disk_write_bytes_per_second
                         }),
                     ],
@@ -186,13 +189,13 @@ impl Main {
                     rate_text,
                 ),
                 Device::Network(_) => (
-                    "網路",
-                    "所有介面卡合計（紀錄沒有分張）",
+                    t!(perf::device::network),
+                    t!(perf::long::network_note),
                     vec![
-                        ("接收", colors.network, true, |m| {
+                        (t!(perf::label::receive), colors.network, true, |m| {
                             m.network_receive_bits_per_second
                         }),
-                        ("傳送", colors.disk, false, |m| {
+                        (t!(perf::label::send), colors.disk, false, |m| {
                             m.network_send_bits_per_second
                         }),
                     ],
@@ -201,27 +204,32 @@ impl Main {
                 ),
                 Device::Gpu(_) => (
                     "GPU",
-                    "最忙的那張 GPU 的使用率 %（紀錄沒有分張）",
-                    vec![("使用率", colors.gpu, true, |m| m.gpu_percent)],
+                    t!(perf::long::gpu_note),
+                    vec![(t!(perf::label::usage), colors.gpu, true, |m| m.gpu_percent)],
                     Some(100.),
                     percent_text,
                 ),
                 Device::Battery => (
-                    "電池",
-                    "跨日紀錄沒有記電池；請看 60 秒或 30 分鐘。",
+                    t!(perf::device::battery),
+                    t!(perf::long::battery_note),
                     Vec::new(),
                     Some(100.),
                     percent_text,
                 ),
                 Device::Npu(_) => (
                     "NPU",
-                    "跨日紀錄沒有記 NPU；請看 60 秒或 30 分鐘。",
+                    t!(perf::long::npu_note),
                     Vec::new(),
                     Some(100.),
                     percent_text,
                 ),
             };
-        let panel = self.panel(title, format!("過去 {}", range.label()).into(), colors, cx);
+        let panel = self.panel(
+            title,
+            t!(perf::long::past(range.label())).into(),
+            colors,
+            cx,
+        );
         if lines.is_empty() {
             return panel;
         }
@@ -237,7 +245,7 @@ impl Main {
             return panel.child(message("long-error", error.to_string()));
         }
         let Some((_, _, timeline)) = self.long.data.as_ref().filter(|d| d.0 == range) else {
-            return panel.child(message("long-loading", "讀取紀錄中…".into()));
+            return panel.child(message("long-loading", t!(perf::long::loading).into()));
         };
         let panel = panel.when(timeline.warning.is_some(), |panel| {
             panel.child(
@@ -246,21 +254,15 @@ impl Main {
                     .test_support()
                     .text_size(px(SMALL))
                     .text_color(colors.warning)
-                    .child("有一部分舊紀錄壞掉了、讀不出來；其他紀錄照常顯示。"),
+                    .child(t!(perf::long::damaged)),
             )
         });
         let Some(first) = timeline.first_ms else {
-            return panel.child(message(
-                "long-none",
-                "還沒有跨日紀錄。程式開著時每分鐘記一筆、保留 30 天，從現在開始記。".into(),
-            ));
+            return panel.child(message("long-none", t!(perf::long::none_yet).into()));
         };
-        let since = format!("紀錄從 {} 開始", when(first));
+        let first = when(first);
         if timeline.is_empty() {
-            return panel.child(message(
-                "long-empty",
-                format!("這段時間沒有紀錄（{since}）。"),
-            ));
+            return panel.child(message("long-empty", t!(perf::long::empty_range(&first))));
         }
         let series: Vec<Series> = lines
             .iter()
@@ -341,8 +343,8 @@ impl Main {
             .child(self.caption(note, unit(max), colors))
             .child(div().h(px(self.graph_height(1.))).child(graph))
             .child(self.caption(
-                &format!("{}（點一下看那一刻）", when(timeline.from_ms)),
-                "現在".to_owned(),
+                &t!(perf::long::click_hint(&when(timeline.from_ms))),
+                t!(perf::long::now).to_owned(),
                 colors,
             ))
             .child(
@@ -351,7 +353,7 @@ impl Main {
                     .test_support()
                     .text_size(px(SMALL))
                     .text_color(colors.muted)
-                    .child(format!("{since}；淡色底是電腦睡眠；空白處停上去看原因。")),
+                    .child(t!(perf::long::since_hint(&first))),
             )
             .children(picked)
     }
@@ -370,11 +372,11 @@ impl Main {
             .items_center()
             .justify_between()
             .gap(px(8.))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                "{}～{}",
-                when(start),
-                when(end)
-            )))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t!(perf::long::range(&when(start), &when(end)))),
+            )
             .child(self.picked_buttons(record.is_some(), colors, cx));
         let frame = div()
             .id("picked")
@@ -392,27 +394,26 @@ impl Main {
         let Some(record) = record else {
             return frame
                 .child(div().id("picked-no-data").test_support().child(match why {
-                    Some(Blank::Asleep) => "那段時間電腦睡眠。",
-                    Some(Blank::Off) => "那段時間電腦關機。",
-                    Some(Blank::Paused) => "那段時間暫停紀錄。",
-                    Some(Blank::Closed) => "那段時間 TM 沒有開著。",
-                    _ => "那段時間沒有紀錄。",
+                    Some(Blank::Asleep) => t!(perf::long::gap_asleep),
+                    Some(Blank::Off) => t!(perf::long::gap_off),
+                    Some(Blank::Paused) => t!(perf::long::gap_paused),
+                    Some(Blank::Closed) => t!(perf::long::gap_closed),
+                    _ => t!(perf::long::gap_unknown),
                 }))
                 .into_any_element();
         };
         let text = |v: Option<f64>, unit: fn(f32) -> String| {
             v.map_or_else(|| "—".to_owned(), |v| unit(v as f32))
         };
-        let values = format!(
-            "CPU {}　記憶體 {}　磁碟讀 {} 寫 {}　網路收 {} 送 {}　GPU {}",
-            text(record.cpu_percent, percent_text),
-            text(gib(record), gib_text),
-            text(record.disk_read_bytes_per_second, rate_text),
-            text(record.disk_write_bytes_per_second, rate_text),
-            text(record.network_receive_bits_per_second, bit_text),
-            text(record.network_send_bits_per_second, bit_text),
-            text(record.gpu_percent, percent_text),
-        );
+        let values = t!(perf::long::values(
+            &text(record.cpu_percent, percent_text),
+            &text(gib(record), gib_text),
+            &text(record.disk_read_bytes_per_second, rate_text),
+            &text(record.disk_write_bytes_per_second, rate_text),
+            &text(record.network_receive_bits_per_second, bit_text),
+            &text(record.network_send_bits_per_second, bit_text),
+            &text(record.gpu_percent, percent_text),
+        ));
         type Value = fn(f64) -> String;
         let column = |title: &'static str, list: Option<&[Program]>, value: Value, none: &str| {
             let mut column = div().flex_1().min_w(px(220.)).child(
@@ -422,7 +423,11 @@ impl Main {
                     .child(title),
             );
             let Some(list) = list.filter(|l| !l.is_empty()) else {
-                let text = if list.is_some() { none } else { NOT_RECORDED };
+                let text = if list.is_some() {
+                    none
+                } else {
+                    t!(perf::long::not_recorded)
+                };
                 return column.child(
                     div()
                         .id("picked-none")
@@ -435,7 +440,7 @@ impl Main {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(line(program.name.clone()).flex_1())
+                        .child(line(i18n::relabel_program(&program.name).into_owned()).flex_1())
                         .child(value(program.value)),
                 );
             }
@@ -443,32 +448,32 @@ impl Main {
         };
         let columns = match self.perf.device {
             Device::Disk(_) => vec![column(
-                "讀寫最多的程式（所有磁碟）",
+                t!(perf::picked::top_disk),
                 record.top_disk.as_deref(),
                 format::disk_rate,
-                "那段時間沒有程式在讀寫磁碟。",
+                t!(perf::long::no_disk_in_range),
             )],
             Device::Network(_) => vec![column(
-                "收送最多的程式（所有介面卡）",
+                t!(perf::picked::top_network),
                 record.top_network.as_deref(),
                 format::network_rate,
-                "那段時間沒有程式在用網路。",
+                t!(perf::long::no_network_in_range),
             )],
             Device::Gpu(_) => vec![column(
-                "GPU 最忙的程式",
+                t!(perf::picked::top_gpu),
                 record.top_gpu.as_deref(),
                 format::percent,
-                "那段時間沒有程式在用 GPU。",
+                t!(perf::long::no_gpu_in_range),
             )],
             _ => vec![
                 column(
-                    "CPU 最高的程式",
+                    t!(perf::long::top_cpu),
                     Some(&record.top_cpu),
                     format::percent,
                     DASH,
                 ),
                 column(
-                    "記憶體最多的程式",
+                    t!(perf::long::top_memory),
                     Some(&record.top_memory),
                     format::megabytes,
                     DASH,
@@ -482,9 +487,7 @@ impl Main {
                 div()
                     .text_size(px(SMALL))
                     .text_color(colors.muted)
-                    .child(format!(
-                        "這一段有約 {minutes} 分鐘的紀錄，數值是平均；程式沒進前幾名的時段算 0。"
-                    )),
+                    .child(t!(perf::long::covered(minutes))),
             )
             .child(div().flex().flex_wrap().gap(px(24.)).children(columns))
             .into_any_element()
@@ -502,12 +505,12 @@ impl Main {
             .flex()
             .gap(px(6.))
             .children(export.then(|| {
-                segment("export-picked", "匯出", false, colors)
+                segment("export-picked", t!(perf::long::export), false, colors)
                     .test_support()
                     .on_click(cx.listener(|m, _, w, cx| m.export_picked(w, cx)))
             }))
             .child(
-                segment("unpick", "清除", false, colors)
+                segment("unpick", t!(perf::long::clear), false, colors)
                     .test_support()
                     .on_click(cx.listener(|m, _, _, cx| {
                         m.perf.picked = None;
@@ -536,9 +539,15 @@ impl Main {
     /// 匯出點住那一段的 CSV 內容：（表頭, 各列）。
     pub fn picked_table(&self) -> Option<(Vec<String>, Vec<Vec<String>>)> {
         let (start, end, record) = self.picked_record()?;
-        let header = ["開始時間", "結束時間", "項目", "程式", "數值"]
-            .map(str::to_owned)
-            .to_vec();
+        let header = [
+            t!(perf::csv::start),
+            t!(perf::csv::end),
+            t!(perf::csv::item),
+            t!(perf::csv::program),
+            t!(perf::csv::value),
+        ]
+        .map(str::to_owned)
+        .to_vec();
         // 30 分鐘圖點的是某一秒，同一分鐘裡的兩點要分得出來。
         let point = (!self.perf.range.is_stored())
             .then(|| self.shown_history().at(start))
@@ -560,24 +569,28 @@ impl Main {
         };
         let whole: [(&str, Option<f64>, Unit); 7] = [
             ("CPU", record.cpu_percent, format::percent),
-            ("記憶體", record.memory_in_use_bytes, format::megabytes),
             (
-                "磁碟讀取",
+                t!(perf::device::memory),
+                record.memory_in_use_bytes,
+                format::megabytes,
+            ),
+            (
+                t!(perf::csv::disk_read),
                 record.disk_read_bytes_per_second,
                 format::disk_rate,
             ),
             (
-                "磁碟寫入",
+                t!(perf::csv::disk_write),
                 record.disk_write_bytes_per_second,
                 format::disk_rate,
             ),
             (
-                "網路接收",
+                t!(perf::csv::network_receive),
                 record.network_receive_bits_per_second,
                 format::network_rate,
             ),
             (
-                "網路傳送",
+                t!(perf::csv::network_send),
                 record.network_send_bits_per_second,
                 format::network_rate,
             ),
@@ -586,21 +599,29 @@ impl Main {
         for (item, value, unit) in whole {
             add(
                 item,
-                "整台電腦",
+                t!(perf::csv::whole_pc),
                 value.map_or_else(|| DASH.to_owned(), unit),
             );
         }
         let missing = if self.perf.range.is_stored() {
-            NOT_RECORDED
+            t!(perf::long::not_recorded)
         } else {
-            "讀不到"
+            t!(perf::csv::unreadable)
         };
         let lists: [(&str, Option<&Vec<Program>>, Unit); 5] = [
             ("CPU", Some(&record.top_cpu), format::percent),
-            ("記憶體", Some(&record.top_memory), format::megabytes),
-            ("磁碟讀寫", record.top_disk.as_ref(), format::disk_rate),
             (
-                "網路收送",
+                t!(perf::device::memory),
+                Some(&record.top_memory),
+                format::megabytes,
+            ),
+            (
+                t!(perf::csv::disk_io),
+                record.top_disk.as_ref(),
+                format::disk_rate,
+            ),
+            (
+                t!(perf::csv::network_io),
                 record.top_network.as_ref(),
                 format::network_rate,
             ),
@@ -611,7 +632,11 @@ impl Main {
                 match list {
                     Some(list) => {
                         for program in list {
-                            add(item, &program.name, unit(program.value));
+                            add(
+                                item,
+                                &i18n::relabel_program(&program.name),
+                                unit(program.value),
+                            );
                         }
                     }
                     None => add(item, missing, DASH.to_owned()),
@@ -622,10 +647,18 @@ impl Main {
         // 30 分鐘圖：跟畫面列的是同一份。
         let lists: [(&str, Option<&[Busy]>, Unit); 5] = [
             ("CPU", Some(&point.busy_cpu), format::percent),
-            ("記憶體", Some(&point.busy_memory), format::megabytes),
-            ("磁碟讀寫", point.busy_disk.as_deref(), format::disk_rate),
             (
-                "網路收送",
+                t!(perf::device::memory),
+                Some(&point.busy_memory),
+                format::megabytes,
+            ),
+            (
+                t!(perf::csv::disk_io),
+                point.busy_disk.as_deref(),
+                format::disk_rate,
+            ),
+            (
+                t!(perf::csv::network_io),
                 point.busy_network.as_deref(),
                 format::network_rate,
             ),
@@ -646,7 +679,7 @@ impl Main {
 
     fn export_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((header, rows)) = self.picked_table() {
-            self.save_csv("歷史紀錄", header, rows, window, cx);
+            self.save_csv(t!(perf::csv::file_name), header, rows, window, cx);
         }
     }
 }

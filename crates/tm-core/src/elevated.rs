@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Localized;
 use crate::model::{ProcessKey, StartupImpact};
 
 /// 開機紀錄裡的一個程式。
@@ -30,7 +31,7 @@ pub struct NetworkCounter {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElevatedData {
-    pub boot: Result<BootRecord, String>,
+    pub boot: Result<BootRecord, Localized>,
     pub network: Vec<NetworkCounter>,
 }
 

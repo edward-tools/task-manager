@@ -29,10 +29,11 @@ pub struct Busy {
 impl Busy {
     /// 兩個程序以上在名稱後面寫幾個。
     pub fn label(&self) -> String {
+        let name = crate::i18n::relabel_program(&self.name);
         if self.processes > 1 {
-            format!("{} ({})", self.name, self.processes)
+            format!("{name} ({})", self.processes)
         } else {
-            self.name.to_string()
+            name.into_owned()
         }
     }
 }
@@ -159,6 +160,15 @@ pub struct History {
     pushed: bool,
 }
 
+/// 固定名稱跟原本一樣就共用同一份字串，不一樣（系統那幾列換過語言）才另外做一份。
+pub(crate) fn shared(name: &Text, canonical: &str) -> Text {
+    if **name == *canonical {
+        name.clone()
+    } else {
+        canonical.into()
+    }
+}
+
 /// 同名的一般程序。
 type Named<'a> = Vec<(&'a Text, Vec<&'a Process>)>;
 
@@ -174,23 +184,25 @@ fn by_name(processes: &[Process]) -> Named<'_> {
 
 /// 照名稱合計排出前幾名。
 fn top(groups: &Named<'_>, total: impl Fn(&[&Process]) -> Option<f64>) -> Vec<Busy> {
-    let mut ranked: Vec<Busy> = groups
+    let mut ranked: Vec<_> = groups
         .iter()
         .filter_map(|(name, members)| {
-            Some(Busy {
-                value: total(members)?,
-                name: (*name).clone(),
-                processes: members.len(),
-            })
+            let canonical = crate::i18n::canonical_program(name);
+            Some((total(members)?, canonical, *name, members.len()))
         })
         .collect();
-    ranked.sort_by(|a, b| {
-        b.value
-            .total_cmp(&a.value)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     ranked.truncate(TOP);
-    ranked
+    // 這幾份清單要留 30 分鐘：只能占剛好的大小（排名用的那一塊有全部的名稱那麼大）。
+    let mut list = Vec::with_capacity(ranked.len());
+    for (value, canonical, name, processes) in ranked {
+        list.push(Busy {
+            value,
+            name: shared(name, &canonical),
+            processes,
+        });
+    }
+    list
 }
 
 fn summed(members: &[&Process], own: impl Fn(&Process) -> Option<f64>) -> Option<f64> {
@@ -375,6 +387,32 @@ impl History {
 mod tests {
     use super::*;
     use crate::rows::tests::process;
+
+    /// 這些清單留 30 分鐘：名稱再多，每份也只能占前幾名的大小，名稱共用不另做。
+    #[test]
+    fn kept_lists_hold_only_the_top_and_share_names() {
+        let processes: Vec<_> = (1..=100)
+            .map(|i| {
+                let mut p = process(i, 1, None, &format!("app{i:03}"));
+                p.cpu = Reading::Value(i as f32);
+                p.disk = Reading::Value(u64::from(i));
+                p
+            })
+            .collect();
+        let mut history = History::default();
+        history.push(&Snapshot {
+            at_ms: 1000,
+            processes: processes.clone(),
+            ..Snapshot::default()
+        });
+        let point = history.latest().unwrap();
+        for list in [&point.busy_cpu, point.busy_disk.as_ref().unwrap()] {
+            assert_eq!(list.len(), TOP);
+            assert_eq!(list.capacity(), TOP);
+            assert_eq!(&*list[0].name, "app100");
+            assert!(Arc::ptr_eq(&list[0].name, &processes[99].info.name));
+        }
+    }
 
     fn snapshot(at_ms: u64) -> Snapshot {
         let processes = (1..=10)

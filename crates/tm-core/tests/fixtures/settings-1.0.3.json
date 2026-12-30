@@ -1,0 +1,49 @@
+{
+  "window": {
+    "x": 100,
+    "y": 80,
+    "width": 1200,
+    "height": 800,
+    "maximized": false
+  },
+  "hide_graphs": false,
+  "theme": "System",
+  "speed": "Normal",
+  "start_page": null,
+  "tables": {},
+  "nav_collapsed": false,
+  "tree_view": false,
+  "memory_percent": false,
+  "disk_percent": false,
+  "network_percent": false,
+  "gpu_single_engine": false,
+  "npu_single_engine": false,
+  "gpu_engine": null,
+  "npu_engine": null,
+  "always_on_top": false,
+  "minimize_on_use": false,
+  "hide_when_minimized": false,
+  "full_account_name": false,
+  "all_history": false,
+  "cpu_graph": "Overall",
+  "details_ungrouped": false,
+  "efficiency_without_asking": false,
+  "confirm_end": false,
+  "ai_connection": false,
+  "alerts": {
+    "enabled": false,
+    "cpu_percent": 90.0,
+    "memory_percent": 90.0,
+    "process_cpu_percent": 80.0,
+    "process_memory_bytes": null,
+    "for_seconds": 60
+  },
+  "tray_only_when_hidden": false,
+  "hotkey": null,
+  "mini": {
+    "place": null,
+    "graph_place": null,
+    "unpinned": false,
+    "hidden": []
+  }
+}

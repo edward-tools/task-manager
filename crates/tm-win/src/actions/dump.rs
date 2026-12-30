@@ -12,6 +12,7 @@ use std::time::Duration;
 use tm_core::ProcessKey;
 use tm_core::action::*;
 use tm_core::dump_exit;
+use tm_core::i18n::Localized;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
     FILE_NAME_NORMALIZED, GETFINALPATHNAMEBYHANDLE_FLAGS, GetFinalPathNameByHandleW,
@@ -68,16 +69,18 @@ fn final_path(file: &File) -> std::io::Result<PathBuf> {
     Ok(std::ffi::OsString::from_wide(&buffer[..length]).into())
 }
 
-pub const DUMPER_UNOPENED: &str = "開不了 tm-dump.exe，沒有建立傾印檔";
+pub fn dumper_unopened() -> &'static str {
+    tm_core::t!(win::action::dumper_unopened)
+}
 
 fn replaced() -> ActionError {
-    ActionError::Failed(DUMPER_REPLACED.to_owned())
+    ActionError::failed(|| dumper_replaced().to_owned())
 }
 
 fn unopened(error: std::io::Error) -> ActionError {
     match error.kind() {
         std::io::ErrorKind::NotFound => replaced(),
-        _ => ActionError::Failed(DUMPER_UNOPENED.to_owned()),
+        _ => ActionError::failed(|| dumper_unopened().to_owned()),
     }
 }
 
@@ -109,7 +112,9 @@ fn check_held(mut held: File, dumper: &Dumper) -> Result<File> {
     Ok(held)
 }
 
-pub const DUMPER_REPLACED: &str = "工作管理員已經更新，請關掉再重新開啟後再建立傾印檔。";
+pub fn dumper_replaced() -> &'static str {
+    tm_core::t!(win::action::dumper_replaced)
+}
 
 /// 正在寫的傾印。丟掉時不中斷（tm 關掉也讓它寫完，失敗它自己會清）。
 pub struct Running {
@@ -123,22 +128,31 @@ impl Running {
     pub fn start(dumper: &Path, key: ProcessKey, path: &str) -> Result<Self> {
         let path = PathBuf::from(path);
         if !path.is_absolute() {
-            return Err(ActionError::Failed("請選一個完整的存放位置".to_owned()));
+            return Err(ActionError::failed(|| {
+                tm_core::t!(win::action::choose_full_path).to_owned()
+            }));
         }
         // 不覆蓋既有檔案：之後清半成品時才不會刪到別人的。
         if path.exists() {
-            return Err(ActionError::Failed("檔案已經存在".to_owned()));
+            return Err(ActionError::failed(|| {
+                tm_core::t!(win::action::file_exists).to_owned()
+            }));
         }
         let child = Command::new(dumper)
             .args(["--pid", &key.pid.to_string()])
             .args(["--created", &key.created.to_string()])
             .arg("--out")
             .arg(&path)
+            .env("TM_DUMP_BOTH", "1")
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| ActionError::Failed(format!("無法啟動 tm-dump.exe：{e}")))?;
+            .map_err(|e| {
+                ActionError::failed(|| {
+                    tm_core::t!(win::action::dumper_start_failed(&e.to_string()))
+                })
+            })?;
         Ok(Self {
             child,
             path,
@@ -156,7 +170,9 @@ impl Running {
             Ok(None) => return None,
             Ok(Some(status)) => status,
             Err(e) => {
-                return Some(Err(ActionError::Failed(format!("等不到 tm-dump：{e}"))));
+                return Some(Err(ActionError::failed(|| {
+                    tm_core::t!(win::action::dumper_wait_failed(&e.to_string()))
+                })));
             }
         };
         if status.success() {
@@ -199,10 +215,19 @@ fn exit_error(code: Option<i32>, why: &str) -> ActionError {
             }
         }
         Some(dump_exit::DISK_FULL) => {
-            ActionError::Failed("磁碟空間不足，沒寫完的傾印檔已經刪掉".to_owned())
+            ActionError::failed(|| tm_core::t!(win::action::disk_full).to_owned())
         }
-        _ if why.is_empty() => ActionError::Failed("傾印程式意外結束".to_owned()),
-        _ => ActionError::Failed(why.to_owned()),
+        _ if why.is_empty() => {
+            ActionError::failed(|| tm_core::t!(win::action::dumper_crashed).to_owned())
+        }
+        // tm-dump 回兩種語言，中間用 U+001F 隔開。
+        _ => ActionError::Failed(match why.split_once('\u{1f}') {
+            Some((zh, en)) => Localized {
+                zh: zh.to_owned(),
+                en: en.to_owned(),
+            },
+            None => why.into(),
+        }),
     }
 }
 
@@ -285,7 +310,7 @@ mod tests {
     fn a_replaced_dumper_is_refused() {
         let (folder, path) = dumper_folder("replaced");
         let dumper = Dumper::remember(&path).unwrap();
-        let refused = |dumper: &Dumper| matches!(hold_dumper(dumper), Err(ActionError::Failed(m)) if m == DUMPER_REPLACED);
+        let refused = |dumper: &Dumper| matches!(hold_dumper(dumper), Err(ActionError::Failed(m)) if &*m == dumper_replaced());
         assert!(hold_dumper(&dumper).is_ok());
 
         // 長度一樣、只差一個位元組。
@@ -362,7 +387,7 @@ mod tests {
         assert_eq!(std::fs::canonicalize(&dumper.path).unwrap(), dumper.path);
         assert!(matches!(
             check_held(opened, &dumper),
-            Err(ActionError::Failed(m)) if m == DUMPER_REPLACED
+            Err(ActionError::Failed(m)) if &*m == dumper_replaced()
         ));
         std::fs::remove_dir_all(base).unwrap();
     }

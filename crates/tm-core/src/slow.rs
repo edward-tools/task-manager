@@ -140,7 +140,7 @@ impl Judge {
         worst.map(|(cause, value, recovering)| {
             let mut slow = describe(snapshot, cause, value);
             if recovering {
-                slow.text.push_str("（恢復中）");
+                slow.text.push_str(crate::t!(core::slow::recovering));
             }
             slow
         })
@@ -150,14 +150,16 @@ impl Judge {
 fn describe(snapshot: &Snapshot, cause: Cause, value: f64) -> Slow {
     let (head, verb, top) = match cause {
         Cause::Memory => (
-            format!("記憶體剩 {}", format::percent((100.0 - value).max(0.0))),
-            "占最多",
+            crate::t!(core::slow::memory_left(&format::percent(
+                (100.0 - value).max(0.0)
+            ))),
+            crate::t!(core::slow::top),
             biggest(&snapshot.processes, |p| p.memory.get().map(|v| *v as f64))
                 .map(|t| (t.0, t.1, format::bytes(t.2 as u64))),
         ),
         Cause::Cpu => (
-            format!("CPU 使用率 {}", format::percent(value)),
-            "占最多",
+            crate::t!(core::slow::cpu_usage(&format::percent(value))),
+            crate::t!(core::slow::top),
             biggest(&snapshot.processes, |p| p.cpu.get().map(|v| f64::from(*v)))
                 .map(|t| (t.0, t.1, format::percent(t.2))),
         ),
@@ -167,26 +169,37 @@ fn describe(snapshot: &Snapshot, cause: Cause, value: f64) -> Slow {
                 .disks
                 .iter()
                 .find(|d| d.disk_number == number)
-                .map_or_else(|| format!("磁碟 {number}"), |d| d.name.to_string());
+                .map_or_else(
+                    || crate::t!(core::slow::disk_name(number)),
+                    |d| crate::i18n::relabel_hardware(&d.name).into_owned(),
+                );
             (
-                format!("{name} 忙碌 {}", format::percent(value)),
+                crate::t!(core::slow::disk_busy(&name, &format::percent(value))),
                 if snapshot.perf.disks.len() > 1 {
-                    "讀寫最多（所有磁碟合計）"
+                    crate::t!(core::slow::busiest_all_disks)
                 } else {
-                    "讀寫最多"
+                    crate::t!(core::slow::busiest)
                 },
                 biggest(&snapshot.processes, |p| p.disk.get().map(|v| *v as f64))
                     .map(|t| (t.0, t.1, format::disk_rate(t.2))),
             )
         }
         Cause::CpuLimit => (
-            format!("CPU 效能上限 {}（Windows 回報）", format::percent(value)),
+            crate::t!(core::slow::cpu_limit(&format::percent(value))),
             "",
             None,
         ),
     };
     let (text, process) = match top {
-        Some((name, key, amount)) => (format!("{head}，{verb}：{name} {amount}"), Some(key)),
+        Some((name, key, amount)) => (
+            crate::t!(core::slow::with_top(
+                &head,
+                verb,
+                &crate::i18n::relabel_program(&name),
+                &amount
+            )),
+            Some(key),
+        ),
         None => (head, None),
     };
     // 有好幾顆磁碟時分不出程式在用哪一顆：點了看那顆磁碟。

@@ -87,12 +87,12 @@ fn collect(
 ) -> Result<Vec<AppCpu>, String> {
     let per_second = backend.cycles_per_second()?;
     if per_second == 0 {
-        return Err("讀不到處理器時脈，換算不出 CPU 時間".to_owned());
+        return Err(tm_core::t!(win::cpu::no_clock).to_owned());
     }
     let mut cycles: HashMap<(AppKind, String), u64> = HashMap::new();
     for (start, end) in segments(from, to) {
         if closed.load(Ordering::SeqCst) {
-            return Err("沒有讀完".to_owned());
+            return Err(tm_core::t!(win::cpu::unfinished).to_owned());
         }
         // 前後多查一分鐘再照自己的範圍挑：邊界上的紀錄不會漏掉、也不會算兩次。
         for record in backend.query(start.saturating_sub(MINUTE), end.saturating_add(MINUTE))? {
@@ -270,10 +270,10 @@ impl CpuHistory {
                 start: *start,
                 apps: apps.clone(),
                 described: described.clone(),
-                note: problem.map(|why| format!("{why}目前顯示的是上次查到的資料。")),
+                note: problem.map(|why| tm_core::t!(win::cpu::stale(&why))),
             });
         }
-        Err(problem.unwrap_or_else(|| "系統紀錄的 CPU 時間讀取中。".to_owned()))
+        Err(problem.unwrap_or_else(|| tm_core::t!(win::cpu::loading).to_owned()))
     }
 
     fn timed_out(&self, now: Instant) -> bool {
@@ -285,7 +285,7 @@ impl CpuHistory {
     /// 最近一次查詢逾時或失敗的說明。
     fn problem(&self, now: Instant) -> Option<String> {
         if self.timed_out(now) {
-            return Some("系統紀錄的 CPU 時間查詢逾時，Windows 還沒回應。不會重送。".to_owned());
+            return Some(tm_core::t!(win::cpu::slow).to_owned());
         }
         let why = self.error.as_ref()?;
         let minutes = self.next_at.map_or(1, |at| {
@@ -294,9 +294,7 @@ impl CpuHistory {
                 .div_ceil(60)
                 .max(1)
         });
-        Some(format!(
-            "讀不到系統紀錄的 CPU 時間：{why}。約 {minutes} 分鐘後再試。"
-        ))
+        Some(tm_core::t!(win::cpu::failed(why, minutes)))
     }
 
     /// 第一個結果（資料、失敗或逾時）還沒到。[`Self::get`] 之後問。
@@ -401,7 +399,8 @@ fn systemtime(at: u64) -> Result<SYSTEMTIME, String> {
     };
     let mut out = SYSTEMTIME::default();
     // SAFETY: 輸入與輸出都是完整的結構。
-    unsafe { FileTimeToSystemTime(&time, &mut out) }.map_err(|e| format!("時間換算失敗（{e}）"))?;
+    unsafe { FileTimeToSystemTime(&time, &mut out) }
+        .map_err(|e| tm_core::t!(win::cpu::time_failed(&e.to_string())))?;
     Ok(out)
 }
 
@@ -415,7 +414,7 @@ unsafe fn parse(set: &RecordSet, user: PSID) -> Result<Vec<Record>, String> {
         return Ok(Vec::new());
     }
     if set.records.is_null() {
-        return Err("系統紀錄的格式跟預期不同".to_owned());
+        return Err(tm_core::t!(win::cpu::bad_format).to_owned());
     }
     // SAFETY: 呼叫端保證；筆數是上面那個。
     let records = unsafe { std::slice::from_raw_parts(set.records, count) };
@@ -482,7 +481,7 @@ unsafe fn parse(set: &RecordSet, user: PSID) -> Result<Vec<Record>, String> {
     }
     // 一筆都看不懂：格式變了，不要當成「沒用 CPU」。
     if out.is_empty() && unreadable > 0 {
-        return Err("系統紀錄的格式跟預期不同".to_owned());
+        return Err(tm_core::t!(win::cpu::bad_format).to_owned());
     }
     Ok(out)
 }
@@ -503,7 +502,7 @@ struct Sid(PSID);
 
 impl Sid {
     fn current_user() -> Result<Self, String> {
-        let fail = || "認不出目前的使用者".to_owned();
+        let fail = || tm_core::t!(win::cpu::unknown_user).to_owned();
         let text = crate::admin::current_user_sid().map_err(|_| fail())?;
         let mut sid = PSID::default();
         // SAFETY: 字串在呼叫期間有效；結果用 LocalFree 釋放。
@@ -542,13 +541,13 @@ impl Srum {
         // SAFETY: 這個執行緒自己的 COM。
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
             .ok()
-            .map_err(|e| format!("COM 啟動失敗（{e}）"))?;
+            .map_err(|e| tm_core::t!(win::cpu::com_failed(&e.to_string())))?;
         let com = Com;
         // 只從 System32 載入；載入後留著不卸載。
         // SAFETY: 固定的 DLL 名稱。
         let module =
             unsafe { LoadLibraryExW(w!("srumapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
-                .map_err(|_| "這台電腦沒有 srumapi.dll".to_owned())?;
+                .map_err(|_| tm_core::t!(win::cpu::no_srum).to_owned())?;
         // SAFETY: 模組有效、名稱以 0 結尾。
         let (query, free) = unsafe {
             (
@@ -557,7 +556,7 @@ impl Srum {
             )
         };
         let (Some(query), Some(free)) = (query, free) else {
-            return Err("這台電腦的 srumapi.dll 沒有需要的功能".to_owned());
+            return Err(tm_core::t!(win::cpu::old_srum).to_owned());
         };
         // SAFETY: 兩個函式的參數如型別所寫（沒有公開標頭，照實測）。
         let (query, free) = unsafe {
@@ -595,7 +594,7 @@ impl Backend for Srum {
         let code =
             unsafe { (self.query)(PROVIDER_CPU, &from, &to, FLAGS, std::ptr::null(), &mut set) };
         if code != 0 {
-            return Err(format!("Windows 回報錯誤 {code:#x}"));
+            return Err(tm_core::t!(win::cpu::windows_error(code)));
         }
         // 成功才擁有（失敗時指標的內容不能信）。
         let set = Owned(set, self.free);
@@ -904,7 +903,7 @@ mod tests {
         let mut history = CpuHistory::with_backend(
             TIMING,
             Arc::default(),
-            Arc::new(|| Err("這台電腦沒有 srumapi.dll".to_owned())),
+            Arc::new(|| Err(tm_core::t!(win::cpu::no_srum).to_owned())),
         );
         history.get(0).unwrap_err();
         assert!(

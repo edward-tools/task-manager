@@ -33,11 +33,11 @@ impl Range {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Minute => "60 秒",
-            Self::HalfHour => "30 分鐘",
-            Self::Day => "24 小時",
-            Self::Week => "7 天",
-            Self::Month => "30 天",
+            Self::Minute => crate::t!(core::timeline::minute),
+            Self::HalfHour => crate::t!(core::timeline::half_hour),
+            Self::Day => crate::t!(core::timeline::day),
+            Self::Week => crate::t!(core::timeline::week),
+            Self::Month => crate::t!(core::timeline::month),
         }
     }
 
@@ -73,11 +73,11 @@ pub enum Blank {
 impl Blank {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Asleep => "電腦睡眠",
-            Self::Off => "電腦關機",
-            Self::Paused => "暫停紀錄",
-            Self::Closed => "TM 沒有開著",
-            Self::Unknown => "沒有紀錄",
+            Self::Asleep => crate::t!(core::timeline::asleep),
+            Self::Off => crate::t!(core::timeline::off),
+            Self::Paused => crate::t!(core::timeline::paused),
+            Self::Closed => crate::t!(core::timeline::closed),
+            Self::Unknown => crate::t!(core::timeline::unknown),
         }
     }
 }
@@ -280,7 +280,7 @@ impl Timeline {
         let mut first = None;
         if let Some(folder) = folder {
             let from = now_ms.saturating_sub(range.span_ms() + range.span_ms() / SLOTS);
-            let failed = |e: std::io::Error| format!("讀不到紀錄：{e}");
+            let failed = |e: std::io::Error| crate::t!(core::record::read_failed(&e.to_string()));
             (stored, warning) = daylog::read(folder, from, now_ms).map_err(failed)?;
             stored.extend(daylog::last_before(folder, from).map_err(failed)?);
             first = daylog::first_at(folder).map_err(failed)?;

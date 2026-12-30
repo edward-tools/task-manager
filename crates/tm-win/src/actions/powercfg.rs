@@ -25,7 +25,9 @@ pub fn requests() -> Result<String> {
     // SAFETY: 緩衝大小即陣列長度。
     let length = unsafe { GetSystemDirectoryW(Some(&mut folder)) } as usize;
     if length == 0 || length >= folder.len() {
-        return Err(ActionError::Failed("找不到系統資料夾".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::powercfg::no_system_folder).to_owned()
+        }));
     }
     let program = PathBuf::from(String::from_utf16_lossy(&folder[..length])).join("powercfg.exe");
     let mut command = Command::new(program);
@@ -35,17 +37,18 @@ pub fn requests() -> Result<String> {
     if !output.status.success() || text.trim().is_empty() {
         let why = from_oem(&output.stderr);
         let why = if why.trim().is_empty() { text } else { why };
-        return Err(ActionError::Failed(format!(
-            "powercfg 沒有成功：{}",
-            why.trim()
-        )));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::powercfg::failed(why.trim()))
+        }));
     }
     Ok(drive_letters(&text, &Devices::load()))
 }
 
 /// 在期限內跑完；卡住就結束那個行程，不讓系統管理員的小程式一直等。
 fn run(mut command: Command, limit: Duration) -> Result<Output> {
-    let failed = |e| ActionError::Failed(format!("無法執行 powercfg：{e}"));
+    let failed = |e: std::io::Error| {
+        ActionError::failed(|| tm_core::t!(win::powercfg::not_run(&e.to_string())))
+    };
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -73,7 +76,9 @@ fn run(mut command: Command, limit: Duration) -> Result<Output> {
         if start.elapsed() >= limit {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(ActionError::Failed("powercfg 太久沒有回應".to_owned()));
+            return Err(ActionError::failed(|| {
+                tm_core::t!(win::powercfg::timed_out).to_owned()
+            }));
         }
         std::thread::sleep(Duration::from_millis(50));
     };

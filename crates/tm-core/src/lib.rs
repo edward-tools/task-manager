@@ -15,6 +15,7 @@ pub mod fake;
 pub mod format;
 pub mod history;
 pub mod hotkey;
+pub mod i18n;
 pub mod layout;
 pub mod model;
 pub mod origin;

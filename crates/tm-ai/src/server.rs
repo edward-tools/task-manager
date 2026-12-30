@@ -49,7 +49,7 @@ fn claim(name: &str) -> Result<Option<Handle>, String> {
     let mutex = wire::pipe_path(&format!(r"Local\{short}"));
     // SAFETY: 名稱以 0 結尾；不取得擁有權，只看它在不在。
     let handle = unsafe { CreateMutexW(None, false, wire::pcwstr(&mutex)) }
-        .map_err(|_| "無法建立記號。".to_owned())?;
+        .map_err(|_| tm_core::t!(win::ai::no_token).to_owned())?;
     // SAFETY: 緊接在 CreateMutexW 之後讀。
     let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     let handle = Handle(handle);
@@ -61,8 +61,8 @@ impl Server {
     pub fn start(service: Arc<Service>, name: Option<&str>) -> Result<Option<Self>, String> {
         let name = match name {
             Some(name) if wire::is_pipe_name(name) => name.to_owned(),
-            Some(_) => return Err("管道名稱不對。".to_owned()),
-            None => wire::pipe_name().map_err(|_| "查不到目前使用者。".to_owned())?,
+            Some(_) => return Err(tm_core::t!(win::ai::bad_pipe).to_owned()),
+            None => wire::pipe_name().map_err(|_| tm_core::t!(win::ai::no_user).to_owned())?,
         };
         let Some(claim) = claim(&name)? else {
             return Ok(None);
@@ -70,7 +70,7 @@ impl Server {
         let pipes = (0..CONNECTIONS)
             .map(|index| create(&name, index == 0))
             .collect::<Result<Vec<_>, _>>()?;
-        let stop = Arc::new(wire::event().map_err(|_| "無法建立事件。".to_owned())?);
+        let stop = Arc::new(wire::event().map_err(|_| tm_core::t!(win::ai::no_event).to_owned())?);
         let mut server = Server {
             service,
             stopping: Arc::new(AtomicBool::new(false)),
@@ -87,7 +87,7 @@ impl Server {
             let worker = thread::Builder::new()
                 .name("tm-pipe".into())
                 .spawn(move || work(&service, &stopping, pipe, &stop))
-                .map_err(|_| "開不了執行緒。".to_owned())?;
+                .map_err(|_| tm_core::t!(win::ai::no_thread).to_owned())?;
             server.workers.push(worker);
         }
         Ok(Some(server))
@@ -111,7 +111,7 @@ impl Drop for Server {
 
 /// 只讓目前使用者開的一個管道執行個體。
 fn create(name: &str, first: bool) -> Result<Handle, String> {
-    let sid = wire::current_sid().map_err(|_| "查不到目前使用者。".to_owned())?;
+    let sid = wire::current_sid().map_err(|_| tm_core::t!(win::ai::no_user).to_owned())?;
     // `P`：不繼承任何東西；整個 DACL 只有這一條。
     let sddl = wire::pipe_path(&format!("O:{sid}D:P(A;;GA;;;{sid})"));
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -124,7 +124,7 @@ fn create(name: &str, first: bool) -> Result<Handle, String> {
             None,
         )
     }
-    .map_err(|e| format!("建不出管道的權限（{e}）。"))?;
+    .map_err(|e| tm_core::t!(win::ai::pipe_security(&e.to_string())))?;
     let attributes = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
@@ -152,12 +152,14 @@ fn create(name: &str, first: bool) -> Result<Handle, String> {
     // SAFETY: descriptor 是上面配置的，只釋放這一次。
     unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
     if pipe.is_invalid() {
-        return Err(format!("管道名稱可能已經被使用（{error}）。"));
+        return Err(tm_core::t!(win::ai::pipe_in_use(&error.to_string())));
     }
     Ok(Handle(pipe))
 }
 
 fn work(service: &Service, stopping: &AtomicBool, pipe: Handle, stop: &Handle) {
+    // 這條執行緒回的都是給 AI 的字。
+    let _zh = tm_core::i18n::pin(tm_core::i18n::Lang::Zh);
     let Ok(mut channel) = Channel::new(pipe, Some(stop)) else {
         return;
     };

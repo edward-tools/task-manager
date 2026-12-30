@@ -38,17 +38,17 @@ impl Category {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::App => "應用程式",
-            Self::Background => "背景處理程序",
-            Self::Windows => "Windows 處理程序",
+            Self::App => crate::t!(core::model::apps),
+            Self::Background => crate::t!(core::model::background),
+            Self::Windows => crate::t!(core::model::windows),
         }
     }
 
     pub fn kind(self) -> &'static str {
         match self {
-            Self::App => "應用程式",
-            Self::Background => "背景處理程序",
-            Self::Windows => "Windows 處理程序",
+            Self::App => crate::t!(core::model::apps),
+            Self::Background => crate::t!(core::model::background),
+            Self::Windows => crate::t!(core::model::windows),
         }
     }
 }
@@ -64,9 +64,9 @@ pub enum Status {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Running => "執行中",
-            Self::Suspended => "已暫停",
-            Self::NotResponding => "沒有回應",
+            Self::Running => crate::t!(core::model::running),
+            Self::Suspended => crate::t!(core::model::suspended),
+            Self::NotResponding => crate::t!(core::model::not_responding),
         }
     }
 }
@@ -84,11 +84,11 @@ pub enum PowerLevel {
 impl PowerLevel {
     pub fn label(self) -> &'static str {
         match self {
-            Self::VeryLow => "非常低",
-            Self::Low => "低",
-            Self::Moderate => "中",
-            Self::High => "高",
-            Self::VeryHigh => "非常高",
+            Self::VeryLow => crate::t!(core::model::power_very_low),
+            Self::Low => crate::t!(core::model::power_low),
+            Self::Moderate => crate::t!(core::model::power_moderate),
+            Self::High => crate::t!(core::model::power_high),
+            Self::VeryHigh => crate::t!(core::model::power_very_high),
         }
     }
 }
@@ -155,11 +155,11 @@ pub enum Signature {
 impl Signature {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Verified => "已驗證",
-            Self::Unsigned => "未簽章",
-            Self::Invalid => "驗證失敗",
-            Self::Unreadable => "讀不到",
-            Self::NotCheckedNetwork => "沒有檢查（在網路位置）",
+            Self::Verified => crate::t!(core::model::verified),
+            Self::Unsigned => crate::t!(core::model::unsigned),
+            Self::Invalid => crate::t!(core::model::invalid),
+            Self::Unreadable => crate::t!(core::model::unreadable),
+            Self::NotCheckedNetwork => crate::t!(core::model::not_checked_network),
         }
     }
 }
@@ -167,10 +167,13 @@ impl Signature {
 impl ProcessInfo {
     /// 處理程序頁顯示的名稱。
     pub fn display_name(&self) -> std::borrow::Cow<'_, str> {
+        let name = crate::i18n::relabel_program(&self.name);
         match &self.role {
-            Some(Role::ServiceHost(service)) => format!("{}: {service}", self.name).into(),
-            Some(Role::Child(kind)) => format!("{}: {kind}", self.name).into(),
-            None => std::borrow::Cow::Borrowed(&self.name),
+            Some(Role::ServiceHost(service)) => {
+                format!("{name}: {}", crate::i18n::service_list(service)).into()
+            }
+            Some(Role::Child(kind)) => format!("{name}: {}", crate::i18n::code_text(kind)).into(),
+            None => name,
         }
     }
 }
@@ -240,12 +243,12 @@ pub enum Priority {
 impl Priority {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Low => "低",
-            Self::BelowNormal => "在標準以下",
-            Self::Normal => "標準",
-            Self::AboveNormal => "在標準以上",
-            Self::High => "高",
-            Self::Realtime => "即時",
+            Self::Low => crate::t!(core::model::priority_low),
+            Self::BelowNormal => crate::t!(core::model::priority_below_normal),
+            Self::Normal => crate::t!(core::model::priority_normal),
+            Self::AboveNormal => crate::t!(core::model::priority_above_normal),
+            Self::High => crate::t!(core::model::priority_high),
+            Self::Realtime => crate::t!(core::model::priority_realtime),
         }
     }
 }
@@ -544,13 +547,13 @@ pub enum ServiceState {
 impl ServiceState {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Running => "執行中",
-            Self::Stopped => "已停止",
-            Self::Starting => "啟動中",
-            Self::Stopping => "停止中",
-            Self::Continuing => "正在繼續",
-            Self::Pausing => "暫停中",
-            Self::Paused => "已暫停",
+            Self::Running => crate::t!(core::model::service_running),
+            Self::Stopped => crate::t!(core::model::service_stopped),
+            Self::Starting => crate::t!(core::model::service_starting),
+            Self::Stopping => crate::t!(core::model::service_stopping),
+            Self::Continuing => crate::t!(core::model::service_continuing),
+            Self::Pausing => crate::t!(core::model::service_pausing),
+            Self::Paused => crate::t!(core::model::service_paused),
         }
     }
 }
@@ -577,11 +580,11 @@ pub enum StartupImpact {
 impl StartupImpact {
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "無",
-            Self::NotMeasured => "未測量",
-            Self::Low => "低",
-            Self::Medium => "中",
-            Self::High => "高",
+            Self::None => crate::t!(core::model::impact_none),
+            Self::NotMeasured => crate::t!(core::model::impact_not_measured),
+            Self::Low => crate::t!(core::model::impact_low),
+            Self::Medium => crate::t!(core::model::impact_medium),
+            Self::High => crate::t!(core::model::impact_high),
         }
     }
 }

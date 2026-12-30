@@ -46,7 +46,9 @@ impl Drop for Free {
 fn start(index: usize, query: &OriginQuery, send: Sender<Part>) {
     let busy = Free(index);
     let (path, image) = (query.path.clone(), query.image.clone());
+    let lang = tm_core::i18n::pinned();
     std::thread::spawn(move || {
+        let _lang = tm_core::i18n::pin_opt(lang);
         let part = match index {
             0 => match path.map(|path| startup_items(&path)) {
                 Some((found, complete)) => Part::Startup(Some(found), !complete),
@@ -128,11 +130,11 @@ fn startup_items(path: &str) -> (Vec<String>, bool) {
         .filter(|(_, source)| source.path.as_deref().is_some_and(|p| same_path(p, path)))
         .map(|(item, _)| {
             let state = if item.enabled {
-                "已啟用"
+                tm_core::t!(win::origin::enabled)
             } else {
-                "已停用"
+                tm_core::t!(win::origin::disabled)
             };
-            format!("{}（{}，{state}）", item.name, item.kind)
+            tm_core::t!(win::origin::item(&item.name, &item.kind, state))
         })
         .collect();
     (found, complete)
@@ -239,11 +241,14 @@ fn crashes(image: &str) -> Option<Vec<String>> {
             .take(SHOWN)
             .map(|e| {
                 let what = match (e.id, e.data.get(6)) {
-                    (1000, Some(code)) => format!("當掉（例外代碼 0x{code}）"),
-                    (1000, None) => "當掉".to_owned(),
-                    _ => "沒有回應".to_owned(),
+                    (1000, Some(code)) => tm_core::t!(win::origin::crash_code(code)),
+                    (1000, None) => tm_core::t!(win::origin::crash).to_owned(),
+                    _ => tm_core::t!(win::origin::hang).to_owned(),
                 };
-                format!("{}　{what}", local_time(e.at).unwrap_or_default())
+                tm_core::t!(win::origin::event(
+                    &local_time(e.at).unwrap_or_default(),
+                    &what
+                ))
             })
             .collect(),
     )
@@ -293,14 +298,14 @@ pub fn service_events(name: &str, display: &str) -> Option<Vec<ServiceEvent>> {
 
 fn describe(id: u16) -> &'static str {
     match id {
-        7000 => "啟動失敗",
-        7009 => "啟動逾時（服務沒有在時間內回應）",
-        7011 => "沒有回應（控制要求逾時）",
-        7022 => "啟動時停住不動",
-        7023 => "停止時回報錯誤",
-        7024 => "停止時回報服務自己的錯誤碼",
-        7036 => "停止",
-        _ => "非預期地終止",
+        7000 => tm_core::t!(win::origin::start_failed),
+        7009 => tm_core::t!(win::origin::start_timeout),
+        7011 => tm_core::t!(win::origin::control_timeout),
+        7022 => tm_core::t!(win::origin::start_hung),
+        7023 => tm_core::t!(win::origin::stop_error),
+        7024 => tm_core::t!(win::origin::stop_own_error),
+        7036 => tm_core::t!(win::origin::stopped),
+        _ => tm_core::t!(win::origin::unexpected),
     }
 }
 

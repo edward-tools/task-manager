@@ -81,7 +81,9 @@ impl SharedState {
                 let recorded = d.boot.as_ref().ok()?.recorded;
                 crate::sys::local_time(recorded)
             }),
-            startup_error: data.as_ref().and_then(|d| d.boot.as_ref().err().cloned()),
+            startup_error: data
+                .as_ref()
+                .and_then(|d| d.boot.as_ref().err().map(ToString::to_string)),
         }
     }
 }

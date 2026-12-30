@@ -2,6 +2,7 @@
 //! 手冊跟套件授權清單放在程式資料夾的 `docs`，跟程式同一版。不連網。
 
 use std::path::{Path, PathBuf};
+use tm_core::t;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
@@ -14,7 +15,10 @@ use crate::theme::Palette;
 use crate::ui::{icon, popup};
 
 const MANUAL: &str = "使用說明.html";
+const MANUAL_EN: &str = "user-guide.html";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.html";
+/// 只給人複製：程式不連網。
+const PROJECT: &str = "https://github.com/edward-tools/task-manager";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BUILT: &str = env!("TM_BUILD_DATE");
 
@@ -37,7 +41,7 @@ fn hide_user(path: &str) -> String {
     if let Some(at) = parts.iter().position(|p| p.eq_ignore_ascii_case("Users"))
         && let Some(name) = parts.get_mut(at + 1)
     {
-        *name = "<使用者>";
+        *name = t!(about::user_placeholder);
     }
     parts.join("\\")
 }
@@ -54,38 +58,38 @@ impl Main {
             .as_deref()
             .and_then(Path::parent)
             .map_or_else(
-                || "這次不存檔".to_owned(),
+                || t!(about::not_saving).to_owned(),
                 |folder| folder.display().to_string(),
             );
-        let about = format!(
-            "版本 {VERSION}（{BUILT} 建置）\n安裝位置：{}\n設定與紀錄：{data}\n發行者：Edward　授權：MIT",
-            self.program_dir.display()
-        );
+        let folder = self.program_dir.display().to_string();
+        let about = t!(about::about_text(VERSION, BUILT, &folder, &data));
         vec![
-            heading("說明與關於"),
+            heading(t!(about::heading)),
             card(
-                "使用說明",
-                "按 F1 也可以打開。裝在這台電腦裡，沒有網路也能看。",
-                button("manual", "開啟使用說明")
+                t!(about::manual_title),
+                t!(about::manual_note),
+                button("manual", t!(about::open_manual))
                     .on_click(cx.listener(|m, _, w, cx| m.open_manual(false, w, cx))),
                 colors,
             ),
             card(
-                "這一版更新了什麼",
-                format!("版本 {VERSION}"),
-                button("whats-new", "看更新內容")
+                t!(about::whats_new),
+                t!(about::version_line(VERSION)),
+                button("whats-new", t!(about::see_whats_new))
                     .on_click(cx.listener(|m, _, w, cx| m.open_manual(true, w, cx))),
                 colors,
             ),
             card(
-                "關於工作管理員 TM",
+                t!(about::about_title),
                 about,
-                button("copy-version", "複製版本資訊").on_click(cx.listener(|m, _, _, cx| {
-                    let text = m.version_text();
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    m.notice = Some("已複製版本資訊".into());
-                    cx.notify();
-                })),
+                button("copy-version", t!(about::copy_version)).on_click(cx.listener(
+                    |m, _, _, cx| {
+                        let text = m.version_text();
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        m.notice = Some(t!(about::version_copied).into());
+                        cx.notify();
+                    },
+                )),
                 colors,
             )
             // 左上角放程式圖示（跟標題列同一個）。
@@ -97,10 +101,22 @@ impl Main {
                 colors.accent,
             ))),
             card(
-                "開放原始碼套件",
-                "這個程式用到的套件與它們的授權。",
-                button("licenses", "看套件授權").on_click(cx.listener(|m, _, w, cx| {
-                    if let Some(file) = m.document(LICENSES, "套件授權清單", cx) {
+                t!(about::project_title),
+                PROJECT,
+                button("copy-address", t!(about::copy_address)).on_click(cx.listener(
+                    |m, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(PROJECT.to_string()));
+                        m.notice = Some(t!(about::address_copied).into());
+                        cx.notify();
+                    },
+                )),
+                colors,
+            ),
+            card(
+                t!(about::packages_title),
+                t!(about::packages_note),
+                button("licenses", t!(about::see_licenses)).on_click(cx.listener(|m, _, w, cx| {
+                    if let Some(file) = m.document(LICENSES, t!(about::license_list), cx) {
                         m.open_file(&file, w, cx);
                     }
                 })),
@@ -110,11 +126,12 @@ impl Main {
     }
 
     fn version_text(&self) -> String {
-        format!(
-            "工作管理員 TM {VERSION}（{BUILT} 建置）\nWindows 組建 {}\n安裝位置 {}",
+        t!(about::report(
+            VERSION,
+            BUILT,
             tm_win::windows_build(),
-            hide_user(&self.program_dir.display().to_string())
-        )
+            &hide_user(&self.program_dir.display().to_string())
+        ))
     }
 
     /// 程式資料夾裡的說明檔；不在就告訴使用者。
@@ -123,13 +140,7 @@ impl Main {
         if file.is_file() {
             return Some(file);
         }
-        self.notice = Some(
-            format!(
-                "找不到{what}：{}。用安裝包裝好的版本，程式資料夾裡才有。",
-                file.display()
-            )
-            .into(),
-        );
+        self.notice = Some(t!(about::document_missing(what, &file.display().to_string())).into());
         cx.notify();
         None
     }
@@ -144,7 +155,14 @@ impl Main {
 
     /// `news`：直接到「這一版新增什麼」那一段。
     pub(super) fn open_manual(&mut self, news: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(manual) = self.document(MANUAL, "使用說明", cx) else {
+        // 英文畫面開英文手冊；沒有那個檔就開中文的。
+        let name = match tm_core::i18n::lang() {
+            tm_core::i18n::Lang::En if self.program_dir.join("docs").join(MANUAL_EN).is_file() => {
+                MANUAL_EN
+            }
+            _ => MANUAL,
+        };
+        let Some(manual) = self.document(name, t!(about::manual_title), cx) else {
             return;
         };
         if !news {

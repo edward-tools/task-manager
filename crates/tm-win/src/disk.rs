@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
+use tm_core::i18n::{self, Lang};
 use tm_core::source::DiskReading;
 use tm_core::{DiskSample, Reading, Text, Volume};
 use windows::Win32::Foundation::{
@@ -94,16 +95,16 @@ pub fn kind_text(bus: u32, seek_penalty: Option<bool>, removable: bool) -> Strin
         11 => "SATA",
         12 => "SD",
         13 => "MMC",
-        14 => "虛擬",
-        15 => "檔案型虛擬",
-        16 => "儲存空間",
+        14 => tm_core::t!(win::disk::virtual_disk),
+        15 => tm_core::t!(win::disk::file_backed_virtual),
+        16 => tm_core::t!(win::disk::storage_spaces),
         17 => "NVMe",
         18 => "SCM",
         19 => "UFS",
         _ => "",
     };
     let media = match seek_penalty {
-        _ if removable => "卸除式",
+        _ if removable => tm_core::t!(win::disk::removable),
         Some(true) => "HDD",
         Some(false) => "SSD",
         None => "",
@@ -248,9 +249,9 @@ fn page_file_letters() -> Option<Vec<String>> {
 
 fn disk_name(index: u32, letters: &[&str]) -> Text {
     if letters.is_empty() {
-        format!("磁碟 {index}").into()
+        tm_core::t!(win::disk::name(index)).into()
     } else {
-        format!("磁碟 {index} ({})", letters.join(" ")).into()
+        tm_core::t!(win::disk::name_with_letters(index, &letters.join(" "))).into()
     }
 }
 
@@ -294,7 +295,12 @@ impl Drive for Physical {
         let other = serial.is_empty().then(|| property(handle, 2)).flatten();
         let id = if serial.is_empty() {
             let unique = other.as_deref().and_then(unique_id);
-            identity_of(&model, unique.unwrap_or(kind.as_bytes()))
+            // 識別碼不能跟著畫面語言變。
+            let stable = {
+                let _zh = i18n::pin(Lang::Zh);
+                i18n::relabel_hardware(&kind).into_owned()
+            };
+            identity_of(&model, unique.unwrap_or(stable.as_bytes()))
         } else {
             identity_of(&model, serial.as_bytes())
         };
@@ -600,12 +606,17 @@ impl Disks {
                 let identity = info.and_then(|i| i.identity.as_ref());
                 Some(DiskSample {
                     disk_number: *index,
+                    // 查到的結果會留著用：換語言時在這裡跟著換。
                     name: info.map_or_else(
                         || disk_name(*index, &instance(name).unwrap().1),
-                        |i| i.name.clone(),
+                        |i| i18n::relabel_hardware(&i.name).as_ref().into(),
                     ),
                     model: identity.map_or_else(|| "".into(), |i| i.model.clone()),
-                    kind: identity.map_or(Reading::Unsupported, |i| i.kind.clone()),
+                    kind: identity.map_or(Reading::Unsupported, |i| {
+                        i.kind
+                            .clone()
+                            .map(|k| i18n::relabel_hardware(&k).as_ref().into())
+                    }),
                     id: identity.and_then(|i| i.id.clone()),
                     asleep: info.is_some_and(|i| i.asleep),
                     capacity: info.map_or(Reading::Unsupported, |i| i.capacity),

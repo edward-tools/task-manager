@@ -96,7 +96,7 @@ impl Drop for Service {
     }
 }
 
-fn service_error(what: &str, error: &windows::core::Error) -> ActionError {
+fn service_error(what: fn() -> &'static str, error: &windows::core::Error) -> ActionError {
     if is_code(error, ERROR_ACCESS_DENIED) {
         if super::proc::self_elevated() {
             ActionError::Denied
@@ -104,16 +104,16 @@ fn service_error(what: &str, error: &windows::core::Error) -> ActionError {
             ActionError::NeedsAdmin
         }
     } else if is_code(error, ERROR_SERVICE_DOES_NOT_EXIST) {
-        ActionError::Failed(format!("{what}：沒有這個服務"))
+        ActionError::failed(|| tm_core::t!(win::service::no_service(what())))
     } else if is_code(error, ERROR_DEPENDENT_SERVICES_RUNNING) {
-        ActionError::Failed(format!("{what}：有其他執行中的服務依賴它"))
+        ActionError::failed(|| tm_core::t!(win::service::has_dependents(what())))
     } else {
         failed(what, error)
     }
 }
 
 fn open_service(name: &str, access: u32) -> Result<Service> {
-    let what = "無法操作服務";
+    let what: fn() -> &'static str = || tm_core::t!(win::service::control_failed);
     let name = wide(name);
     // SAFETY: 字串以 0 結尾；控制代碼由 Service 關閉。
     unsafe {
@@ -204,7 +204,7 @@ fn on_shell_thread<T: Send + 'static>(
     });
     receive
         .recv_timeout(Duration::from_secs(120))
-        .map_err(|_| ActionError::Failed("Windows 外殼沒有回應".to_owned()))
+        .map_err(|_| ActionError::failed(|| tm_core::t!(win::system::shell_silent).to_owned()))
 }
 
 unsafe extern "system" fn any_visible(window: HWND, state: LPARAM) -> windows::core::BOOL {
@@ -273,7 +273,7 @@ impl Platform for WindowsPlatform {
         let mut status = SERVICE_STATUS::default();
         // SAFETY: status 是輸出。
         unsafe { QueryServiceStatus(service.0, &mut status) }
-            .map_err(|e| service_error("讀不到服務狀態", &e))?;
+            .map_err(|e| service_error(|| tm_core::t!(win::service::state_unreadable), &e))?;
         Ok(state_of(status.dwCurrentState))
     }
 
@@ -281,9 +281,10 @@ impl Platform for WindowsPlatform {
         let service = open_service(name, SERVICE_START)?;
         // SAFETY: 不帶參數。
         match unsafe { StartServiceW(service.0, None) } {
-            Err(e) if !is_code(&e, ERROR_SERVICE_ALREADY_RUNNING) => {
-                Err(service_error("無法啟動服務", &e))
-            }
+            Err(e) if !is_code(&e, ERROR_SERVICE_ALREADY_RUNNING) => Err(service_error(
+                || tm_core::t!(win::service::start_failed),
+                &e,
+            )),
             _ => Ok(()),
         }
     }
@@ -294,7 +295,7 @@ impl Platform for WindowsPlatform {
         // SAFETY: status 是輸出。
         match unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut status) } {
             Err(e) if !is_code(&e, ERROR_SERVICE_NOT_ACTIVE) => {
-                Err(service_error("無法停止服務", &e))
+                Err(service_error(|| tm_core::t!(win::service::stop_failed), &e))
             }
             _ => Ok(()),
         }
@@ -318,7 +319,7 @@ impl Platform for WindowsPlatform {
         let (root, path) = self.location(hive, path);
         let (path, value) = (wide(&path), wide(value));
         let mut key = HKEY::default();
-        let what = "無法寫入啟動項目的設定";
+        let what: fn() -> &'static str = || tm_core::t!(win::system::startup_write_failed);
         let check = |code: WIN32_ERROR| match code {
             ERROR_SUCCESS => Ok(()),
             ERROR_ACCESS_DENIED if !super::proc::self_elevated() => Err(ActionError::NeedsAdmin),
@@ -363,11 +364,11 @@ impl Platform for WindowsPlatform {
     }
 
     fn session(&self, session: u32, op: &SessionOp) -> Result<()> {
-        let what = match op {
-            SessionOp::Disconnect => "無法中斷連線",
-            SessionOp::Logoff => "無法登出",
-            SessionOp::Message { .. } => "無法傳送訊息",
-            SessionOp::Connect { .. } => "無法連線",
+        let what: fn() -> &'static str = match op {
+            SessionOp::Disconnect => || tm_core::t!(win::system::disconnect_failed),
+            SessionOp::Logoff => || tm_core::t!(win::system::sign_out_failed),
+            SessionOp::Message { .. } => || tm_core::t!(win::system::message_failed),
+            SessionOp::Connect { .. } => || tm_core::t!(win::system::connect_failed),
         };
         // SAFETY: 字串在呼叫期間有效。
         let result = unsafe {
@@ -409,7 +410,7 @@ impl Platform for WindowsPlatform {
             if is_code(&e, ERROR_ACCESS_DENIED) && !super::proc::self_elevated() {
                 ActionError::NeedsAdmin
             } else if is_code(&e, ERROR_LOGON_FAILURE) {
-                ActionError::Failed(format!("{what}：密碼不對"))
+                ActionError::failed(|| tm_core::t!(win::system::wrong_password(what())))
             } else {
                 failed(what, &e)
             }
@@ -443,9 +444,9 @@ impl Platform for WindowsPlatform {
                 unsafe {
                     let mut item = std::ptr::null_mut();
                     SHParseDisplayName(PCWSTR(path.as_ptr()), None, &mut item, 0, None)
-                        .map_err(|e| failed("找不到這個檔案", &e))?;
+                        .map_err(|e| failed(|| tm_core::t!(win::system::file_not_found), &e))?;
                     let result = SHOpenFolderAndSelectItems(item, None, 0)
-                        .map_err(|e| failed("無法開啟檔案位置", &e));
+                        .map_err(|e| failed(|| tm_core::t!(win::system::open_location_failed), &e));
                     CoTaskMemFree(Some(item as *const c_void));
                     result
                 }
@@ -464,7 +465,9 @@ impl Platform for WindowsPlatform {
                 if shown.as_bool() {
                     Ok(())
                 } else {
-                    Err(ActionError::Failed("無法開啟內容視窗".to_owned()))
+                    Err(ActionError::failed(|| {
+                        tm_core::t!(win::system::properties_failed).to_owned()
+                    }))
                 }
             },
             true,
@@ -535,11 +538,9 @@ fn shell_execute_as_user(open: &Open) -> Result<()> {
         return Err(shell_error(&open.file, &ERROR_FILE_NOT_FOUND.into()));
     }
     through_explorer(open).map_err(|error| {
-        ActionError::Failed(format!(
-            "拿不到檔案總管（可能沒有在執行），沒辦法用一般權限開啟「{}」，所以沒有開（錯誤 {:#010x}）",
-            open.file,
-            error.code().0 as u32
-        ))
+        ActionError::failed(|| {
+            tm_core::t!(win::system::no_shell(&open.file, error.code().0 as u32))
+        })
     })
 }
 
@@ -622,9 +623,9 @@ pub fn shell_error(file: &str, error: &windows::core::Error) -> ActionError {
     if is_code(error, ERROR_CANCELLED) {
         ActionError::Cancelled
     } else if is_code(error, ERROR_FILE_NOT_FOUND) || is_code(error, ERROR_PATH_NOT_FOUND) {
-        ActionError::Failed(format!("找不到「{file}」，請確認名稱是否正確"))
+        ActionError::failed(|| tm_core::t!(win::system::run_not_found(file)))
     } else {
-        failed("無法開啟", error)
+        failed(|| tm_core::t!(win::system::open_failed), error)
     }
 }
 

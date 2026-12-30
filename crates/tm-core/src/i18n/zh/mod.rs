@@ -1,0 +1,7 @@
+//! 繁體中文。一區一個檔。
+
+pub mod about;
+pub mod app;
+pub mod core;
+pub mod perf;
+pub mod win;

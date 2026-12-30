@@ -1,29 +1,25 @@
 # Screenshots for the manual (docs). Demo data only; captures only the tm.exe it starts.
-# Usage: pwsh tools/manual-shots.ps1 [name ...]  -> target/manual-shots/<name>.png
+# Build the screenshot program first: python tools/manual-patched-exe.py
+# (its windows open outside all screens, without a taskbar button or tray icon, and exit by
+# themselves). One window at a time.
+# Usage: pwsh tools/manual-shots.ps1 [-Lang zh|en] [name ...]  -> target/manual-shots/<lang>/<name>.png
 # Coordinates are logical pixels in the client window. ASCII only.
 # Per shot: page, steps, theme, width/height, extra (tm.exe arguments), history (true: fill the
 # config folder with made-up long-term records first, see manual-history.py), settings
-# (written as settings.json before the start), patched (use tm-patched.exe; build it first with
-# python tools/manual-patched-exe.py), env (name of a variable to set for the patched build).
-param([Parameter(ValueFromRemainingArguments)][string[]]$Only)
+# (written as settings.json before the start), env (name of a variable to set), en (object with
+# any of the above that replaces the value for -Lang en).
+param([ValidateSet('zh', 'en')][string]$Lang = 'zh',
+    [Parameter(ValueFromRemainingArguments)][string[]]$Only)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$out = Join-Path $root 'target\manual-shots'
+$exe = Join-Path $root 'target\manual-shots\tm-patched.exe'
+if (-not (Test-Path $exe)) { throw 'run python tools/manual-patched-exe.py first' }
+$out = Join-Path $root "target\manual-shots\$Lang"
 New-Item -ItemType Directory -Force $out | Out-Null
 . (Join-Path $PSScriptRoot 'window.ps1')
-
-$cargo = (Get-Command cargo -ErrorAction SilentlyContinue).Source
-if (-not $cargo) { $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe' }
-$exe = Join-Path $out 'tm-manual.exe'
-Push-Location $root
-try {
-    & $cargo build --release --locked -p tm-app -j 8
-    if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
-    Copy-Item -Force (Join-Path $root 'target\release\tm.exe') $exe
-} finally {
-    Pop-Location
-}
+$env:FM_QUIET_WINDOW = '1'
+$env:TM_LIFETIME = '150'
 
 Add-Type @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -61,29 +57,34 @@ $shots = Get-Content -Raw (Join-Path $PSScriptRoot 'manual-shots.json') | Conver
 foreach ($shot in $shots) {
     if ($Only -and $shot.name -notin $Only) { continue }
     $theme = if ($shot.theme) { $shot.theme } else { 'light' }
-    $config = Join-Path $root "target\testdata\manual\$($shot.name)"
+    if ($Lang -eq 'en' -and $shot.en) {
+        foreach ($p in $shot.en.PSObject.Properties) { $shot | Add-Member -Force $p.Name $p.Value }
+    }
+    $config = Join-Path $root "target\testdata\manual\$Lang\$($shot.name)"
     if (Test-Path $config) { Remove-Item -Recurse -Force $config }
     if ($shot.history) {
-        & python (Join-Path $PSScriptRoot 'manual-history.py') $config
+        & python (Join-Path $PSScriptRoot 'manual-history.py') $config $Lang
         if ($LASTEXITCODE -ne 0) { throw 'manual-history.py failed' }
     }
-    if ($shot.settings) {
-        New-Item -ItemType Directory -Force $config | Out-Null
-        $shot.settings | ConvertTo-Json -Depth 6 | Set-Content -Encoding ascii (Join-Path $config 'settings.json')
-    }
-    $arguments = "--$theme", '--no-activate', '--page', $shot.page, '--config-dir', "`"$config`"", '--demo', '--prefill', '1800'
+    # The language row on the settings page shows the chosen language.
+    New-Item -ItemType Directory -Force $config | Out-Null
+    $settings = if ($shot.settings) { $shot.settings } else { [pscustomobject]@{} }
+    if (-not $shot.ask) { $settings | Add-Member -Force language $(if ($Lang -eq 'zh') { 'Zh' } else { 'En' }) }
+    $settings | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 (Join-Path $config 'settings.json')
+    $arguments = "--$theme", '--no-activate', '--lang', $Lang, '--page', $shot.page, '--config-dir', "`"$config`"", '--demo', '--prefill', '1800'
     if ($shot.extra) { $arguments += $shot.extra }
-    $run = if ($shot.patched) { Join-Path $out 'tm-patched.exe' } else { $exe }
-    # "env": a variable only the patched build reads (see manual-patched-exe.py).
+    # "env": a variable only the screenshot build reads (see manual-patched-exe.py).
     if ($shot.env) { Set-Item "env:$($shot.env)" '1' }
-    $process = Start-Process $run -ArgumentList $arguments -PassThru
+    $process = Start-Process $exe -ArgumentList $arguments -PassThru
     if ($shot.env) { Remove-Item "env:$($shot.env)" }
     try {
         $window = Wait-Window $process
         # Always the same size: the menu positions below depend on it.
         $w = if ($shot.width) { $shot.width } else { 1294 }
         $h = if ($shot.height) { $shot.height } else { 807 }
-        Set-WindowSize $window $w $h
+        # SWP_NOSENDCHANGING (0x400): a screen smaller than the window must not clip it.
+        $s = [Win]::GetDpiForWindow($window) / 96.0
+        [void][Win]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, [int]($w * $s), [int]($h * $s), 0x416)
         Start-Sleep -Seconds 3
         foreach ($step in $shot.steps) {
             switch ($step[0]) {
@@ -114,6 +115,13 @@ foreach ($shot in $shots) {
                     if (-not $second) { throw "$($shot.name): no second window" }
                     [void][Win]::SetWindowPos($second, [IntPtr]1, 0, 0, 0, 0, 0x13)
                     $window = $second
+                    # The window was sized before it could redraw: nudge it so it lays out again.
+                    $r = New-Object Win+R
+                    [void][Win]::GetWindowRect($window, [ref]$r)
+                    foreach ($d in 1, 0) {
+                        [void][Win]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, $r.Rt - $r.L + $d, $r.B - $r.T, 0x16)
+                        Start-Sleep -Seconds 1
+                    }
                 }
             }
         }

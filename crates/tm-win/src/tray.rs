@@ -87,13 +87,12 @@ pub struct Status {
 
 pub fn tooltip(status: Status) -> String {
     let text = |v: Option<f32>| v.map_or_else(|| "—".to_owned(), |v| format!("{v:.0}%"));
-    format!(
-        "CPU {}\n記憶體 {}\n磁碟 {}\n網路 {}",
-        text(status.cpu),
-        text(status.memory),
-        text(status.disk),
-        text(status.network)
-    )
+    tm_core::t!(win::tray::tip(
+        &text(status.cpu),
+        &text(status.memory),
+        &text(status.disk),
+        &text(status.network)
+    ))
 }
 
 /// 圖示裡的長條要幾格高（`0..=size-2`）；有在用就至少一格。
@@ -410,9 +409,24 @@ fn menu(window: HWND, at: POINT, activate: bool) {
             return;
         };
         let check = if topmost { MF_CHECKED } else { MF_UNCHECKED };
-        let _ = AppendMenuW(menu, MF_STRING, MENU_RESTORE, w!("還原"));
-        let _ = AppendMenuW(menu, MF_STRING | check, MENU_TOPMOST, w!("最上層顯示"));
-        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("關閉"));
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_RESTORE,
+            &HSTRING::from(tm_core::t!(win::tray::restore)),
+        );
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING | check,
+            MENU_TOPMOST,
+            &HSTRING::from(tm_core::t!(win::tray::topmost)),
+        );
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_QUIT,
+            &HSTRING::from(tm_core::t!(win::tray::close)),
+        );
         let _ = SetMenuDefaultItem(menu, MENU_RESTORE as u32, 0);
         if activate {
             // 沒有這一步，點選單以外的地方關不掉它。
@@ -559,7 +573,7 @@ impl Tray {
                         wanted: false,
                         noticing: false,
                         added: false,
-                        tip: "工作管理員 TM".into(),
+                        tip: tm_core::t!(win::tray::app_name).into(),
                         cpu: None,
                         level: 0,
                         icon: None,

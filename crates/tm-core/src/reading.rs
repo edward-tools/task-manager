@@ -52,12 +52,12 @@ impl<T> Reading<T> {
     pub fn reason(&self) -> Option<&'static str> {
         match self {
             Self::Value(_) => None,
-            Self::NeedsLocationPermission => Some("需要 Windows 定位權限"),
-            Self::Incomplete => Some("資料查詢不完整"),
-            Self::TimedOut => Some("Windows 查詢逾時"),
-            Self::Loading => Some("讀取中"),
-            Self::NeedsAdmin => Some("需要系統管理員權限"),
-            Self::Unsupported => Some("Windows 沒有提供，或這個裝置不支援"),
+            Self::NeedsLocationPermission => Some(crate::t!(core::model::needs_location)),
+            Self::Incomplete => Some(crate::t!(core::model::incomplete)),
+            Self::TimedOut => Some(crate::t!(core::model::timed_out)),
+            Self::Loading => Some(crate::t!(core::model::loading)),
+            Self::NeedsAdmin => Some(crate::t!(core::model::needs_admin)),
+            Self::Unsupported => Some(crate::t!(core::model::unsupported)),
         }
     }
 

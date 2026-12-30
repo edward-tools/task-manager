@@ -11,11 +11,12 @@ use gpui_kit::*;
 use tm_core::action::{Action, Tool};
 use tm_core::format;
 use tm_core::history::{Busy, History, SPAN_MS, Trace};
+use tm_core::i18n;
 use tm_core::layout::grid_columns;
 use tm_core::reading::{DASH, sum_known};
 use tm_core::settings::UpdateSpeed;
 use tm_core::timeline::Range;
-use tm_core::{AcceleratorSample, GpuEngineId, NetworkDetails, Reading, Snapshot};
+use tm_core::{AcceleratorSample, GpuEngineId, NetworkDetails, Reading, Snapshot, t};
 
 use super::top::Program;
 use super::{Command, Main};
@@ -28,6 +29,8 @@ use crate::ui::{line, segment, tip, tool_button};
 const AROUND_GRID: f32 = 480.;
 /// 裝置小卡片最窄多寬。
 const TILE_WIDTH: f32 = 160.;
+/// 英文卡片裡的字比較長（GPU memory、free of），最窄要再寬一點。
+const TILE_WIDTH_EN: f32 = 176.;
 /// 視窗矮於這個就收起「最耗資源的程式」（大圖已經先縮到最小）。
 const TOP_HEIGHT: f32 = 640.;
 /// 視窗矮於這個就把圖壓矮、收起功耗曲線只留數字：下面的「最耗資源的程式」要看得到至少四列。
@@ -228,7 +231,9 @@ fn watts_text(value: f32) -> String {
 }
 
 fn rate_text(value: f32) -> String {
-    format!("{}/秒", format::bytes(value.max(0.) as u64))
+    t!(perf::value::per_second(
+        &format::bytes(value.max(0.) as u64)
+    ))
 }
 
 fn bit_text(value: f32) -> String {
@@ -352,18 +357,19 @@ impl Line {
     }
 }
 
-/// 引擎的計數器名稱換成內建的中文。
+/// 引擎的計數器名稱換成內建的叫法。
 fn engine_label(name: &str) -> String {
-    const NAMES: [(&str, &str); 9] = [
-        ("Video Decode", "影片解碼"),
-        ("Video Encode", "影片編碼"),
-        ("Video Processing", "視訊處理"),
-        ("Scene Assembly", "場景組件"),
-        ("Legacy Overlay", "舊版重疊"),
-        ("Crypto", "加密貨幣"),
-        ("Compute", "計算"),
-        ("Copy", "複製"),
-        ("Media", "媒體"),
+    type Name = fn() -> &'static str;
+    const NAMES: [(&str, Name); 9] = [
+        ("Video Decode", || t!(perf::engine::video_decode)),
+        ("Video Encode", || t!(perf::engine::video_encode)),
+        ("Video Processing", || t!(perf::engine::video_processing)),
+        ("Scene Assembly", || t!(perf::engine::scene_assembly)),
+        ("Legacy Overlay", || t!(perf::engine::legacy_overlay)),
+        ("Crypto", || t!(perf::engine::crypto)),
+        ("Compute", || t!(perf::engine::compute)),
+        ("Copy", || t!(perf::engine::copy)),
+        ("Media", || t!(perf::engine::media)),
     ];
     let compact = |s: &str| s.replace(' ', "").to_ascii_lowercase();
     let plain = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
@@ -371,40 +377,43 @@ fn engine_label(name: &str) -> String {
     NAMES
         .iter()
         .find(|(from, _)| compact(plain).starts_with(&compact(from)))
-        .map_or_else(|| name.to_owned(), |(_, to)| format!("{to}{tail}"))
-}
-
-/// 看名字不知道意思的數字，停上去有一句說明。
-fn explain(label: &str) -> Option<&'static str> {
-    match label {
-        "功耗" | "封裝功耗" => Some("整顆處理器現在用多少電（瓦）"),
-        "效能上限" => {
-            Some("Windows 目前允許處理器跑到基本速度的百分之幾；低於 100% 代表被限速")
-        }
-        _ => None,
-    }
+        .map_or_else(|| name.to_owned(), |(_, to)| format!("{}{tail}", to()))
 }
 
 /// 帶方向的瓦數。
 fn watts_flow(watts: f32) -> String {
     match watts {
-        w if w > 0. => format!("充電 {}", watts_text(w)),
-        w if w < 0. => format!("放電 {}", watts_text(-w)),
+        w if w > 0. => t!(perf::value::charging(&watts_text(w))),
+        w if w < 0. => t!(perf::value::discharging(&watts_text(-w))),
+        _ => watts_text(0.),
+    }
+}
+
+/// 小卡片上的寫法。
+fn card_watts_flow(watts: f32) -> String {
+    match watts {
+        w if w > 0. => t!(perf::value::card_charging(&watts_text(w))),
+        w if w < 0. => t!(perf::value::card_discharging(&watts_text(-w))),
         _ => watts_text(0.),
     }
 }
 
 fn watt_hours(milliwatt_hours: u64) -> String {
-    format!("{:.1} 瓦時", milliwatt_hours as f64 / 1000.)
+    t!(perf::value::watt_hours(milliwatt_hours as f64 / 1000.))
 }
 
-fn remaining_text(battery: &tm_core::battery::BatterySample) -> String {
+/// `card`：小卡片窄，寫短一點。
+fn remaining_text(battery: &tm_core::battery::BatterySample, card: bool) -> String {
     if battery.plugged == Reading::Value(true) {
-        return "接著電源".to_owned();
+        return t!(perf::value::plugged_in).to_owned();
     }
     battery.remaining_seconds.text(|&seconds| {
         let minutes = seconds / 60;
-        format!("剩 {} 小時 {} 分", minutes / 60, minutes % 60)
+        if card {
+            t!(perf::value::card_remaining(minutes / 60, minutes % 60))
+        } else {
+            t!(perf::value::remaining(minutes / 60, minutes % 60))
+        }
     })
 }
 
@@ -413,6 +422,17 @@ fn stat<T>(
     label: &'static str,
     reading: &Reading<T>,
     format: impl FnOnce(&T) -> String,
+    colors: Palette,
+) -> AnyElement {
+    stat_hint(label, reading, format, None, colors)
+}
+
+/// 看名字不知道意思的數字，停上去有一句說明。
+fn stat_hint<T>(
+    label: &'static str,
+    reading: &Reading<T>,
+    format: impl FnOnce(&T) -> String,
+    hint: Option<&'static str>,
     colors: Palette,
 ) -> AnyElement {
     let cell = div()
@@ -434,7 +454,7 @@ fn stat<T>(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(reading.text(format)),
         );
-    match reading.reason().or_else(|| explain(label)) {
+    match reading.reason().or(hint) {
         Some(reason) => cell.tooltip(tip(reason)).into_any_element(),
         None => cell.into_any_element(),
     }
@@ -447,19 +467,29 @@ fn fact<T>(
     format: impl FnOnce(&T) -> String,
     colors: Palette,
 ) -> AnyElement {
+    fact_hint(label, reading, format, None, colors)
+}
+
+fn fact_hint<T>(
+    label: &'static str,
+    reading: &Reading<T>,
+    format: impl FnOnce(&T) -> String,
+    hint: Option<&'static str>,
+    colors: Palette,
+) -> AnyElement {
     let row = div()
         .id(label)
         .flex()
         .gap(px(8.))
         .child(
             div()
-                .w(px(118.))
+                .w(px(t!(perf::width::fact_label)))
                 .flex_shrink_0()
                 .text_color(colors.muted)
                 .child(label),
         )
         .child(line(reading.text(format)).flex_1());
-    match reading.reason().or_else(|| explain(label)) {
+    match reading.reason().or(hint) {
         Some(reason) => row.tooltip(tip(reason)).into_any_element(),
         None => row.into_any_element(),
     }
@@ -611,7 +641,7 @@ impl Main {
         let curve = self.perf.curve(self.shown_history(), metric, 60_000, nodes);
         let send = match device {
             Device::Network(i) => Some(Series {
-                label: "傳送".into(),
+                label: t!(perf::label::send).into(),
                 color: colors.disk,
                 fill: false,
                 curve: self
@@ -763,8 +793,9 @@ impl Main {
             perf.cpu.total.text(|v| percent_text(*v)),
             match perf.cpu.package_watts.get() {
                 Some(watts) => format!(
-                    "{}　{}",
+                    "{}{}{}",
                     perf.cpu.speed_ghz.text(|v| format!("{v:.2} GHz")),
+                    t!(perf::gap),
                     watts_text(*watts)
                 ),
                 None => perf.cpu.speed_ghz.text(|v| format!("{v:.2} GHz")),
@@ -778,7 +809,7 @@ impl Main {
             self.device_card(
                 1,
                 Device::Memory,
-                "記憶體".into(),
+                t!(perf::device::memory).into(),
                 perf.memory
                     .in_use
                     .text(|used| format!("{:.0}%", *used as f64 / total.max(1) as f64 * 100.0)),
@@ -799,11 +830,10 @@ impl Main {
                 Device::Disk(i),
                 disk.name.to_string().into(),
                 disk.active.text(|v| percent_text(*v)),
-                format!(
-                    "讀 {}　寫 {} MB/秒",
-                    disk.read.text(rate),
-                    disk.write.text(rate)
-                ),
+                t!(perf::value::read_write(
+                    &disk.read.text(rate),
+                    &disk.write.text(rate)
+                )),
                 Metric::DiskActive(i),
                 colors.disk,
                 colors,
@@ -828,7 +858,7 @@ impl Main {
                     ),
                 )
             } else {
-                (DASH.to_owned(), "未連線".to_owned())
+                (DASH.to_owned(), t!(perf::value::not_connected).to_owned())
             };
             cards.push(self.device_card(
                 cards.len(),
@@ -848,13 +878,15 @@ impl Main {
                 let i = unit.adapter_id;
                 let size = |v: &u64| format::bytes(*v);
                 let memory = if unit.dedicated_total.get().is_some() {
-                    format!("顯示記憶體 {}", unit.dedicated_used.text(size))
+                    t!(perf::value::video_memory(&unit.dedicated_used.text(size)))
                 } else {
-                    format!("共用記憶體 {}", unit.shared_used.text(size))
+                    t!(perf::value::shared_memory(&unit.shared_used.text(size)))
                 };
                 let detail = match unit.temperature_c.get() {
-                    Some(t) => format!("{t:.0}°C　{memory}"),
-                    None if unit.asleep => format!("{ASLEEP}　{memory}"),
+                    Some(t) => format!("{t:.0}°C{}{memory}", t!(perf::gap)),
+                    None if unit.asleep => {
+                        format!("{}{}{memory}", t!(perf::value::asleep), t!(perf::gap))
+                    }
                     None => memory,
                 };
                 cards.push(self.device_card(
@@ -871,17 +903,15 @@ impl Main {
             }
         }
         if let Some(battery) = &perf.battery {
-            let flow = battery.watts.text(|v| watts_flow(*v));
+            let flow = battery.watts.text(|v| card_watts_flow(*v));
             // 卡片窄：時間寫成「剩 2:57」。
-            let time = remaining_text(battery)
-                .replace(" 小時 ", ":")
-                .replace(" 分", "");
+            let time = remaining_text(battery, true);
             cards.push(self.device_card(
                 cards.len(),
                 Device::Battery,
-                "電池".into(),
+                t!(perf::device::battery).into(),
                 battery.percent.text(|v| percent_text(*v)),
-                format!("{flow}　{time}"),
+                format!("{flow}{}{time}", t!(perf::gap)),
                 Metric::BatteryCharge,
                 colors.memory,
                 colors,
@@ -939,10 +969,11 @@ impl Main {
             .collect();
         let stored = now.is_stored();
         let logical = self.perf.logical && !stored;
+        let english = tm_core::i18n::lang() == tm_core::i18n::Lang::En;
         // 「每顆 CPU」跟時間範圍分開記，兩邊可以同時亮。
         // 跨日紀錄沒有分顆；按鈕留著（位置不跳），按了回到 60 秒看每顆。
         let cores = (title == "CPU").then(|| {
-            segment("span-logical", "每顆 CPU", logical, colors)
+            segment("span-logical", t!(perf::chart::per_cpu), logical, colors)
                 .when(!logical, |this| this.bg(transparent_black()))
                 .test_support()
                 .on_click(cx.listener(move |m, _, w, cx| {
@@ -968,6 +999,8 @@ impl Main {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    // 英文的時間範圍按鈕寬，窄視窗時換到下一行，型號才看得到。
+                    .when(english, |this| this.flex_wrap())
                     .child(
                         div()
                             .flex_shrink_0()
@@ -976,7 +1009,12 @@ impl Main {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
-                    .child(line(model).flex_1().text_color(colors.muted))
+                    .child(
+                        line(model)
+                            .flex_1()
+                            .when(english, |this| this.min_w(px(220.)))
+                            .text_color(colors.muted),
+                    )
                     .child(
                         div()
                             .flex()
@@ -1015,9 +1053,9 @@ impl Main {
     fn axis(&self, colors: Palette) -> Div {
         self.caption(
             if self.perf.range == Range::HalfHour {
-                "30 分鐘（點一下看那一刻）"
+                t!(perf::chart::half_hour)
             } else {
-                "60 秒"
+                t!(perf::chart::minute)
             },
             "0".to_owned(),
             colors,
@@ -1074,12 +1112,11 @@ impl Main {
         let mut panel = self.panel("CPU", hw.cpu_name.to_string().into(), colors, cx);
         let numa = self.perf.numa;
         let note = if numa {
-            "每個 NUMA 節點的使用率 %".to_owned()
+            t!(perf::chart::numa_usage).to_owned()
         } else if logical {
-            let more = if scrolls { "（往下捲還有）" } else { "" };
-            format!("{count} 個邏輯處理器各自的使用率 %{more}")
+            t!(perf::chart::logical_usage(count, scrolls))
         } else {
-            "使用率 %".to_owned()
+            t!(perf::chart::usage_percent).to_owned()
         };
         panel = panel.child(self.caption(&note, "100%".to_owned(), colors));
         // 小格之間要分得開。
@@ -1098,13 +1135,18 @@ impl Main {
             let columns = grid_columns(nodes.len());
             let mut grid = div().grid().grid_cols(columns as u16).gap(px(CELL_GAP));
             for (slot, node) in nodes.into_iter().enumerate() {
-                let lines = vec![Line::new("使用率", colors.cpu, true, Metric::Node(node))];
+                let lines = vec![Line::new(
+                    t!(perf::label::usage),
+                    colors.cpu,
+                    true,
+                    Metric::Node(node),
+                )];
                 let graph = self.graph(slot, lines, Some(100.), percent_text, colors, cx);
                 grid = grid.child(
                     cell_box(("node", usize::from(node)).into())
                         .test_support()
                         .h(px(self.graph_height(1.)))
-                        .tooltip(tip(format!("節點 {node}")))
+                        .tooltip(tip(t!(perf::value::node(node))))
                         .child(graph),
                 );
             }
@@ -1113,19 +1155,25 @@ impl Main {
             // 有幾顆畫幾格。
             let mut grid = div().grid().grid_cols(columns as u16).gap(px(CELL_GAP));
             for i in 0..count {
-                let lines = vec![Line::new("使用率", colors.cpu, true, Metric::Logical(i))];
+                let lines = vec![Line::new(
+                    t!(perf::label::usage),
+                    colors.cpu,
+                    true,
+                    Metric::Logical(i),
+                )];
                 let now = cpu.logical.get().and_then(|l| l.get(i).copied().flatten());
                 let parked = cpu.parked.get().and_then(|p| p.get(i).copied().flatten());
                 let mut name = now.map_or_else(
                     || format!("CPU {i}"),
-                    |v| format!("CPU {i}　{}", percent_text(v)),
+                    |v| format!("CPU {i}{}{}", t!(perf::gap), percent_text(v)),
                 );
                 if parked == Some(true) {
-                    name.push_str("　已暫止");
+                    name.push_str(t!(perf::gap));
+                    name.push_str(t!(perf::value::parked));
                 }
                 match cpu.core_ghz.get(i) {
-                    Some(Some(ghz)) => name.push_str(&format!("　{ghz:.2} GHz")),
-                    Some(None) => name.push_str(&format!("　{DASH} GHz")),
+                    Some(Some(ghz)) => name.push_str(&format!("{}{ghz:.2} GHz", t!(perf::gap))),
+                    Some(None) => name.push_str(&format!("{}{DASH} GHz", t!(perf::gap))),
                     None => {}
                 }
                 let graph = self.graph(i, lines, Some(100.), percent_text, colors, cx);
@@ -1139,9 +1187,19 @@ impl Main {
             }
             panel = panel.child(grid);
         } else {
-            let mut lines = vec![Line::new("使用率", colors.cpu, true, Metric::Cpu)];
+            let mut lines = vec![Line::new(
+                t!(perf::label::usage),
+                colors.cpu,
+                true,
+                Metric::Cpu,
+            )];
             if self.perf.kernel {
-                lines.push(Line::new("核心時間", colors.memory, true, Metric::Kernel));
+                lines.push(Line::new(
+                    t!(perf::label::kernel_time),
+                    colors.memory,
+                    true,
+                    Metric::Kernel,
+                ));
             }
             panel = panel.child(div().h(px(self.graph_height(1.))).child(self.graph(
                 0,
@@ -1153,7 +1211,12 @@ impl Main {
             )));
             // 有瓦數的電腦多一條功耗曲線。
             if cpu.package_watts.get().is_some() && self.perf.height >= COMPACT_HEIGHT {
-                let lines = vec![Line::new("封裝功耗", colors.network, true, Metric::Watts)];
+                let lines = vec![Line::new(
+                    t!(perf::label::package_power),
+                    colors.network,
+                    true,
+                    Metric::Watts,
+                )];
                 let peak = self
                     .perf
                     .curve(
@@ -1168,8 +1231,12 @@ impl Main {
                     .child(
                         div()
                             .id("watts-caption")
-                            .tooltip(tip(explain("封裝功耗").unwrap_or_default()))
-                            .child(self.caption("封裝功耗", watts_text(top), colors)),
+                            .tooltip(tip(t!(perf::hint::power)))
+                            .child(self.caption(
+                                t!(perf::label::package_power),
+                                watts_text(top),
+                                colors,
+                            )),
                     )
                     .child(div().h(px(self.graph_height(0.45))).child(self.graph(
                         1,
@@ -1181,76 +1248,142 @@ impl Main {
                     )));
             }
         }
-        let yes = |v: &bool| if *v { "已啟用" } else { "已停用" }.to_owned();
+        let yes = |v: &bool| {
+            if *v {
+                t!(perf::value::enabled)
+            } else {
+                t!(perf::value::disabled)
+            }
+            .to_owned()
+        };
         let watts = cpu.package_watts.get().is_some();
         let stats = vec![
-            stat("使用率", &cpu.total, |v| percent_text(*v), colors),
-            stat("速度", &cpu.speed_ghz, |v| format!("{v:.2} GHz"), colors),
-            stat("功耗", &cpu.package_watts, |v| watts_text(*v), colors),
             stat(
-                "處理程序",
+                t!(perf::label::usage),
+                &cpu.total,
+                |v| percent_text(*v),
+                colors,
+            ),
+            stat(
+                t!(perf::label::speed),
+                &cpu.speed_ghz,
+                |v| format!("{v:.2} GHz"),
+                colors,
+            ),
+            stat_hint(
+                t!(perf::label::power),
+                &cpu.package_watts,
+                |v| watts_text(*v),
+                Some(t!(perf::hint::power)),
+                colors,
+            ),
+            stat(
+                t!(perf::label::processes),
                 &cpu.processes,
                 |v| format::grouped((*v).into()),
                 colors,
             ),
             stat(
-                "執行緒",
+                t!(perf::label::threads),
                 &cpu.threads,
                 |v| format::grouped((*v).into()),
                 colors,
             ),
             stat(
-                "控制代碼",
+                t!(perf::label::handles),
                 &cpu.handles,
                 |v| format::grouped((*v).into()),
                 colors,
             ),
             stat(
-                "運作時間",
+                t!(perf::label::uptime),
                 &cpu.uptime_seconds,
                 |v| format::uptime(*v),
                 colors,
             ),
         ];
         let mut facts = vec![
-            fact(
-                "效能上限",
+            fact_hint(
+                t!(perf::label::performance_limit),
                 &cpu.performance_limit,
                 |v| percent_text(*v),
+                Some(t!(perf::hint::performance_limit)),
                 colors,
             ),
-            fact("基本速度", &hw.base_ghz, |v| format!("{v:.2} GHz"), colors),
-            fact("插槽", &hw.sockets, u32::to_string, colors),
-            fact("核心數目", &hw.cores, u32::to_string, colors),
             fact(
-                "邏輯處理器",
+                t!(perf::label::base_speed),
+                &hw.base_ghz,
+                |v| format!("{v:.2} GHz"),
+                colors,
+            ),
+            fact(
+                t!(perf::label::sockets),
+                &hw.sockets,
+                u32::to_string,
+                colors,
+            ),
+            fact(t!(perf::label::cores), &hw.cores, u32::to_string, colors),
+            fact(
+                t!(perf::label::logical_processors),
                 &Reading::Value(hw.logical),
                 u32::to_string,
                 colors,
             ),
-            fact("模擬", &hw.virtualization, yes, colors),
-            fact("Hyper-V 支援", &hw.hyper_v, yes, colors),
             fact(
-                "已暫止核心",
+                t!(perf::label::virtualization),
+                &hw.virtualization,
+                yes,
+                colors,
+            ),
+            fact(t!(perf::label::hyper_v), &hw.hyper_v, yes, colors),
+            fact(
+                t!(perf::label::parked_cores),
                 &cpu.parked,
                 |v| v.iter().filter(|p| **p == Some(true)).count().to_string(),
                 colors,
             ),
         ];
         if hw.virtual_machine == Reading::Value(true) {
-            let is = |v: &bool| if *v { "是" } else { "否" }.to_owned();
-            facts.push(fact("虛擬機器", &hw.virtual_machine, is, colors));
+            let is = |v: &bool| {
+                if *v {
+                    t!(perf::value::yes)
+                } else {
+                    t!(perf::value::no)
+                }
+                .to_owned()
+            };
             facts.push(fact(
-                "虛擬處理器",
+                t!(perf::label::virtual_machine),
+                &hw.virtual_machine,
+                is,
+                colors,
+            ));
+            facts.push(fact(
+                t!(perf::label::virtual_processors),
                 &hw.virtual_processors,
                 u32::to_string,
                 colors,
             ));
         }
         facts.extend([
-            fact("L1 快取", &hw.l1_bytes, |v| format::bytes(*v), colors),
-            fact("L2 快取", &hw.l2_bytes, |v| format::bytes(*v), colors),
-            fact("L3 快取", &hw.l3_bytes, |v| format::bytes(*v), colors),
+            fact(
+                t!(perf::label::l1_cache),
+                &hw.l1_bytes,
+                |v| format::bytes(*v),
+                colors,
+            ),
+            fact(
+                t!(perf::label::l2_cache),
+                &hw.l2_bytes,
+                |v| format::bytes(*v),
+                colors,
+            ),
+            fact(
+                t!(perf::label::l3_cache),
+                &hw.l3_bytes,
+                |v| format::bytes(*v),
+                colors,
+            ),
         ]);
         // 第一份取樣還沒有速率，不急著下結論。
         let no_watts = (!watts && self.samples > 1).then(|| {
@@ -1259,13 +1392,13 @@ impl Main {
                 .test_support()
                 .text_size(px(SMALL))
                 .text_color(colors.muted)
-                .child("這台電腦讀不到功耗")
+                .child(t!(perf::chart::no_power))
         });
         let panel = panel
             .child(self.axis(colors))
             .child(numbers(stats))
             .children(no_watts);
-        (panel, specs(facts, 230.))
+        (panel, specs(facts, t!(perf::width::specs_column)))
     }
 
     fn memory_panel(&self, colors: Palette, cx: &mut Context<Self>) -> (Div, Div) {
@@ -1276,11 +1409,11 @@ impl Main {
         let size = |v: &u64| format::bytes(*v);
         // 記憶體組合：使用中、已修改、待命、可用、硬體保留。整條是裝著的總量。
         let parts = [
-            ("使用中", memory.in_use, 0.85),
-            ("已修改", memory.modified, 0.55),
-            ("待命", memory.standby, 0.3),
-            ("可用", memory.free, 0.08),
-            ("硬體保留", hw.memory_reserved, 0.45),
+            (t!(perf::label::in_use), memory.in_use, 0.85),
+            (t!(perf::label::modified), memory.modified, 0.55),
+            (t!(perf::label::standby), memory.standby, 0.3),
+            (t!(perf::label::free), memory.free, 0.08),
+            (t!(perf::label::hardware_reserved), hw.memory_reserved, 0.45),
         ];
         let installed = total + hw.memory_reserved.get().copied().unwrap_or(0);
         let mut composition = div()
@@ -1308,22 +1441,47 @@ impl Main {
                     .tooltip(tip(text)),
             );
         }
-        let lines = vec![Line::new("使用中", colors.memory, true, Metric::Memory)];
+        let lines = vec![Line::new(
+            t!(perf::label::in_use),
+            colors.memory,
+            true,
+            Metric::Memory,
+        )];
         let graph = self.graph(0, lines, Some(total_gb), gib_text, colors, cx);
         let stats = vec![
-            stat("使用中", &memory.in_use, size, colors),
-            stat("已壓縮", &memory.compressed, size, colors),
-            stat("壓縮節省", &memory.compression_saved, size, colors),
-            stat("可用", &memory.available, size, colors),
+            stat(t!(perf::label::in_use), &memory.in_use, size, colors),
             stat(
-                "已認可",
+                t!(perf::label::compressed),
+                &memory.compressed,
+                size,
+                colors,
+            ),
+            stat(
+                t!(perf::label::compression_saved),
+                &memory.compression_saved,
+                size,
+                colors,
+            ),
+            stat(t!(perf::label::available), &memory.available, size, colors),
+            stat(
+                t!(perf::label::committed),
                 &memory.committed,
                 |v| format!("{} / {}", format::bytes(*v), memory.commit_limit.text(size)),
                 colors,
             ),
-            stat("已快取", &memory.cached, size, colors),
-            stat("分頁集區", &memory.paged_pool, size, colors),
-            stat("非分頁集區", &memory.nonpaged_pool, size, colors),
+            stat(t!(perf::label::cached), &memory.cached, size, colors),
+            stat(
+                t!(perf::label::paged_pool),
+                &memory.paged_pool,
+                size,
+                colors,
+            ),
+            stat(
+                t!(perf::label::nonpaged_pool),
+                &memory.nonpaged_pool,
+                size,
+                colors,
+            ),
         ];
         let slots: Vec<String> = hw
             .memory_modules
@@ -1331,15 +1489,15 @@ impl Main {
             .enumerate()
             .map(|(i, module)| match module {
                 Some((bytes, mts)) => {
-                    format!("插槽 {}: {}，{mts} MT/s", i + 1, format::bytes(*bytes))
+                    t!(perf::value::slot(i + 1, &format::bytes(*bytes), mts))
                 }
-                None => format!("插槽 {}: 空", i + 1),
+                None => t!(perf::value::slot_empty(i + 1)),
             })
             .collect();
         let used = div().id("slots").child(fact(
-            "已使用插槽",
+            t!(perf::label::slots_used),
             &hw.memory_slots,
-            |v| format!("{} 總共 {}", v.0, v.1),
+            |v| t!(perf::value::slots_total(v.0, v.1)),
             colors,
         ));
         let used = if slots.is_empty() {
@@ -1349,19 +1507,39 @@ impl Main {
         };
         let facts = vec![
             fact(
-                "速度",
+                t!(perf::label::speed),
                 &hw.memory_speed_mts,
                 |v| format!("{v} MT/s"),
                 colors,
             ),
             used.into_any_element(),
-            fact("尺寸", &hw.memory_form, |v| v.to_string(), colors),
-            fact("硬體保留", &hw.memory_reserved, size, colors),
-            fact("最大記憶體", &hw.memory_maximum, size, colors),
+            fact(
+                t!(perf::label::form_factor),
+                &coded(&hw.memory_form),
+                |v| v.to_string(),
+                colors,
+            ),
+            fact(
+                t!(perf::label::hardware_reserved),
+                &hw.memory_reserved,
+                size,
+                colors,
+            ),
+            fact(
+                t!(perf::label::maximum_memory),
+                &hw.memory_maximum,
+                size,
+                colors,
+            ),
         ];
         let panel = self
-            .panel("記憶體", format::bytes(total).into(), colors, cx)
-            .child(self.caption("記憶體使用量", gib_text(total_gb), colors))
+            .panel(
+                t!(perf::device::memory),
+                format::bytes(total).into(),
+                colors,
+                cx,
+            )
+            .child(self.caption(t!(perf::chart::memory_usage), gib_text(total_gb), colors))
             .child(
                 div()
                     .h(px(if self.compact() {
@@ -1372,10 +1550,10 @@ impl Main {
                     .child(graph),
             )
             .child(self.axis(colors))
-            .child(self.caption("記憶體組合", String::new(), colors))
+            .child(self.caption(t!(perf::chart::composition), String::new(), colors))
             .child(composition)
             .child(numbers(stats));
-        (panel, specs(facts, 230.))
+        (panel, specs(facts, t!(perf::width::specs_column)))
     }
 
     fn battery_panel(&self, colors: Palette, cx: &mut Context<Self>) -> (Div, Div) {
@@ -1383,14 +1561,24 @@ impl Main {
             return (div().child(DASH), div());
         };
         let charge = vec![Line::new(
-            "電量",
+            t!(perf::label::charge_level),
             colors.memory,
             true,
             Metric::BatteryCharge,
         )];
         let flow = vec![
-            Line::new("充電", colors.disk, true, Metric::BatteryCharging),
-            Line::new("放電", colors.cpu, true, Metric::BatteryDischarging),
+            Line::new(
+                t!(perf::label::charge),
+                colors.disk,
+                true,
+                Metric::BatteryCharging,
+            ),
+            Line::new(
+                t!(perf::label::discharge),
+                colors.cpu,
+                true,
+                Metric::BatteryDischarging,
+            ),
         ];
         let first = self.graph(0, charge, Some(100.), percent_text, colors, cx);
         // 瓦數的刻度照看得到的最高值（其他速率圖的下限太大）。
@@ -1410,42 +1598,57 @@ impl Main {
         let top = nice_max(peak, 20.);
         let second = self.graph(1, flow, Some(top), watts_text, colors, cx);
         let stats = vec![
-            stat("電量", &battery.percent, |v| percent_text(*v), colors),
             stat(
-                "剩餘時間",
-                &Reading::Value(remaining_text(battery)),
+                t!(perf::label::charge_level),
+                &battery.percent,
+                |v| percent_text(*v),
+                colors,
+            ),
+            stat(
+                t!(perf::label::time_remaining),
+                &Reading::Value(remaining_text(battery, false)),
                 String::clone,
                 colors,
             ),
-            stat("充放電", &battery.watts, |v| watts_flow(*v), colors),
+            stat(
+                t!(perf::label::power_flow),
+                &battery.watts,
+                |v| watts_flow(*v),
+                colors,
+            ),
         ];
         let plugged = |v: &bool| {
             match (*v, battery.charging) {
-                (_, true) => "接著電源，充電中",
-                (true, false) => "接著電源",
-                (false, false) => "使用電池",
+                (_, true) => t!(perf::value::plugged_charging),
+                (true, false) => t!(perf::value::plugged_in),
+                (false, false) => t!(perf::value::on_battery),
             }
             .to_owned()
         };
         let facts = vec![
-            fact("狀態", &battery.plugged, plugged, colors),
+            fact(t!(perf::label::status), &battery.plugged, plugged, colors),
             fact(
-                "設計容量",
+                t!(perf::label::design_capacity),
                 &battery.designed_mwh,
                 |v| watt_hours(*v),
                 colors,
             ),
             fact(
-                "目前充滿容量",
+                t!(perf::label::full_capacity),
                 &battery.full_mwh,
                 |v| watt_hours(*v),
                 colors,
             ),
-            fact("循環次數", &battery.cycles, ToString::to_string, colors),
+            fact(
+                t!(perf::label::cycle_count),
+                &battery.cycles,
+                ToString::to_string,
+                colors,
+            ),
         ];
         let panel = self
-            .panel("電池", "".into(), colors, cx)
-            .child(self.caption("電量", "100%".to_owned(), colors))
+            .panel(t!(perf::device::battery), "".into(), colors, cx)
+            .child(self.caption(t!(perf::label::charge_level), "100%".to_owned(), colors))
             .child(div().h(px(self.graph_height(0.75))).child(first))
             .child(
                 // 圖例的顏色跟曲線、滑鼠提示一樣。
@@ -1455,28 +1658,35 @@ impl Main {
                     .text_size(px(SMALL))
                     .text_color(colors.muted)
                     .child(
-                        [("充電", colors.disk), ("放電", colors.cpu)]
-                            .into_iter()
-                            .fold(
-                                div().flex().items_center().gap(px(10.)).child("充放電瓦數"),
-                                |row, (label, color)| {
-                                    row.child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(4.))
-                                            .child(div().size(px(8.)).rounded(px(2.)).bg(color))
-                                            .child(label),
-                                    )
-                                },
-                            ),
+                        [
+                            (t!(perf::label::charge), colors.disk),
+                            (t!(perf::label::discharge), colors.cpu),
+                        ]
+                        .into_iter()
+                        .fold(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(10.))
+                                .child(t!(perf::chart::charge_rate)),
+                            |row, (label, color)| {
+                                row.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .child(div().size(px(8.)).rounded(px(2.)).bg(color))
+                                        .child(label),
+                                )
+                            },
+                        ),
                     )
                     .child(watts_text(top)),
             )
             .child(div().h(px(self.graph_height(0.45))).child(second))
             .child(self.axis(colors))
             .child(numbers(stats));
-        (panel, specs(facts, 230.))
+        (panel, specs(facts, t!(perf::width::specs_column)))
     }
 
     fn disk_panel(&self, i: u32, colors: Palette, cx: &mut Context<Self>) -> (Div, Div) {
@@ -1484,63 +1694,105 @@ impl Main {
             return (div(), div());
         };
         let active = vec![Line::new(
-            "啟用時間",
+            t!(perf::label::active_time),
             colors.disk,
             true,
             Metric::DiskActive(i),
         )];
         let rates = vec![
-            Line::new("讀取", colors.disk, true, Metric::DiskRead(i)),
-            Line::new("寫入", colors.network, false, Metric::DiskWrite(i)),
+            Line::new(
+                t!(perf::label::read),
+                colors.disk,
+                true,
+                Metric::DiskRead(i),
+            ),
+            Line::new(
+                t!(perf::label::write),
+                colors.network,
+                false,
+                Metric::DiskWrite(i),
+            ),
         ];
         let first = self.graph(0, active, Some(100.), percent_text, colors, cx);
         let second = self.graph(1, rates, None, rate_text, colors, cx);
-        let rate = |v: &u64| format!("{}/秒", format::bytes(*v));
-        let yes = |v: &bool| if *v { "是" } else { "否" }.to_owned();
+        let rate = |v: &u64| t!(perf::value::per_second(&format::bytes(*v)));
+        let yes = |v: &bool| {
+            if *v {
+                t!(perf::value::yes)
+            } else {
+                t!(perf::value::no)
+            }
+            .to_owned()
+        };
         let stats = vec![
-            stat("啟用時間", &disk.active, |v| percent_text(*v), colors),
             stat(
-                "平均回應時間",
-                &disk.response_ms,
-                |v| format!("{v:.1} 毫秒"),
+                t!(perf::label::active_time),
+                &disk.active,
+                |v| percent_text(*v),
                 colors,
             ),
-            stat("讀取速度", &disk.read, rate, colors),
-            stat("寫入速度", &disk.write, rate, colors),
+            stat(
+                t!(perf::label::response_time),
+                &disk.response_ms,
+                |v| t!(perf::value::milliseconds(f64::from(*v))),
+                colors,
+            ),
+            stat(t!(perf::label::read_speed), &disk.read, rate, colors),
+            stat(t!(perf::label::write_speed), &disk.write, rate, colors),
         ];
         let mut facts = vec![
-            fact("溫度", &disk.temperature_c, |t| format!("{t:.0}°C"), colors),
-            fact("容量", &disk.capacity, |v| format::bytes(*v), colors),
-            fact("已格式化", &disk.formatted, |v| format::bytes(*v), colors),
-            fact("系統磁碟", &disk.system_disk, yes, colors),
-            fact("分頁檔案", &disk.page_file, yes, colors),
-            fact("類型", &disk.kind, |v| v.to_string(), colors),
+            fact(
+                t!(perf::label::temperature),
+                &disk.temperature_c,
+                |t| format!("{t:.0}°C"),
+                colors,
+            ),
+            fact(
+                t!(perf::label::capacity),
+                &disk.capacity,
+                |v| format::bytes(*v),
+                colors,
+            ),
+            fact(
+                t!(perf::label::formatted),
+                &disk.formatted,
+                |v| format::bytes(*v),
+                colors,
+            ),
+            fact(t!(perf::label::system_disk), &disk.system_disk, yes, colors),
+            fact(t!(perf::label::page_file), &disk.page_file, yes, colors),
+            fact(t!(perf::label::kind), &disk.kind, |v| v.to_string(), colors),
         ];
         if disk.asleep {
             facts.push(fact(
-                "狀態",
-                &Reading::Value(ASLEEP),
+                t!(perf::label::status),
+                &Reading::Value(t!(perf::value::asleep)),
                 |v| (*v).to_owned(),
                 colors,
             ));
         }
         for volume in &disk.volumes {
             facts.push(fact(
-                "剩餘空間",
+                t!(perf::label::free_space),
                 &Reading::Value(space_text(volume)),
                 String::clone,
                 colors,
             ));
         }
         let panel = self
-            .panel("磁碟", disk.model.to_string().into(), colors, cx)
-            .child(self.caption("啟用時間", "100%".to_owned(), colors))
+            .panel(
+                t!(perf::device::disk),
+                disk.model.to_string().into(),
+                colors,
+                cx,
+            )
+            .child(self.caption(t!(perf::label::active_time), "100%".to_owned(), colors))
             .child(div().h(px(self.graph_height(0.75))).child(first))
-            .child(self.caption("磁碟傳輸速率", String::new(), colors))
+            .child(self.caption(t!(perf::chart::transfer_rate), String::new(), colors))
             .child(div().h(px(self.graph_height(0.45))).child(second))
             .child(self.axis(colors))
             .child(numbers(stats));
-        (panel, specs(facts, 230.))
+        (panel, specs(facts, t!(perf::width::specs_column)))
     }
 
     fn network_panel(&self, i: u64, colors: Palette, cx: &mut Context<Self>) -> (Div, Div) {
@@ -1554,29 +1806,44 @@ impl Main {
             return (div(), div());
         };
         let lines = vec![
-            Line::new("接收", colors.network, true, Metric::NetReceive(i)),
-            Line::new("傳送", colors.disk, false, Metric::NetSend(i)),
+            Line::new(
+                t!(perf::label::receive),
+                colors.network,
+                true,
+                Metric::NetReceive(i),
+            ),
+            Line::new(
+                t!(perf::label::send),
+                colors.disk,
+                false,
+                Metric::NetSend(i),
+            ),
         ];
         let graph = self.graph(0, lines, None, bit_text, colors, cx);
         let bits = |v: &u64| format::network_rate(*v as f64);
         let text = |v: &tm_core::Text| v.to_string();
         let stats = vec![
-            stat("傳送", &net.send_bps, bits, colors),
-            stat("接收", &net.receive_bps, bits, colors),
+            stat(t!(perf::label::send), &net.send_bps, bits, colors),
+            stat(t!(perf::label::receive), &net.receive_bps, bits, colors),
         ];
         let mut facts = vec![
             fact(
-                "介面卡名稱",
+                t!(perf::label::adapter_name),
                 &Reading::Value(net.name.clone()),
                 text,
                 colors,
             ),
-            fact("連線類型", &net.connection_type, text, colors),
+            fact(
+                t!(perf::label::connection_type),
+                &coded(&net.connection_type),
+                text,
+                colors,
+            ),
         ];
         if !net.connected {
             facts.push(fact(
-                "狀態",
-                &Reading::Value("未連線"),
+                t!(perf::label::status),
+                &Reading::Value(t!(perf::value::not_connected)),
                 |v| (*v).to_owned(),
                 colors,
             ));
@@ -1584,9 +1851,9 @@ impl Main {
         // 只有藍牙、行動網路這類才有的項目，沒有就不占一列。
         facts.extend(
             [
-                ("網域名稱", &net.domain_name),
-                ("裝置名稱", &net.device_name),
-                ("服務提供者", &net.provider),
+                (t!(perf::label::domain_name), &net.domain_name),
+                (t!(perf::label::device_name), &net.device_name),
+                (t!(perf::label::provider), &net.provider),
             ]
             .into_iter()
             .filter(|(_, value)| value.get().is_some())
@@ -1594,19 +1861,29 @@ impl Main {
         );
         facts.extend([
             fact("SSID", &net.ssid, text, colors),
-            fact("DNS 名稱", &net.dns_name, text, colors),
-            fact("IPv4 位址", &net.ipv4, text, colors),
-            fact("IPv6 位址", &net.ipv6, text, colors),
-            fact("訊號強度", &net.signal_percent, |v| format!("{v}%"), colors),
+            fact(t!(perf::label::dns_name), &net.dns_name, text, colors),
+            fact(t!(perf::label::ipv4), &net.ipv4, text, colors),
+            fact(t!(perf::label::ipv6), &net.ipv6, text, colors),
+            fact(
+                t!(perf::label::signal),
+                &net.signal_percent,
+                |v| format!("{v}%"),
+                colors,
+            ),
         ]);
         let panel = self
-            .panel("網路", net.adapter.to_string().into(), colors, cx)
-            .child(self.caption("輸送量", net.name.to_string(), colors))
+            .panel(
+                t!(perf::device::network),
+                net.adapter.to_string().into(),
+                colors,
+                cx,
+            )
+            .child(self.caption(t!(perf::chart::throughput), net.name.to_string(), colors))
             .child(div().h(px(self.graph_height(1.))).child(graph))
             .child(self.axis(colors))
             .child(numbers(stats));
         // IPv6 位址很長，欄位要寬。
-        (panel, specs(facts, 380.))
+        (panel, specs(facts, t!(perf::width::net_specs_column)))
     }
 
     /// 單一引擎圖上方的引擎名稱；按了換看哪一個。
@@ -1659,7 +1936,7 @@ impl Main {
     ) -> (Div, Div) {
         let color = if npu { colors.npu } else { colors.gpu };
         let model = match unit.link {
-            Some(link) => format!("{}（連結 {link}）", unit.model),
+            Some(link) => t!(perf::value::linked(&unit.model, link)),
             None => unit.model.to_string(),
         };
         let mut panel = self.panel(if npu { "NPU" } else { "GPU" }, model.into(), colors, cx);
@@ -1690,7 +1967,7 @@ impl Main {
         };
         for (slot, (name, now, id)) in unit.engines.iter().skip(first).take(count).enumerate() {
             let lines = vec![Line::new(
-                "使用率",
+                t!(perf::label::usage),
                 color,
                 true,
                 Metric::Accelerator(npu, i, AcceleratorMetric::Engine(*id)),
@@ -1709,12 +1986,12 @@ impl Main {
         let memory_slot = unit.engines.len().max(8);
         let memory = [
             (
-                "專屬記憶體使用量",
+                t!(perf::label::dedicated_usage),
                 unit.dedicated_total,
                 AcceleratorMetric::Dedicated,
             ),
             (
-                "共用記憶體使用量",
+                t!(perf::label::shared_usage),
                 unit.shared_total,
                 AcceleratorMetric::Shared,
             ),
@@ -1726,7 +2003,7 @@ impl Main {
             };
             let total_gb = (*total as f64 / format::GIB) as f32;
             let lines = vec![Line::new(
-                "使用量",
+                t!(perf::label::used),
                 color,
                 true,
                 Metric::Accelerator(npu, i, metric),
@@ -1759,13 +2036,28 @@ impl Main {
         let size = |v: &u64| format::bytes(*v);
         let text = |v: &tm_core::Text| v.to_string();
         let stats = vec![
-            stat("使用率", &unit.utilization, |v| percent_text(*v), colors),
-            stat("專屬記憶體", &unit.dedicated_used, size, colors),
-            stat("共用記憶體", &unit.shared_used, size, colors),
             stat(
-                "溫度",
+                t!(perf::label::usage),
+                &unit.utilization,
+                |v| percent_text(*v),
+                colors,
+            ),
+            stat(
+                t!(perf::label::dedicated_memory),
+                &unit.dedicated_used,
+                size,
+                colors,
+            ),
+            stat(
+                t!(perf::label::shared_memory),
+                &unit.shared_used,
+                size,
+                colors,
+            ),
+            stat(
+                t!(perf::label::temperature),
                 &if unit.asleep {
-                    Reading::Value(ASLEEP.to_owned())
+                    Reading::Value(t!(perf::value::asleep).to_owned())
                 } else {
                     unit.temperature_c.map(|v| format!("{v:.0} °C"))
                 },
@@ -1774,14 +2066,34 @@ impl Main {
             ),
         ];
         let facts = vec![
-            fact("驅動程式版本", &unit.driver_version, text, colors),
-            fact("驅動程式日期", &unit.driver_date, text, colors),
-            fact("DirectX 版本", &unit.directx, text, colors),
-            fact("實體位置", &unit.location, text, colors),
-            fact("硬體保留記憶體", &unit.reserved_memory, size, colors),
+            fact(
+                t!(perf::label::driver_version),
+                &unit.driver_version,
+                text,
+                colors,
+            ),
+            fact(
+                t!(perf::label::driver_date),
+                &unit.driver_date,
+                text,
+                colors,
+            ),
+            fact(
+                t!(perf::label::directx_version),
+                &unit.directx,
+                text,
+                colors,
+            ),
+            fact(t!(perf::label::location), &unit.location, text, colors),
+            fact(
+                t!(perf::label::reserved_memory),
+                &unit.reserved_memory,
+                size,
+                colors,
+            ),
         ];
         let panel = panel.child(self.axis(colors)).child(numbers(stats));
-        (panel, specs(facts, 300.))
+        (panel, specs(facts, t!(perf::width::gpu_specs_column)))
     }
 
     /// 往回看：點住的那一刻最忙的程式。
@@ -1812,7 +2124,7 @@ impl Main {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{ago}最忙的程式")),
+                    .child(t!(perf::picked::busiest(&ago))),
             )
             .child(self.picked_buttons(self.shown_history().at(picked).is_some(), colors, cx));
         let device = self.perf.device;
@@ -1824,7 +2136,7 @@ impl Main {
                         div()
                             .id("picked-no-data")
                             .test_support()
-                            .child("那一刻沒有資料（超過 30 分鐘，或當時電腦在睡眠、暫停更新）"),
+                            .child(t!(perf::picked::no_data)),
                     )
                     .into_any_element(),
             );
@@ -1840,7 +2152,7 @@ impl Main {
             let Some(list) = list.filter(|l| !l.is_empty()) else {
                 let text = match list {
                     Some(_) => none.to_owned(),
-                    None => format!("{DASH}（那一刻讀不到各程式的數字）"),
+                    None => t!(perf::picked::unreadable(DASH)),
                 };
                 return column.child(div().id("picked-none").test_support().child(text));
             };
@@ -1857,26 +2169,31 @@ impl Main {
         };
         let columns = match device {
             Device::Disk(_) => vec![column(
-                "讀寫最多的程式（所有磁碟）",
+                t!(perf::picked::top_disk),
                 point.busy_disk.as_deref(),
                 format::disk_rate,
-                "那一刻沒有程式在讀寫磁碟。",
+                t!(perf::picked::no_disk_then),
             )],
             Device::Network(_) => vec![column(
-                "收送最多的程式（所有介面卡）",
+                t!(perf::picked::top_network),
                 point.busy_network.as_deref(),
                 format::network_rate,
-                "那一刻沒有程式在用網路。",
+                t!(perf::picked::no_network_then),
             )],
             Device::Gpu(_) => vec![column(
-                "GPU 最忙的程式",
+                t!(perf::picked::top_gpu),
                 point.busy_gpu.as_deref(),
                 format::percent,
-                "那一刻沒有程式在用 GPU。",
+                t!(perf::picked::no_gpu_then),
             )],
             _ => vec![
                 column("CPU", Some(&point.busy_cpu), format::percent, DASH),
-                column("記憶體", Some(&point.busy_memory), format::megabytes, DASH),
+                column(
+                    t!(perf::device::memory),
+                    Some(&point.busy_memory),
+                    format::megabytes,
+                    DASH,
+                ),
             ],
         };
         Some(
@@ -1891,12 +2208,13 @@ impl Main {
         let mut items = Vec::new();
         if self.perf.device == Device::Cpu {
             items.extend([
-                Item::new("將圖表變更為：整體使用率", Command::Logical(false))
+                Item::new(t!(perf::menu::chart_overall), Command::Logical(false))
                     .checked(!self.perf.logical && !self.perf.numa),
-                Item::new("將圖表變更為：邏輯處理器", Command::Logical(true))
+                Item::new(t!(perf::menu::chart_logical), Command::Logical(true))
                     .checked(self.perf.logical),
-                Item::new("將圖表變更為：NUMA 節點", Command::Numa).checked(self.perf.numa),
-                Item::new("顯示核心次數", Command::KernelTime).checked(self.perf.kernel),
+                Item::new(t!(perf::menu::chart_numa), Command::Numa).checked(self.perf.numa),
+                Item::new(t!(perf::menu::kernel_times), Command::KernelTime)
+                    .checked(self.perf.kernel),
                 Item::Separator,
             ]);
         }
@@ -1908,32 +2226,44 @@ impl Main {
                 self.settings.gpu_single_engine
             };
             items.extend([
-                Item::new("將圖表變更為：單一引擎", Command::SingleEngine(npu, true))
-                    .checked(single),
-                Item::new("將圖表變更為：多個引擎", Command::SingleEngine(npu, false))
-                    .checked(!single),
+                Item::new(
+                    t!(perf::menu::single_engine),
+                    Command::SingleEngine(npu, true),
+                )
+                .checked(single),
+                Item::new(
+                    t!(perf::menu::multiple_engines),
+                    Command::SingleEngine(npu, false),
+                )
+                .checked(!single),
                 Item::Separator,
             ]);
         }
         items.extend(self.devices().into_iter().map(|(name, device)| {
-            Item::new(format!("檢視：{name}"), Command::Device(device))
+            Item::new(t!(perf::menu::view_device(&name)), Command::Device(device))
                 .checked(self.perf.device == device)
         }));
         items.push(Item::Separator);
         if matches!(self.perf.device, Device::Network(_)) {
-            items.push(Item::new("檢視網路詳細資料", Command::NetworkDetails));
+            items.push(Item::new(
+                t!(perf::menu::network_details),
+                Command::NetworkDetails,
+            ));
         }
         items.extend(self.show_hidden_item());
-        items.push(Item::new("圖形摘要檢視", Command::Summary(Summary::Graph)));
-        items.push(Item::new("小視窗", Command::MiniOpen));
+        items.push(Item::new(
+            t!(perf::menu::graph_summary),
+            Command::Summary(Summary::Graph),
+        ));
+        items.push(Item::new(t!(perf::menu::mini_view), Command::MiniOpen));
         items.push(Item::new(super::POWER_ITEM, Command::PowerRequests));
-        items.push(Item::new("複製", Command::CopyPerformance).keys("Ctrl+C"));
+        items.push(Item::new(t!(perf::menu::copy), Command::CopyPerformance).keys("Ctrl+C"));
         items
     }
 
     fn show_hidden_item(&self) -> Option<Item<Command>> {
         (!self.settings.hidden_devices.is_empty())
-            .then(|| Item::new("顯示隱藏的裝置", Command::ShowHiddenDevices))
+            .then(|| Item::new(t!(perf::menu::show_hidden), Command::ShowHiddenDevices))
     }
 
     /// 可以看的裝置：(名稱, 哪一個)。
@@ -1957,7 +2287,7 @@ impl Main {
             return rows;
         };
         if disk.asleep {
-            rows = rows.child(line(ASLEEP));
+            rows = rows.child(line(t!(perf::value::asleep)));
         }
         for volume in &disk.volumes {
             let used = 1. - volume.free as f32 / volume.total.max(1) as f32;
@@ -2165,9 +2495,10 @@ impl Main {
         let visible = self.visible_devices();
         let at = visible.iter().position(|d| d.1 == device);
         let mut items = vec![
-            Item::new("隱藏", Command::HideDevice(device)).enabled(visible.len() > 1),
-            Item::new("上移", Command::MoveDevice(device, -1)).enabled(at.is_some_and(|i| i > 0)),
-            Item::new("下移", Command::MoveDevice(device, 1))
+            Item::new(t!(perf::menu::hide), Command::HideDevice(device)).enabled(visible.len() > 1),
+            Item::new(t!(perf::menu::move_up), Command::MoveDevice(device, -1))
+                .enabled(at.is_some_and(|i| i > 0)),
+            Item::new(t!(perf::menu::move_down), Command::MoveDevice(device, 1))
                 .enabled(at.is_some_and(|i| i + 1 < visible.len())),
             Item::Separator,
         ];
@@ -2179,7 +2510,7 @@ impl Main {
         let perf = &self.snapshot.perf;
         let mut devices = vec![
             ("CPU".to_owned(), Device::Cpu),
-            ("記憶體".to_owned(), Device::Memory),
+            (t!(perf::device::memory).to_owned(), Device::Memory),
         ];
         devices.extend(
             perf.disks
@@ -2203,7 +2534,7 @@ impl Main {
                 .map(|d| (d.name.to_string(), Device::Npu(d.adapter_id))),
         );
         if perf.battery.is_some() {
-            devices.push(("電池".to_owned(), Device::Battery));
+            devices.push((t!(perf::device::battery).to_owned(), Device::Battery));
         }
         devices
     }
@@ -2235,19 +2566,22 @@ impl Main {
 
     fn sidebar_menu(&self) -> Vec<Item<Command>> {
         let label = if self.settings.hide_graphs {
-            "顯示圖表"
+            t!(perf::menu::show_graphs)
         } else {
-            "隱藏圖表"
+            t!(perf::menu::hide_graphs)
         };
         let mut items = vec![
             Item::new(label, Command::Graphs),
-            Item::new("摘要檢視", self.summary_command(Summary::List))
-                .checked(self.perf.summary == Summary::List),
+            Item::new(
+                t!(perf::menu::summary_view),
+                self.summary_command(Summary::List),
+            )
+            .checked(self.perf.summary == Summary::List),
         ];
         items.extend(self.show_hidden_item());
         items.extend([
             Item::Separator,
-            Item::new("複製", Command::CopyPerformance).keys("Ctrl+C"),
+            Item::new(t!(perf::menu::copy), Command::CopyPerformance).keys("Ctrl+C"),
         ]);
         items
     }
@@ -2257,7 +2591,7 @@ impl Main {
         let perf = &self.snapshot.perf;
         let hw = &self.snapshot.hardware;
         let size = |v: &u64| format::bytes(*v);
-        let rate = |v: &u64| format!("{}/秒", format::bytes(*v));
+        let rate = |v: &u64| t!(perf::value::per_second(&format::bytes(*v)));
         let bits = |v: &u64| format::network_rate(*v as f64);
         let percent = |v: &f32| percent_text(*v);
         let text = |v: &tm_core::Text| v.to_string();
@@ -2267,61 +2601,95 @@ impl Main {
             Device::Cpu => {
                 let cpu = &perf.cpu;
                 add("CPU", hw.cpu_name.to_string());
-                add("使用率", cpu.total.text(percent));
-                add("速度", cpu.speed_ghz.text(|v| format!("{v:.2} GHz")));
-                add("封裝功耗", cpu.package_watts.text(|v| watts_text(*v)));
-                add("效能上限", cpu.performance_limit.text(percent));
-                add("處理程序", cpu.processes.text(u32::to_string));
-                add("執行緒", cpu.threads.text(u32::to_string));
-                add("控制代碼", cpu.handles.text(u32::to_string));
-                add("運作時間", cpu.uptime_seconds.text(|v| format::uptime(*v)));
-                add("基本速度", hw.base_ghz.text(|v| format!("{v:.2} GHz")));
-                add("插槽", hw.sockets.text(u32::to_string));
-                add("核心數目", hw.cores.text(u32::to_string));
-                add("邏輯處理器", hw.logical.to_string());
+                add(t!(perf::label::usage), cpu.total.text(percent));
+                add(
+                    t!(perf::label::speed),
+                    cpu.speed_ghz.text(|v| format!("{v:.2} GHz")),
+                );
+                add(
+                    t!(perf::label::package_power),
+                    cpu.package_watts.text(|v| watts_text(*v)),
+                );
+                add(
+                    t!(perf::label::performance_limit),
+                    cpu.performance_limit.text(percent),
+                );
+                add(
+                    t!(perf::label::processes),
+                    cpu.processes.text(u32::to_string),
+                );
+                add(t!(perf::label::threads), cpu.threads.text(u32::to_string));
+                add(t!(perf::label::handles), cpu.handles.text(u32::to_string));
+                add(
+                    t!(perf::label::uptime),
+                    cpu.uptime_seconds.text(|v| format::uptime(*v)),
+                );
+                add(
+                    t!(perf::label::base_speed),
+                    hw.base_ghz.text(|v| format!("{v:.2} GHz")),
+                );
+                add(t!(perf::label::sockets), hw.sockets.text(u32::to_string));
+                add(t!(perf::label::cores), hw.cores.text(u32::to_string));
+                add(t!(perf::label::logical_processors), hw.logical.to_string());
             }
             Device::Memory => {
                 let memory = &perf.memory;
-                add("記憶體", format::bytes(hw.memory_total));
-                add("使用中", memory.in_use.text(size));
-                add("已壓縮", memory.compressed.text(size));
-                add("可用", memory.available.text(size));
-                add("已認可", memory.committed.text(size));
-                add("已快取", memory.cached.text(size));
-                add("分頁集區", memory.paged_pool.text(size));
-                add("非分頁集區", memory.nonpaged_pool.text(size));
-                add("速度", hw.memory_speed_mts.text(|v| format!("{v} MT/s")));
-                add("硬體保留", hw.memory_reserved.text(size));
+                add(t!(perf::device::memory), format::bytes(hw.memory_total));
+                add(t!(perf::label::in_use), memory.in_use.text(size));
+                add(t!(perf::label::compressed), memory.compressed.text(size));
+                add(t!(perf::label::available), memory.available.text(size));
+                add(t!(perf::label::committed), memory.committed.text(size));
+                add(t!(perf::label::cached), memory.cached.text(size));
+                add(t!(perf::label::paged_pool), memory.paged_pool.text(size));
+                add(
+                    t!(perf::label::nonpaged_pool),
+                    memory.nonpaged_pool.text(size),
+                );
+                add(
+                    t!(perf::label::speed),
+                    hw.memory_speed_mts.text(|v| format!("{v} MT/s")),
+                );
+                add(
+                    t!(perf::label::hardware_reserved),
+                    hw.memory_reserved.text(size),
+                );
             }
             Device::Disk(i) => {
                 if let Some(disk) = perf.disks.iter().find(|d| d.disk_number == i) {
                     add(&disk.name, disk.model.to_string());
-                    add("啟用時間", disk.active.text(percent));
+                    add(t!(perf::label::active_time), disk.active.text(percent));
                     add(
-                        "平均回應時間",
-                        disk.response_ms.text(|v| format!("{v:.1} 毫秒")),
+                        t!(perf::label::response_time),
+                        disk.response_ms
+                            .text(|v| t!(perf::value::milliseconds(f64::from(*v)))),
                     );
-                    add("讀取速度", disk.read.text(rate));
-                    add("寫入速度", disk.write.text(rate));
-                    add("容量", disk.capacity.text(size));
-                    add("類型", disk.kind.text(text));
-                    add("溫度", disk.temperature_c.text(|t| format!("{t:.0}°C")));
+                    add(t!(perf::label::read_speed), disk.read.text(rate));
+                    add(t!(perf::label::write_speed), disk.write.text(rate));
+                    add(t!(perf::label::capacity), disk.capacity.text(size));
+                    add(t!(perf::label::kind), disk.kind.text(text));
+                    add(
+                        t!(perf::label::temperature),
+                        disk.temperature_c.text(|t| format!("{t:.0}°C")),
+                    );
                     if disk.asleep {
-                        add("狀態", ASLEEP.to_owned());
+                        add(t!(perf::label::status), t!(perf::value::asleep).to_owned());
                     }
                     for volume in &disk.volumes {
-                        add("剩餘空間", space_text(volume));
+                        add(t!(perf::label::free_space), space_text(volume));
                     }
                 }
             }
             Device::Network(i) => {
                 if let Some(net) = perf.networks.iter().find(|d| d.interface_id == i) {
                     add(&net.name, net.adapter.to_string());
-                    add("傳送", net.send_bps.text(bits));
-                    add("接收", net.receive_bps.text(bits));
-                    add("連線類型", net.connection_type.text(text));
-                    add("IPv4 位址", net.ipv4.text(text));
-                    add("IPv6 位址", net.ipv6.text(text));
+                    add(t!(perf::label::send), net.send_bps.text(bits));
+                    add(t!(perf::label::receive), net.receive_bps.text(bits));
+                    add(
+                        t!(perf::label::connection_type),
+                        coded(&net.connection_type).text(text),
+                    );
+                    add(t!(perf::label::ipv4), net.ipv4.text(text));
+                    add(t!(perf::label::ipv6), net.ipv6.text(text));
                 }
             }
             Device::Gpu(i) | Device::Npu(i) => {
@@ -2332,20 +2700,44 @@ impl Main {
                 };
                 if let Some(unit) = list.iter().find(|d| d.adapter_id == i) {
                     add(&unit.name, unit.model.to_string());
-                    add("使用率", unit.utilization.text(percent));
-                    add("專屬記憶體", unit.dedicated_used.text(size));
-                    add("共用記憶體", unit.shared_used.text(size));
-                    add("驅動程式版本", unit.driver_version.text(text));
+                    add(t!(perf::label::usage), unit.utilization.text(percent));
+                    add(
+                        t!(perf::label::dedicated_memory),
+                        unit.dedicated_used.text(size),
+                    );
+                    add(t!(perf::label::shared_memory), unit.shared_used.text(size));
+                    add(
+                        t!(perf::label::driver_version),
+                        unit.driver_version.text(text),
+                    );
                 }
             }
             Device::Battery => {
                 if let Some(battery) = &perf.battery {
-                    add("電量", battery.percent.text(|v| percent_text(*v)));
-                    add("剩餘時間", remaining_text(battery));
-                    add("充放電", battery.watts.text(|v| watts_flow(*v)));
-                    add("設計容量", battery.designed_mwh.text(|v| watt_hours(*v)));
-                    add("目前充滿容量", battery.full_mwh.text(|v| watt_hours(*v)));
-                    add("循環次數", battery.cycles.text(ToString::to_string));
+                    add(
+                        t!(perf::label::charge_level),
+                        battery.percent.text(|v| percent_text(*v)),
+                    );
+                    add(
+                        t!(perf::label::time_remaining),
+                        remaining_text(battery, false),
+                    );
+                    add(
+                        t!(perf::label::power_flow),
+                        battery.watts.text(|v| watts_flow(*v)),
+                    );
+                    add(
+                        t!(perf::label::design_capacity),
+                        battery.designed_mwh.text(|v| watt_hours(*v)),
+                    );
+                    add(
+                        t!(perf::label::full_capacity),
+                        battery.full_mwh.text(|v| watt_hours(*v)),
+                    );
+                    add(
+                        t!(perf::label::cycle_count),
+                        battery.cycles.text(ToString::to_string),
+                    );
                 }
             }
         }
@@ -2364,70 +2756,84 @@ impl Main {
             let mut row = |label, value: &dyn Fn(&NetworkDetails) -> String| {
                 rows.push((label, networks.iter().map(|n| value(&n.details)).collect()));
             };
-            row("網路使用率", &|d| share(d.utilization));
-            row("連結速度", &|d| {
+            row(t!(perf::net::utilization), &|d| share(d.utilization));
+            row(t!(perf::net::link_speed), &|d| {
                 d.link_bps.text(|v| format::network_rate(*v as f64))
             });
-            row("狀態", &|d| {
-                d.state
-                    .text(|v| if *v { "已連線" } else { "未連線" }.to_owned())
+            row(t!(perf::net::state), &|d| {
+                d.state.text(|v| {
+                    if *v {
+                        t!(perf::value::connected)
+                    } else {
+                        t!(perf::value::not_connected)
+                    }
+                    .to_owned()
+                })
             });
-            row("已傳送位元組輸送量", &|d| {
+            row(t!(perf::net::sent_throughput), &|d| {
                 share(d.bytes.sent_throughput)
             });
-            row("已接收位元組輸送量", &|d| {
+            row(t!(perf::net::received_throughput), &|d| {
                 share(d.bytes.received_throughput)
             });
-            row("合計位元組輸送量", &|d| {
+            row(t!(perf::net::total_throughput), &|d| {
                 share(both_share(
                     d.bytes.sent_throughput,
                     d.bytes.received_throughput,
                 ))
             });
-            row("已傳送位元組", &|d| size(d.bytes.sent));
-            row("已接收位元組", &|d| size(d.bytes.received));
-            row("位元組", &|d| size(both(d.bytes.sent, d.bytes.received)));
-            row("每個間隔所傳送位元組數目", &|d| {
+            row(t!(perf::net::bytes_sent), &|d| size(d.bytes.sent));
+            row(t!(perf::net::bytes_received), &|d| size(d.bytes.received));
+            row(t!(perf::net::bytes_total), &|d| {
+                size(both(d.bytes.sent, d.bytes.received))
+            });
+            row(t!(perf::net::sent_per_interval), &|d| {
                 size(d.bytes.sent_per_interval)
             });
-            row("每個間隔所接收位元組數目", &|d| {
+            row(t!(perf::net::received_per_interval), &|d| {
                 size(d.bytes.received_per_interval)
             });
-            row("每個間隔的合計位元組數目", &|d| {
+            row(t!(perf::net::total_per_interval), &|d| {
                 size(both(
                     d.bytes.sent_per_interval,
                     d.bytes.received_per_interval,
                 ))
             });
-            row("傳送單點傳播", &|d| size(d.unicast.sent));
-            row("每個間隔所傳送單點傳播數目", &|d| {
+            row(t!(perf::net::unicast_sent), &|d| size(d.unicast.sent));
+            row(t!(perf::net::unicast_sent_per_interval), &|d| {
                 size(d.unicast.sent_per_interval)
             });
-            row("收到單點傳播", &|d| size(d.unicast.received));
-            row("每個間隔所收到單點傳播數目", &|d| {
+            row(t!(perf::net::unicast_received), &|d| {
+                size(d.unicast.received)
+            });
+            row(t!(perf::net::unicast_received_per_interval), &|d| {
                 size(d.unicast.received_per_interval)
             });
-            row("合計單點傳播", &|d| {
+            row(t!(perf::net::unicast_total), &|d| {
                 size(both(d.unicast.sent, d.unicast.received))
             });
-            row("每個間隔的合計單點傳播數目", &|d| {
+            row(t!(perf::net::unicast_total_per_interval), &|d| {
                 size(both(
                     d.unicast.sent_per_interval,
                     d.unicast.received_per_interval,
                 ))
             });
-            row("傳送非單點傳播", &|d| size(d.non_unicast.sent));
-            row("每個間隔所傳送非單點傳播數目", &|d| {
+            row(t!(perf::net::non_unicast_sent), &|d| {
+                size(d.non_unicast.sent)
+            });
+            row(t!(perf::net::non_unicast_sent_per_interval), &|d| {
                 size(d.non_unicast.sent_per_interval)
             });
-            row("接收非單點傳播", &|d| size(d.non_unicast.received));
-            row("每個間隔所接收非單點傳播數目", &|d| {
+            row(t!(perf::net::non_unicast_received), &|d| {
+                size(d.non_unicast.received)
+            });
+            row(t!(perf::net::non_unicast_received_per_interval), &|d| {
                 size(d.non_unicast.received_per_interval)
             });
-            row("合計非單點傳播", &|d| {
+            row(t!(perf::net::non_unicast_total), &|d| {
                 size(both(d.non_unicast.sent, d.non_unicast.received))
             });
-            row("每個間隔的合計非單點傳播數目", &|d| {
+            row(t!(perf::net::non_unicast_total_per_interval), &|d| {
                 size(both(
                     d.non_unicast.sent_per_interval,
                     d.non_unicast.received_per_interval,
@@ -2442,7 +2848,12 @@ impl Main {
                 .border_b_1()
                 .border_color(colors.grid)
                 .when(head, |this| this.font_weight(FontWeight::SEMIBOLD))
-                .child(div().w(px(230.)).flex_shrink_0().child(label));
+                .child(
+                    div()
+                        .w(px(t!(perf::width::net_table_label)))
+                        .flex_shrink_0()
+                        .child(label),
+                );
             for value in values {
                 row = row.child(
                     div()
@@ -2476,9 +2887,9 @@ impl Main {
                 div()
                     .flex()
                     .justify_between()
-                    .child(div().text_size(px(20.)).child("網路詳細資料"))
+                    .child(div().text_size(px(20.)).child(t!(perf::net::title)))
                     .child(
-                        segment("net-close", "關閉", false, colors)
+                        segment("net-close", t!(perf::net::close), false, colors)
                             .test_support()
                             .on_click(
                                 cx.listener(|m, _, w, cx| m.run(Command::NetworkDetails, w, cx)),
@@ -2486,7 +2897,7 @@ impl Main {
                     ),
             )
             .child(line_of(
-                "屬性".to_owned(),
+                t!(perf::net::property).to_owned(),
                 networks.iter().map(|n| n.name.to_string()).collect(),
                 true,
             ))
@@ -2536,8 +2947,13 @@ impl Main {
         };
         let series = match device {
             Device::Network(i) => vec![
-                series_of("接收", color, true, metric),
-                series_of("傳送", colors.disk, false, Metric::NetSend(i)),
+                series_of(t!(perf::label::receive), color, true, metric),
+                series_of(
+                    t!(perf::label::send),
+                    colors.disk,
+                    false,
+                    Metric::NetSend(i),
+                ),
             ],
             _ => vec![series_of(&name, color, true, metric)],
         };
@@ -2571,19 +2987,32 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.perf.height = f32::from(window.viewport_size().height);
-        let view = tool_button("view", IconName::LayoutList, "檢視", true, colors)
-            .test_support()
-            .on_click(cx.listener(|m, event: &ClickEvent, w, cx| {
-                let items = m.graph_menu();
-                m.open_menu(event.position(), items, w, cx);
-            }))
-            .into_any_element();
+        // 窄而且字長（英文）時命令按鈕只留圖示，停上去看名稱。
+        let icons = f32::from(window.viewport_size().width) - self.nav_width(window)
+            < t!(perf::width::icon_only_below);
+        let view = tool_button(
+            "view",
+            IconName::LayoutList,
+            if icons { "" } else { t!(perf::menu::view) },
+            true,
+            colors,
+        )
+        .when(icons, |this| {
+            this.gap(px(0.)).tooltip(tip(t!(perf::menu::view)))
+        })
+        .test_support()
+        .on_click(cx.listener(|m, event: &ClickEvent, w, cx| {
+            let items = m.graph_menu();
+            m.open_menu(event.position(), items, w, cx);
+        }))
+        .into_any_element();
         let button = |id: &'static str,
                       name: IconName,
                       label: &'static str,
                       command: Command,
                       cx: &mut Context<Self>| {
-            tool_button(id, name, label, true, colors)
+            tool_button(id, name, if icons { "" } else { label }, true, colors)
+                .when(icons, |this| this.gap(px(0.)).tooltip(tip(label)))
                 .test_support()
                 .on_click(cx.listener(move |m, _, w, cx| m.run(command.clone(), w, cx)))
                 .into_any_element()
@@ -2592,22 +3021,28 @@ impl Main {
             button(
                 "run-new",
                 IconName::SquarePlus,
-                "執行新工作",
+                t!(perf::menu::run_new_task),
                 Command::RunNew,
                 cx,
             ),
-            button("copy", IconName::Copy, "複製", Command::CopyPerformance, cx),
+            button(
+                "copy",
+                IconName::Copy,
+                t!(perf::menu::copy),
+                Command::CopyPerformance,
+                cx,
+            ),
             button(
                 "resmon",
                 IconName::ExternalLink,
-                "資源監視器",
+                t!(perf::menu::resource_monitor),
                 Command::Do(vec![Action::Open(Tool::ResourceMonitor)]),
                 cx,
             ),
             button(
                 "net-details",
                 IconName::Table,
-                "網路詳細資料",
+                t!(perf::menu::network_details_button),
                 Command::NetworkDetails,
                 cx,
             ),
@@ -2718,7 +3153,7 @@ impl Main {
 /// 「C: 剩 409.0／共 920.6 GB」。
 fn space_text(volume: &tm_core::Volume) -> String {
     if volume.locked {
-        return format!("{} 已鎖定", volume.letter);
+        return t!(perf::value::volume_locked(&volume.letter));
     }
     let free = format::bytes(volume.free);
     let total = format::bytes(volume.total);
@@ -2727,15 +3162,21 @@ fn space_text(volume: &tm_core::Volume) -> String {
         .rsplit_once(' ')
         .and_then(|(_, unit)| free.strip_suffix(unit))
         .map_or(free.as_str(), str::trim_end);
-    format!("{} 剩 {free}／共 {total}", volume.letter)
+    t!(perf::value::volume_space(&volume.letter, free, &total))
 }
-
-/// 休眠的硬碟不去叫醒它，空間是上次查到的。
-const ASLEEP: &str = "休眠中";
 
 /// 裝置小卡片一列放幾張。
 fn card_columns(width: f32) -> usize {
-    ((width - 22.) / (TILE_WIDTH + 10.)).floor().max(2.) as usize
+    let tile = match i18n::lang() {
+        i18n::Lang::Zh => TILE_WIDTH,
+        i18n::Lang::En => TILE_WIDTH_EN,
+    };
+    ((width - 22.) / (tile + 10.)).floor().max(2.) as usize
+}
+
+/// 快照裡存代號的值換成目前語言。
+fn coded(reading: &Reading<tm_core::Text>) -> Reading<tm_core::Text> {
+    reading.as_ref().map(|value| i18n::code_text(value).into())
 }
 
 /// 點住那一刻的清單：（名稱, 數字）。畫面與匯出用同一份。

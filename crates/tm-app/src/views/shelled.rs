@@ -3,6 +3,7 @@
 use gpui_kit::*;
 use tm_core::hotkey::Hotkey;
 use tm_core::settings::TrayIcon;
+use tm_core::t;
 use tm_win::tray::{Event, tooltip};
 
 use super::mini::MiniKind;
@@ -166,7 +167,7 @@ impl Main {
         }
         self.hotkey_problem = problem;
         if let Some(problem) = &self.hotkey_problem {
-            self.notice = Some(format!("快捷鍵沒有生效：{problem}").into());
+            self.notice = Some(t!(app::shelled::hotkey_failed(problem)).into());
             cx.notify();
         }
     }
@@ -187,10 +188,7 @@ impl Main {
             return;
         }
         if self.shell.is_some() && !self.owns_tray {
-            self.hotkey_problem = Some(
-                "快捷鍵由另一個工作管理員 TM 視窗負責，幾秒後由它換上；換不上時那個視窗會說原因。"
-                    .into(),
-            );
+            self.hotkey_problem = Some(t!(app::shelled::hotkey_owned_elsewhere).into());
         }
         self.settings.hotkey = wanted.map(|h| h.to_string());
         self.save(cx);

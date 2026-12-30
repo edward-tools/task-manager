@@ -77,7 +77,11 @@ fn role_helper() {
     let sources = tm_admin::Sources {
         boot: folder.join("boot"),
     };
-    let code = tm_admin::run(&args, |_| Arc::new(FakePc), sources);
+    let idle = match std::env::var("TM_IDLE_MS") {
+        Ok(ms) => tm_admin::Idle::new(Duration::from_millis(ms.parse().unwrap()), Instant::now),
+        Err(_) => Default::default(),
+    };
+    let code = tm_admin::run_until_idle(&args, |_| Arc::new(FakePc), sources, idle);
     std::process::exit(code);
 }
 
@@ -369,4 +373,66 @@ fn exits_when_the_program_that_started_it_is_killed() {
         assert!(started.elapsed() < WAIT, "小程式還活著");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// 閒置很快就到期的小程式。
+struct Impatient(PathBuf);
+
+impl Launcher for Impatient {
+    fn launch(&self, arguments: &str) -> Result<Helper> {
+        let mut command = helper_command(arguments, &self.0);
+        command.env("TM_IDLE_MS", "400");
+        Helper::from_child(command.spawn().unwrap())
+    }
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < WAIT, "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn an_idle_helper_leaves_and_what_it_read_stays() {
+    let folder = folder("idle");
+    let state = SharedState::new(None);
+    let actions = WinActions::with(
+        Arc::new(WindowsPlatform::default()),
+        AdminClient::new(Box::new(Impatient(folder.clone()))),
+        state.clone(),
+        folder.join("none.exe"),
+    );
+    let load = || actions.perform(Action::LoadElevatedData).wait();
+    assert_eq!(load(), Ok(Done::ElevatedDataLoaded));
+    let first = actions.helper_pid().unwrap();
+    until("小程式沒有自己結束", || {
+        actions.helper_pid().is_none()
+    });
+    // 開機紀錄是這次開機的固定資料：留著，不用為了同樣的數字再按一次。
+    assert!(actions.elevated_status().loaded);
+    // 下次要用時照原本的流程再啟動一個。
+    assert_eq!(load(), Ok(Done::ElevatedDataLoaded));
+    assert_ne!(actions.helper_pid(), Some(first));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_helper_about_to_expire_is_replaced_instead_of_asked() {
+    let ahead = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let clock = ahead.clone();
+    let client =
+        client(&std::env::temp_dir()).with_clock(move || Instant::now() + *clock.lock().unwrap());
+    let ping = || client.call(&Command_::Ping, Instant::now()).unwrap();
+    ping();
+    let first = client.helper_pid().unwrap();
+    ping();
+    assert_eq!(client.helper_pid(), Some(first));
+    *ahead.lock().unwrap() = Duration::from_secs(280);
+    ping();
+    assert_eq!(client.helper_pid(), Some(first));
+    *ahead.lock().unwrap() = Duration::from_secs(280) + Duration::from_secs(290);
+    ping();
+    assert_ne!(client.helper_pid(), Some(first));
 }

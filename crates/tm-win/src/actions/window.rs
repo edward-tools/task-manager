@@ -83,7 +83,7 @@ fn show(window: HWND, command: SHOW_WINDOW_CMD) -> Result<()> {
     Err(if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
         ActionError::Denied
     } else {
-        ActionError::Failed("Windows 沒有接受這個視窗操作".to_owned())
+        ActionError::failed(|| tm_core::t!(win::window::rejected).to_owned())
     })
 }
 
@@ -96,7 +96,9 @@ pub fn apply(key: ProcessKey, op: WindowOp) -> Result<Done> {
     }
     let windows = windows_of(key.pid);
     let Some(&top) = windows.first() else {
-        return Err(ActionError::Failed("這個程式沒有視窗".to_owned()));
+        return Err(ActionError::failed(|| {
+            tm_core::t!(win::window::no_window).to_owned()
+        }));
     };
     match op {
         WindowOp::Minimize => {
@@ -112,7 +114,9 @@ pub fn apply(key: ProcessKey, op: WindowOp) -> Result<Done> {
             }
             // SAFETY: 使用者剛在我們的視窗按的，有前景權。
             if !unsafe { SetForegroundWindow(top) }.as_bool() {
-                return Err(ActionError::Failed("Windows 不讓切換到這個視窗".to_owned()));
+                return Err(ActionError::failed(|| {
+                    tm_core::t!(win::window::no_switch).to_owned()
+                }));
             }
         }
     }

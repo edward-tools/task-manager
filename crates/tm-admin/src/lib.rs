@@ -7,12 +7,14 @@ pub mod startup_info;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tm_core::action::*;
 use tm_core::admin::*;
 use tm_core::elevated::{ElevatedData, NetworkCounter};
+use tm_core::i18n::{self, Localized};
 use tm_core::{ProcessKey, StartupScope, StartupSource};
-use tm_win::actions::dump::{DUMPER_UNOPENED, Dumper, Running};
+use tm_win::actions::dump::{Dumper, Running, dumper_unopened};
 use tm_win::actions::execute;
 use tm_win::actions::platform::{Platform, WindowsPlatform};
 use tm_win::actions::proc;
@@ -73,7 +75,7 @@ impl Default for Sources {
 }
 
 fn elevated_data(sources: &Sources, user_sid: Option<&str>) -> ElevatedData {
-    let user_sid = user_sid.ok_or_else(|| UNKNOWN_USER.to_owned());
+    let user_sid = user_sid.ok_or_else(|| Localized::new(|| unknown_user().to_owned()));
     ElevatedData {
         boot: user_sid.and_then(|sid| startup_info::read(&sources.boot, sid)),
         network: network(),
@@ -92,6 +94,58 @@ fn network() -> Vec<NetworkCounter> {
         .collect()
 }
 
+/// 閒置多久了。有要求在處理、或有傾印在寫，都不算閒置。
+pub struct Idle {
+    limit: Duration,
+    clock: Box<dyn Fn() -> Instant + Send>,
+    since: Instant,
+    busy: bool,
+}
+
+impl Idle {
+    pub fn new(limit: Duration, clock: impl Fn() -> Instant + Send + 'static) -> Self {
+        let since = clock();
+        Self {
+            limit,
+            clock: Box::new(clock),
+            since,
+            busy: false,
+        }
+    }
+
+    /// 收到一則要求。
+    fn begin(&mut self) {
+        self.busy = true;
+    }
+
+    /// 回覆送出去了：從現在開始算。
+    fn end(&mut self) {
+        self.busy = false;
+        self.since = (self.clock)();
+    }
+
+    /// `working`：還有背景工作（傾印）。
+    fn expired(&mut self, working: bool) -> bool {
+        let now = (self.clock)();
+        if self.busy || working {
+            self.since = now;
+            return false;
+        }
+        now.saturating_duration_since(self.since) >= self.limit
+    }
+
+    /// 多久看一次。
+    fn check_every(&self) -> Duration {
+        (self.limit / 20).clamp(Duration::from_millis(20), Duration::from_secs(5))
+    }
+}
+
+impl Default for Idle {
+    fn default() -> Self {
+        Self::new(tm_core::admin::IDLE, Instant::now)
+    }
+}
+
 #[derive(Default)]
 struct Dumps {
     running: HashMap<u32, Running>,
@@ -105,6 +159,8 @@ struct Server {
     user_sid: Option<String>,
     dumper: Option<Dumper>,
     dumps: Arc<Mutex<Dumps>>,
+    /// 對方明講要兩種語言（[`Command::Bilingual`]）。
+    bilingual: bool,
 }
 
 fn lock(dumps: &Mutex<Dumps>) -> std::sync::MutexGuard<'_, Dumps> {
@@ -130,7 +186,7 @@ impl Server {
                 let dumper = self
                     .dumper
                     .as_ref()
-                    .ok_or_else(|| ActionError::Failed(DUMPER_UNOPENED.to_owned()))?;
+                    .ok_or_else(|| ActionError::failed(|| dumper_unopened().to_owned()))?;
                 let running = dumper.start(key, &path)?;
                 let mut dumps = lock(&self.dumps);
                 dumps.next += 1;
@@ -140,10 +196,9 @@ impl Server {
             }
             Command::DumpPoll { job } => {
                 let mut dumps = lock(&self.dumps);
-                let running = dumps
-                    .running
-                    .get_mut(&job)
-                    .ok_or_else(|| ActionError::Failed("沒有這個傾印工作".to_owned()))?;
+                let running = dumps.running.get_mut(&job).ok_or_else(|| {
+                    ActionError::failed(|| tm_core::t!(win::admin::no_dump_job).to_owned())
+                })?;
                 let result = running.poll();
                 let written = running.written();
                 if result.is_some() {
@@ -164,9 +219,9 @@ impl Server {
             Command::Startup { ref source, .. }
                 if self.user_sid.is_none() && current_users(source) =>
             {
-                Err(ActionError::Failed(format!(
-                    "{UNKNOWN_USER}，沒有改他的啟動項目"
-                )))
+                Err(ActionError::failed(|| {
+                    tm_core::t!(win::admin::startup_untouched(unknown_user()))
+                }))
             }
             other => execute::command(&self.platform, other),
         }
@@ -176,9 +231,16 @@ impl Server {
 /// 一則請求的回應。看不懂的一律拒絕，不做任何事。
 fn answer(server: &mut Server, request: &[u8]) -> Vec<u8> {
     let response = match serde_json::from_slice::<Command>(request) {
+        Ok(Command::Bilingual) => {
+            server.bilingual = true;
+            Ok(Reply::Done(Done::Ok))
+        }
         Ok(command) => server.handle(command),
-        Err(_) => Err(ActionError::Failed("不認得的指令".to_owned())),
+        Err(_) => Err(ActionError::failed(|| {
+            tm_core::t!(win::admin::bad_command).to_owned()
+        })),
     };
+    let _wire = i18n::wire_both(server.bilingual);
     serde_json::to_vec(&response).unwrap_or_default()
 }
 
@@ -199,7 +261,9 @@ fn parent_sid(parent: &Handle, pid: u32) -> Option<String> {
 }
 
 /// 認不出原本登入的人時，跟「目前使用者」有關的事不能做。
-const UNKNOWN_USER: &str = "認不出原本登入的使用者";
+fn unknown_user() -> &'static str {
+    tm_core::t!(win::admin::unknown_user)
+}
 
 fn current_users(source: &StartupSource) -> bool {
     match source {
@@ -212,6 +276,16 @@ fn current_users(source: &StartupSource) -> bool {
 
 /// `platform` 由呼叫端給（正式＝真的，測試＝假的）；參數是原本登入者的 SID。
 pub fn run(args: &Args, platform: impl FnOnce(&str) -> Arc<dyn Platform>, sources: Sources) -> i32 {
+    run_until_idle(args, platform, sources, Idle::default())
+}
+
+/// 同 [`run`]，閒置的期限與時鐘由呼叫端給。
+pub fn run_until_idle(
+    args: &Args,
+    platform: impl FnOnce(&str) -> Arc<dyn Platform>,
+    sources: Sources,
+    idle: Idle,
+) -> i32 {
     let key = ProcessKey {
         pid: args.parent,
         created: args.parent_created,
@@ -256,10 +330,29 @@ pub fn run(args: &Args, platform: impl FnOnce(&str) -> Arc<dyn Platform>, source
         user_sid,
         dumper,
         dumps: dumps.clone(),
+        bilingual: false,
     };
+    let every = idle.check_every();
+    let idle = Arc::new(Mutex::new(idle));
+    let (watched, jobs) = (idle.clone(), dumps.clone());
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(every);
+            // 結束時握著鎖：不會剛好有要求開始做。
+            let mut idle = watched.lock().unwrap_or_else(PoisonError::into_inner);
+            let working = !lock(&jobs).running.is_empty();
+            if idle.expired(working) {
+                std::process::exit(exit::OK);
+            }
+        }
+    });
+    let note = |step: fn(&mut Idle)| step(&mut idle.lock().unwrap_or_else(PoisonError::into_inner));
     while let Ok(request) = pipe::read_frame(&mut connection) {
+        note(Idle::begin);
         let response = answer(&mut server, &request);
-        if pipe::write_frame(&mut connection, &response).is_err() {
+        let sent = pipe::write_frame(&mut connection, &response);
+        note(Idle::end);
+        if sent.is_err() {
             break;
         }
     }
@@ -284,6 +377,33 @@ pub fn real_platform(user_sid: &str) -> Arc<dyn Platform> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_counts_only_while_nothing_is_being_done() {
+        let start = Instant::now();
+        let passed = Arc::new(Mutex::new(Duration::ZERO));
+        let clock = passed.clone();
+        let mut idle = Idle::new(tm_core::admin::IDLE, move || start + *clock.lock().unwrap());
+        let at = |seconds| *passed.lock().unwrap() = Duration::from_secs(seconds);
+        at(299);
+        assert!(!idle.expired(false));
+        at(300);
+        assert!(idle.expired(false));
+        // 要求做很久：做的時候不算，做完重新起算。
+        idle.begin();
+        at(2_000);
+        assert!(!idle.expired(false));
+        idle.end();
+        at(2_299);
+        assert!(!idle.expired(false));
+        // 傾印還在寫。
+        at(5_000);
+        assert!(!idle.expired(true));
+        at(5_299);
+        assert!(!idle.expired(false));
+        at(5_300);
+        assert!(idle.expired(false));
+    }
 
     #[test]
     fn another_admin_account_still_targets_the_original_user() {
@@ -317,8 +437,6 @@ mod tests {
         (folder, path)
     }
 
-    const DUMPER_REPLACED: &str = tm_win::actions::dump::DUMPER_REPLACED;
-
     /// 傾印指令在核對不符時直接回那句話，不啟動任何東西。
     #[test]
     fn dump_start_refuses_a_replaced_dumper() {
@@ -331,6 +449,7 @@ mod tests {
             user_sid: None,
             dumper: Dumper::remember(&path),
             dumps: Arc::default(),
+            bilingual: false,
         };
         std::fs::write(&path, b"new").unwrap();
         let output = folder.join("out.dmp");
@@ -342,7 +461,7 @@ mod tests {
             path: output.to_string_lossy().into_owned(),
         });
         assert!(
-            matches!(&answer, Err(ActionError::Failed(m)) if m == DUMPER_REPLACED),
+            matches!(&answer, Err(ActionError::Failed(m)) if &**m == tm_win::actions::dump::dumper_replaced()),
             "{answer:?}"
         );
         assert!(!output.exists() && lock(&server.dumps).running.is_empty());
@@ -425,6 +544,7 @@ mod tests {
             user_sid: None,
             dumper: None,
             dumps: Arc::default(),
+            bilingual: false,
         };
         assert!(matches!(
             server.handle(Command::Ping),
@@ -441,11 +561,11 @@ mod tests {
             enable: false,
         });
         assert!(
-            matches!(&refused, Err(ActionError::Failed(m)) if m.contains(UNKNOWN_USER)),
+            matches!(&refused, Err(ActionError::Failed(m)) if m.contains(unknown_user())),
             "{refused:?}"
         );
         let data = elevated_data(&server.sources, None);
-        assert!(data.boot.is_err_and(|e| e == UNKNOWN_USER));
+        assert!(data.boot.is_err_and(|e| &*e == unknown_user()));
     }
 
     #[test]
@@ -459,5 +579,69 @@ mod tests {
         );
         assert_eq!(parse("--parent 5 --parent-created 9"), None);
         assert_eq!(parse(&format!("{good} --run cmd")), None);
+    }
+
+    /// 1.1.2 的型別（`Failed` 與開機紀錄的錯誤都是一個字串）。
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    enum OldError {
+        Gone,
+        Replaced,
+        NeedsAdmin,
+        Cancelled,
+        Denied,
+        Unsupported,
+        Failed(String),
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    struct OldData {
+        boot: Result<tm_core::elevated::BootRecord, String>,
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    enum OldReply {
+        ElevatedData(Box<OldData>),
+    }
+
+    /// 舊版 `tm` 不送 `Bilingual`：拿到的跟以前一樣；新版送了才帶兩種。
+    #[test]
+    fn an_old_caller_gets_the_old_format() {
+        let mut server = Server {
+            platform: Arc::new(WindowsPlatform::default()),
+            sources: Sources {
+                boot: "none".into(),
+            },
+            user_sid: None,
+            dumper: None,
+            dumps: Arc::default(),
+            bilingual: false,
+        };
+        let poll = serde_json::to_vec(&Command::DumpPoll { job: 7 }).unwrap();
+        let data = serde_json::to_vec(&Command::ElevatedData).unwrap();
+
+        let old: Result<OldReply, OldError> =
+            serde_json::from_slice(&answer(&mut server, &poll)).unwrap();
+        assert_eq!(
+            old.unwrap_err(),
+            OldError::Failed("沒有這個傾印工作".into())
+        );
+        let old: Result<OldReply, OldError> =
+            serde_json::from_slice(&answer(&mut server, &data)).unwrap();
+        let Ok(OldReply::ElevatedData(found)) = old else {
+            panic!("{old:?}");
+        };
+        assert_eq!(found.boot.unwrap_err(), "認不出原本登入的使用者");
+
+        // 新版呼叫端也讀得懂純字串（舊的小程式回的）。
+        let plain: Response = serde_json::from_slice(&answer(&mut server, &poll)).unwrap();
+        assert!(matches!(plain, Err(ActionError::Failed(m)) if m.en == m.zh));
+
+        let asked = serde_json::to_vec(&Command::Bilingual).unwrap();
+        answer(&mut server, &asked);
+        let both: Response = serde_json::from_slice(&answer(&mut server, &poll)).unwrap();
+        assert!(matches!(
+            both,
+            Err(ActionError::Failed(m)) if m.zh == "沒有這個傾印工作" && m.en != m.zh
+        ));
     }
 }

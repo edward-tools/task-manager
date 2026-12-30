@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Localized;
 use crate::model::{Priority, ProcessInfo, ProcessKey, StartupSource};
 use crate::origin::{OriginFacts, OriginQuery, ServiceEvent};
 
@@ -29,19 +30,26 @@ pub enum ActionError {
     /// 提了權也不行：受保護的程式、系統自己擋的。
     Denied,
     Unsupported,
-    Failed(String),
+    /// 兩種語言都帶著：AI 的回覆要中文、畫面照使用者的語言。
+    Failed(Localized),
 }
 
 impl ActionError {
+    /// 兩種語言各組一次（`text` 裡用 `t!`）。
+    pub fn failed(text: impl Fn() -> String) -> Self {
+        Self::Failed(Localized::new(text))
+    }
+
+    /// 照目前語言。
     pub fn message(&self) -> String {
         match self {
-            Self::Gone => "這個程式已經結束".to_owned(),
-            Self::Replaced => "這個程式已經結束，同一個 PID 現在是別的程式，沒有動它".to_owned(),
-            Self::NeedsAdmin => "需要系統管理員權限".to_owned(),
-            Self::Cancelled => "已取消".to_owned(),
-            Self::Denied => "Windows 不允許".to_owned(),
-            Self::Unsupported => "目前還不能做這個動作".to_owned(),
-            Self::Failed(why) => why.clone(),
+            Self::Gone => crate::t!(core::action::gone).to_owned(),
+            Self::Replaced => crate::t!(core::action::replaced).to_owned(),
+            Self::NeedsAdmin => crate::t!(core::action::needs_admin).to_owned(),
+            Self::Cancelled => crate::t!(core::action::cancelled).to_owned(),
+            Self::Denied => crate::t!(core::action::denied).to_owned(),
+            Self::Unsupported => crate::t!(core::action::unsupported).to_owned(),
+            Self::Failed(why) => why.to_string(),
         }
     }
 }
@@ -117,7 +125,7 @@ fn finish<T>(shared: &Shared<T>, value: Result<T, ActionError>) {
 }
 
 fn interrupted() -> ActionError {
-    ActionError::Failed("動作中斷了，沒有結果".to_owned())
+    ActionError::failed(|| crate::t!(core::action::interrupted).to_owned())
 }
 
 impl<T> Completer<T> {
@@ -442,11 +450,15 @@ pub trait Actions: Send + Sync {
     fn wait_chain(&self, key: ProcessKey) -> Pending<Vec<WaitThread>>;
     /// 「這是怎麼啟動的」要系統查的部分（只讀）。
     fn origin(&self, _: OriginQuery) -> Pending<OriginFacts> {
-        Pending::ready(Err(ActionError::Failed("不支援".to_owned())))
+        Pending::ready(Err(ActionError::failed(|| {
+            crate::t!(core::action::not_supported).to_owned()
+        })))
     }
     /// 這個服務最近的停止與當掉；`None`＝事件記錄讀不到。
     fn service_events(&self, _name: &str, _display: &str) -> Pending<Option<Vec<ServiceEvent>>> {
-        Pending::ready(Err(ActionError::Failed("不支援".to_owned())))
+        Pending::ready(Err(ActionError::failed(|| {
+            crate::t!(core::action::not_supported).to_owned()
+        })))
     }
     /// 誰讓電腦不能睡眠：`powercfg /requests` 的輸出（需要系統管理員）。
     fn power_requests(&self) -> Pending<String>;
@@ -508,46 +520,49 @@ fn warn(title: String, body: &str, confirm: &'static str, default_cancel: bool) 
 /// 這個動作要不要先跳確認框。`target` 是被操作的程式（有的話）。
 /// 「套用效率模式前先詢問我」關掉時，畫面自己略過效率模式那一個。
 pub fn warning(action: &Action, target: Option<&ProcessInfo>) -> Option<Warning> {
-    let name = target.map_or_else(|| "這個程式".to_owned(), |i| i.display_name().into_owned());
+    let name = target.map_or_else(
+        || crate::t!(core::action::this_program).to_owned(),
+        |i| crate::i18n::relabel_program(&i.display_name()).into_owned(),
+    );
     let critical = target.is_some_and(is_system_critical);
     match action {
         Action::EndProcess { .. } | Action::Restart { .. } if critical => warn(
-            format!("要結束系統處理程序「{name}」嗎？"),
-            "結束這個處理程序會造成 Windows 無法使用或關機，未儲存的資料會遺失。",
-            "結束",
+            crate::t!(core::action::end_critical_title(&name)),
+            crate::t!(core::action::end_critical_body),
+            crate::t!(core::action::end),
             true,
         ),
         Action::EndTree { .. } => warn(
-            format!("要結束「{name}」的處理程序樹狀目錄嗎？"),
-            "開啟中的程式與它啟動的所有程式都會結束，未儲存的資料會遺失。",
-            "結束處理程序樹狀目錄",
+            crate::t!(core::action::end_tree_title(&name)),
+            crate::t!(core::action::end_tree_body),
+            crate::t!(core::action::end_tree),
             true,
         ),
         Action::SetPriority {
             priority: Priority::Realtime,
             ..
         } => warn(
-            format!("要把「{name}」設為即時優先順序嗎？"),
-            "即時優先順序可能讓整台電腦沒有回應。",
-            "變更優先順序",
+            crate::t!(core::action::realtime_title(&name)),
+            crate::t!(core::action::realtime_body),
+            crate::t!(core::action::change_priority),
             true,
         ),
         Action::SetPriority { .. } => warn(
-            format!("要變更「{name}」的優先順序嗎？"),
-            "變更某些處理程序的優先順序可能造成系統不穩定。",
-            "變更優先順序",
+            crate::t!(core::action::priority_title(&name)),
+            crate::t!(core::action::priority_body),
+            crate::t!(core::action::change_priority),
             critical,
         ),
         Action::SetEfficiency { on: true, .. } => warn(
-            format!("要對「{name}」套用效率模式嗎？"),
-            "效率模式會降低處理程序優先順序並減少耗電，某些程式可能因此不穩定。",
-            "開啟效率模式",
+            crate::t!(core::action::efficiency_title(&name)),
+            crate::t!(core::action::efficiency_body),
+            crate::t!(core::action::turn_on_efficiency),
             critical,
         ),
         Action::SetUacVirtualization { .. } => warn(
-            format!("要變更「{name}」的 UAC 模擬嗎？"),
-            "變更 UAC 模擬可能讓程式無法正常運作。",
-            "變更",
+            crate::t!(core::action::uac_title(&name)),
+            crate::t!(core::action::uac_body),
+            crate::t!(core::action::change),
             true,
         ),
         Action::Session {
@@ -555,9 +570,9 @@ pub fn warning(action: &Action, target: Option<&ProcessInfo>) -> Option<Warning>
             op: SessionOp::Logoff,
             ..
         } => warn(
-            format!("要登出 {user} 嗎？"),
-            "這個使用者未儲存的資料會遺失。",
-            "登出使用者",
+            crate::t!(core::action::sign_off_title(user)),
+            crate::t!(core::action::sign_off_body),
+            crate::t!(core::action::sign_off_user),
             true,
         ),
         Action::Session {
@@ -565,9 +580,9 @@ pub fn warning(action: &Action, target: Option<&ProcessInfo>) -> Option<Warning>
             op: SessionOp::Disconnect,
             ..
         } => warn(
-            format!("要中斷 {user} 的連線嗎？"),
-            "中斷連線後，對方的程式會繼續執行。",
-            "中斷連線使用者",
+            crate::t!(core::action::disconnect_title(user)),
+            crate::t!(core::action::disconnect_body),
+            crate::t!(core::action::disconnect_user),
             false,
         ),
         _ => None,

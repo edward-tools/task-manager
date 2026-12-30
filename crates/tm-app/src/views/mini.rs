@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use tm_core::t;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
@@ -11,7 +12,7 @@ use gpui_kit::*;
 use tm_core::format;
 use tm_core::history::Trace;
 use tm_core::reading::{DASH, sum_known};
-use tm_core::settings::{MINI_ITEMS, WindowPlace};
+use tm_core::settings::{WindowPlace, mini_items};
 
 use super::performance::Summary;
 use super::{Command, Main};
@@ -91,7 +92,7 @@ impl Main {
         let series =
             |read: &dyn Fn(&Trace) -> Option<f32>| self.shown_history().series(60_000, read);
         let text = |v: Option<f32>| v.map_or_else(|| DASH.to_owned(), percent);
-        MINI_ITEMS
+        mini_items()
             .iter()
             .filter(|(id, _)| !self.settings.mini.hidden.iter().any(|h| h == id))
             .map(|&(id, label)| {
@@ -169,8 +170,8 @@ impl Main {
     /// 指標以外可以加的兩段：（代號, 名稱, 有沒有開）。
     pub(super) fn mini_extras(&self) -> [(&'static str, &'static str, bool); 2] {
         [
-            ("top", "最忙的 3 個程式", self.settings.mini.top),
-            ("pinned", "釘住的程式", self.settings.mini.pinned),
+            ("top", t!(app::mini::top), self.settings.mini.top),
+            ("pinned", t!(app::mini::pinned), self.settings.mini.pinned),
         ]
     }
 
@@ -178,14 +179,14 @@ impl Main {
     fn mini_programs(&self) -> Vec<Section> {
         let mut sections = Vec::new();
         if self.settings.mini.top {
-            sections.push(("top", "最忙的程式", self.busiest_lines(3)));
+            sections.push(("top", t!(app::mini::busiest), self.busiest_lines(3)));
         }
         if self.settings.mini.pinned {
             let mut lines = self.pinned_lines();
             if lines.is_empty() {
-                lines.push(("還沒有釘住的程式".to_owned(), String::new()));
+                lines.push((t!(app::mini::nothing_pinned).to_owned(), String::new()));
             }
-            sections.push(("pinned", "釘住的程式", lines));
+            sections.push(("pinned", t!(app::mini::pinned), lines));
         }
         sections
     }
@@ -220,7 +221,7 @@ impl Main {
         let mut items = Vec::new();
         match kind {
             MiniKind::Panel => {
-                items.extend(MINI_ITEMS.iter().map(|&(id, label)| {
+                items.extend(mini_items().iter().map(|&(id, label)| {
                     let shown = !self.settings.mini.hidden.iter().any(|h| h == id);
                     Item::new(label, Command::MiniItem(id)).checked(shown)
                 }));
@@ -231,18 +232,22 @@ impl Main {
             MiniKind::Graph => {
                 let device = self.perf.device;
                 items.extend(self.devices().into_iter().map(|(name, d)| {
-                    Item::new(format!("檢視：{name}"), Command::Device(d)).checked(device == d)
+                    Item::new(t!(app::mini::view_item(&name)), Command::Device(d))
+                        .checked(device == d)
                 }));
             }
         }
         items.push(Item::Separator);
-        items.push(Item::new("最上層顯示", Command::MiniPin).checked(!self.settings.mini.unpinned));
+        items.push(
+            Item::new(t!(app::mini::on_top), Command::MiniPin)
+                .checked(!self.settings.mini.unpinned),
+        );
         items.push(match kind {
-            MiniKind::Panel => Item::new("開啟主視窗", Command::OpenMain),
-            MiniKind::Graph => Item::new("回到完整畫面", Command::Summary(Summary::Off)),
+            MiniKind::Panel => Item::new(t!(app::mini::open_main), Command::OpenMain),
+            MiniKind::Graph => Item::new(t!(app::mini::full_view), Command::Summary(Summary::Off)),
         });
         if kind == MiniKind::Panel {
-            items.push(Item::new("關閉小視窗", Command::MiniClose));
+            items.push(Item::new(t!(app::mini::close_mini), Command::MiniClose));
         }
         items
     }
@@ -308,7 +313,7 @@ impl Main {
             focus: false,
             is_minimizable: false,
             titlebar: Some(TitlebarOptions {
-                title: Some("工作管理員 TM 小視窗".into()),
+                title: Some(t!(app::mini::window_title).into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -347,7 +352,7 @@ impl Main {
                     }
                     _ => {
                         main.mini_gone(cx);
-                        main.notice = Some("小視窗開不起來".into());
+                        main.notice = Some(t!(app::mini::cannot_open).into());
                     }
                 });
             })
@@ -512,7 +517,7 @@ impl Mini {
         .detach();
         cx.observe_window_bounds(window, |this, window, cx| this.bounds_changed(window, cx))
             .detach();
-        window.set_window_title("工作管理員 TM 小視窗");
+        window.set_window_title(t!(app::mini::window_title));
         Self {
             main,
             kind,
@@ -665,8 +670,8 @@ impl Render for Mini {
             };
             let graph = (kind == MiniKind::Graph).then(|| main.summary_spec(colors));
             let title = graph.as_ref().map_or_else(
-                || "工作管理員 TM".to_owned(),
-                |g| format!("{}　{}", g.0, g.1),
+                || t!(app::mini::title).to_owned(),
+                |g| t!(app::mini::graph_title(&g.0, &g.1)),
             );
             let items = self.menu.map(|_| main.mini_menu(kind));
             (title, pinned, rows, programs, graph.map(|g| g.2), items)
@@ -686,15 +691,21 @@ impl Render for Mini {
                     .text_color(colors.muted),
             )
             .child(
-                self.button("mini-pin", IconName::Pin, "最上層顯示", pinned, colors)
-                    .test_support()
-                    .on_click(cx.listener(|m, _, _, cx| m.send(Command::MiniPin, cx))),
+                self.button(
+                    "mini-pin",
+                    IconName::Pin,
+                    t!(app::mini::on_top),
+                    pinned,
+                    colors,
+                )
+                .test_support()
+                .on_click(cx.listener(|m, _, _, cx| m.send(Command::MiniPin, cx))),
             )
             .child(
                 self.button(
                     "mini-open",
                     IconName::Maximize2,
-                    "回到主視窗",
+                    t!(app::mini::back_to_main),
                     false,
                     colors,
                 )
@@ -708,9 +719,15 @@ impl Render for Mini {
                 })),
             )
             .child(
-                self.button("mini-close", IconName::X, "關閉", false, colors)
-                    .test_support()
-                    .on_click(cx.listener(|m, _, _, cx| m.send(Command::MiniClose, cx))),
+                self.button(
+                    "mini-close",
+                    IconName::X,
+                    t!(app::mini::close),
+                    false,
+                    colors,
+                )
+                .test_support()
+                .on_click(cx.listener(|m, _, _, cx| m.send(Command::MiniClose, cx))),
             );
         let body = match graph {
             Some(mut spec) => {
@@ -832,7 +849,11 @@ impl Render for Mini {
                     }
                 }
                 list.when(empty, |this| {
-                    this.child(div().text_color(colors.muted).child("按右鍵選要看哪些項目"))
+                    this.child(
+                        div()
+                            .text_color(colors.muted)
+                            .child(t!(app::mini::right_click_hint)),
+                    )
                 })
             }
         };

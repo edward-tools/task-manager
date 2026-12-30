@@ -1,0 +1,104 @@
+# 推到 main 與每個 PR：排版、clippy、測試。只讀原始碼，不用任何金鑰。
+# 刻意不用 pull_request_target：陌生人的 PR 只拿得到唯讀的權限。
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # 跟 release.yml 用同一版，要升就兩邊一起改。
+  RUSTUP_TOOLCHAIN: 1.101.0
+  CARGO_INCREMENTAL: 0
+  # 不留偵錯資訊，快取才不會太大；偵錯版的檢查（debug_assertions）照樣開著。
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Windows 版 git 預設會把換行改成 CRLF；測試與打包要用原始碼本來的內容。
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rustfmt,clippy
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            tools/mkmsi/target
+          key: ci-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'tools/mkmsi/Cargo.lock') }}
+          restore-keys: ci-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-
+
+      - name: Format
+        run: |
+          cargo fmt --all --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo fmt --manifest-path tools/mkmsi/Cargo.toml --check
+
+      - name: License page matches Cargo.lock
+        run: ./tools/licenses.ps1 -Check
+
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --manifest-path tools/mkmsi/Cargo.toml --all-targets --locked -- -D warnings
+
+      # 標 #[ignore] 的（要 GPU、要等兩分鐘的真視窗、要查系統服務等）本來就不跑。
+      # 下面另外略過兩個，因為 GitHub 的機器不保證有登入中的桌面：
+      #   icon_comes_back_and_goes_away_and_nothing_leaks  要工作列的系統匣
+      #   explorer_really_starts_our_own_script            要檔案總管（explorer.exe）幫忙開程式
+      # 另外，GitHub 的 Windows 機器本身就是系統管理員（沒有 UAC），
+      # 幾個「一般權限時」的測試會自己提早結束，等於沒測到；這些要在一般電腦上跑。
+      # 失敗的測試直接列在頁面上，不用登入也看得到原因。
+      - name: Test
+        run: |
+          cargo test --workspace --locked --no-fail-fast -- --skip icon_comes_back_and_goes_away_and_nothing_leaks --skip explorer_really_starts_our_own_script 2>&1 | Tee-Object -FilePath target/test.log
+          $code = $LASTEXITCODE
+          $name = $null; $text = @()
+          foreach ($line in (Get-Content target/test.log) + '---- end ----') {
+              if ($line -match '^---- (.+?) (stdout )?----$') {
+                  if ($name) { "::error title=$name::" + (($text | Select-Object -First 25) -join '%0A') }
+                  $name = $Matches[1]; $text = @()
+              } elseif ($line -eq 'failures:') {
+                  if ($name) { "::error title=$name::" + (($text | Select-Object -First 25) -join '%0A') }
+                  $name = $null
+              } elseif ($name) { $text += $line.Replace('%', '%25') }
+          }
+          exit $code
+
+      - name: Test the installer builder
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path tools/mkmsi/Cargo.toml --locked --no-fail-fast
+
+      # 上面略過的兩個照樣跑一次，只看結果、不擋。
+      - name: Desktop tests, tray (informational)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: cargo test -p tm-win --locked --test tray
+
+      - name: Desktop tests, Explorer (informational)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: cargo test -p tm-win --locked --lib explorer_really_starts_our_own_script

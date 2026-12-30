@@ -1,20 +1,25 @@
 """手冊截圖用：示範模式做不出「電腦關機」與「顯示卡休眠中」兩個畫面，畫面上的
 安裝位置與設定資料夾也會是開發機的真實路徑。
 
-把原始碼複製到 target/tmp/patched-src（工作區的 crates/ 不動），只改示範資料：
-顯示卡改成休眠中的獨立顯示卡、長時間圖套一份假的開關機事件、路徑改成一般安裝的樣子、版號寫成手冊那一版，
-編出
-target/manual-shots/tm-patched.exe。這個執行檔只拿來截圖。
+把原始碼複製到 target/tmp/patched-src（工作區的 crates/ 不動），只改示範資料與視窗位置：
+視窗一律開在所有螢幕外、不啟用、沒有工作列按鈕與系統匣圖示，時間到自己結束；
+顯示卡改成休眠中的獨立顯示卡、長時間圖套一份假的開關機事件、路徑改成一般安裝的樣子、版號寫成手冊那一版。
+編出 target/manual-shots/tm-patched.exe。這個執行檔只拿來截圖。
+
+用法：python tools/manual-patched-exe.py [--source <原始碼根目錄>]
 """
 import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "target" / "tmp" / "patched-src"
-MANUAL_VERSION = "1.1.2"
+MANUAL_VERSION = re.search(
+    r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8"), re.M
+)[1]
 
 
 def patch(path, old, new):
@@ -23,14 +28,102 @@ def patch(path, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
+def offscreen(src):
+    """截圖不能出現在使用者的畫面上：視窗移到螢幕外、不啟用、不上工作列。"""
+    app = src / "crates" / "tm-app" / "src"
+    patch(app / "lib.rs", """                ..TitleBar::window_options()
+            };
+""", """                ..TitleBar::window_options()
+            };
+            let mut window_options = window_options;
+            window_options.kind = WindowKind::PopUp;
+            window_options.focus = false;
+            window_options.show = false;
+            let life = std::env::var("TM_LIFETIME").ok().and_then(|v| v.parse().ok());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(life.unwrap_or(150)));
+                std::process::exit(3);
+            });
+""")
+    patch(app / "lib.rs", "                        attach_tray(&mut main, folder.as_deref(), window, cx);\n",
+          "                        let _ = &folder;\n                        tm_win::window::keep_on_screen(native);\n")
+    patch(app / "views" / "mini.rs", "            focus: false,\n            is_minimizable: false,\n",
+          "            focus: false,\n            show: false,\n            kind: WindowKind::PopUp,\n"
+          "            is_minimizable: false,\n")
+    # 沒有顯示過的視窗不會套用建立時給的大小：小視窗自己再設一次。
+    patch(app / "views" / "mini.rs",
+          "                    tm_win::window::keep_on_screen(native);\n                    if pinned {\n",
+          "                    tm_win::window::keep_on_screen(native);\n"
+          "                    tm_win::window::shot_size(\n"
+          "                        native,\n"
+          "                        f32::from(bounds.size.width),\n"
+          "                        f32::from(bounds.size.height),\n"
+          "                    );\n"
+          "                    if pinned {\n")
+    window = src / "crates" / "tm-win" / "src" / "window.rs"
+    window.write_text(window.read_text(encoding="utf-8") + """
+pub fn shot_size(window: isize, width: f32, height: f32) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDpiForWindow(window: isize) -> u32;
+    }
+    // SAFETY: 只查詢與調整自己的視窗。
+    unsafe {
+        let scale = GetDpiForWindow(window) as f32 / 96.0;
+        let _ = SetWindowPos(
+            handle(window),
+            None,
+            0,
+            0,
+            (width * scale) as i32,
+            (height * scale) as i32,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+""", encoding="utf-8", newline="\n")
+    # keep_on_screen 改成反過來：放到螢幕外（不改大小），順便顯示出來。
+    patch(src / "crates" / "tm-win" / "src" / "window.rs",
+          "pub fn keep_on_screen(window: isize) {\n    let window = handle(window);\n",
+          """pub fn keep_on_screen(window: isize) {
+    let window = handle(window);
+    // SAFETY: 只移動自己的視窗。
+    let _ = unsafe {
+        SetWindowPos(
+            window,
+            Some(HWND_NOTOPMOST),
+            20_000,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_SHOWWINDOW,
+        )
+    };
+    if !window.is_invalid() {
+        return;
+    }
+""")
+
+
+def sample_ai(src):
+    """示範資料不開 AI 管道；畫面照實際使用時的樣子寫。"""
+    ai = src / "crates" / "tm-app" / "src" / "views" / "ai.rs"
+    patch(ai, "AiState::Unavailable => t!(app::ai::demo),", "AiState::Unavailable => t!(app::ai::serving),")
+    patch(ai, "AiState::Unavailable => t!(app::ai::unavailable_text).to_owned(),",
+          "AiState::Unavailable => t!(app::ai::serving_text).to_owned(),")
+    patch(ai, "if lang == Lang::En && program_dir.join(GUIDE[0]).join(GUIDE_EN).is_file() {",
+          "if lang == Lang::En && !program_dir.as_os_str().is_empty() {")
+
+
 def main():
+    source = Path(sys.argv[sys.argv.index("--source") + 1]) if "--source" in sys.argv else ROOT
     shutil.rmtree(SRC, ignore_errors=True)
     SRC.mkdir(parents=True)
     for name in ("Cargo.toml", "Cargo.lock"):
-        shutil.copy2(ROOT / name, SRC / name)
+        shutil.copy2(source / name, SRC / name)
     for name in (".cargo", "assets", "crates", "third_party", "agent", "docs"):
-        if (ROOT / name).is_dir():
-            shutil.copytree(ROOT / name, SRC / name)
+        if (source / name).is_dir():
+            shutil.copytree(source / name, SRC / name)
 
     # 版號出版時才改；截圖裡的「關於」要先寫手冊那一版。
     for name, pattern in (("Cargo.toml", r'(?m)^(version = ")[^"]+(")'),
@@ -40,6 +133,9 @@ def main():
         text, count = re.subn(pattern, rf"\g<1>{MANUAL_VERSION}\g<2>", text)
         assert count, name
         path.write_text(text, encoding="utf-8", newline="\n")
+
+    offscreen(SRC)
+    sample_ai(SRC)
 
     demo = SRC / "crates" / "tm-app" / "src" / "demo.rs"
     patch(demo, "integrated: Reading::Value(gpu),", "integrated: Reading::Value(false),")
@@ -72,21 +168,14 @@ def main():
           'program_dir: PathBuf::from(r"C:\\Users\\demo\\AppData\\Local\\Programs\\TaskManagerTm"),')
     patch(views / "about.rs", "|folder| folder.display().to_string(),",
           '|_| r"C:\\Users\\demo\\AppData\\Local\\TaskManagerTm".to_owned(),')
-    view = SRC / "crates" / "tm-app" / "src" / "views" / "longview.rs"
-    patch(view, "                timeline.apply_power(tm_win::power_log::read());\n            }\n",
-          """                timeline.apply_power(tm_win::power_log::read());
-            } else {
-                use tm_core::timeline::{Power, PowerLog};
-                let hour = 3_600_000;
-                timeline.apply_power(&PowerLog {
-                    since_ms: Some(now - 48 * hour),
-                    events: vec![
-                        (now - 8 * hour, Power::Down),
-                        (now - 5 * hour, Power::Boot { fast: false }),
-                    ],
-                });
-            }
-""")
+    # 示範資料沒有開關機紀錄：換成一份假的。
+    patch(views / "longview.rs", "if real {\n                timeline.apply_power(power());\n            }\n",
+          "let _ = (real, power);\n            timeline.apply_power(&{\n"
+          "                use tm_core::timeline::{Power, PowerLog};\n                let hour = 3_600_000;\n"
+          "                PowerLog {\n                    since_ms: Some(now - 48 * hour),\n"
+          "                    events: vec![\n                        (now - 8 * hour, Power::Down),\n"
+          "                        (now - 5 * hour, Power::Boot { fast: false }),\n"
+          "                    ],\n                }\n            });\n")
 
     env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target" / "tmp" / "patched-target"))
     cargo = shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo.exe")

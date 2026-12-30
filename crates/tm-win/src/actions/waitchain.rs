@@ -13,32 +13,32 @@ use crate::sys::from_wide;
 
 fn kind(value: i32) -> &'static str {
     match value {
-        1 => "重要區段",
-        2 => "傳送訊息",
+        1 => tm_core::t!(win::chain::critical_section),
+        2 => tm_core::t!(win::chain::send_message),
         3 => "Mutex",
         4 => "ALPC",
         5 => "COM",
-        6 => "執行緒等候",
-        7 => "程序等候",
-        8 => "執行緒",
-        9 => "COM 啟用",
-        11 => "網路 I/O",
-        _ => "未知",
+        6 => tm_core::t!(win::chain::thread_wait),
+        7 => tm_core::t!(win::chain::process_wait),
+        8 => tm_core::t!(win::chain::thread),
+        9 => tm_core::t!(win::chain::com),
+        11 => tm_core::t!(win::chain::network_io),
+        _ => tm_core::t!(win::chain::unknown),
     }
 }
 
 fn status(value: i32) -> &'static str {
     match value {
-        1 => "沒有存取權",
-        2 => "正常執行中",
-        3 => "已封鎖",
-        4 => "只有程序 ID",
-        5 => "程序 ID（遠端呼叫）",
-        6 => "持有中",
-        7 => "未持有",
-        8 => "已放棄",
-        10 => "錯誤",
-        _ => "未知",
+        1 => tm_core::t!(win::chain::no_access),
+        2 => tm_core::t!(win::chain::running),
+        3 => tm_core::t!(win::chain::blocked),
+        4 => tm_core::t!(win::chain::pid_only),
+        5 => tm_core::t!(win::chain::pid_only_rpc),
+        6 => tm_core::t!(win::chain::owned),
+        7 => tm_core::t!(win::chain::not_owned),
+        8 => tm_core::t!(win::chain::abandoned),
+        10 => tm_core::t!(win::chain::error),
+        _ => tm_core::t!(win::chain::unknown),
     }
 }
 
@@ -61,7 +61,7 @@ pub fn wait_chain(key: ProcessKey) -> Result<Vec<WaitThread>> {
         unsafe { OpenThreadWaitChainSession(OPEN_THREAD_WAIT_CHAIN_SESSION_FLAGS(0), None) };
     if session.is_null() {
         return Err(failed(
-            "無法分析等候鏈結",
+            || tm_core::t!(win::chain::failed),
             &windows::core::Error::from_thread(),
         ));
     }
@@ -113,7 +113,7 @@ pub fn wait_chain(key: ProcessKey) -> Result<Vec<WaitThread>> {
                 WaitNode {
                     kind: kind(what).to_owned(),
                     status: if cycle.as_bool() && thread {
-                        "鎖死".to_owned()
+                        tm_core::t!(win::chain::deadlock).to_owned()
                     } else {
                         status(node.ObjectStatus.0).to_owned()
                     },
@@ -132,7 +132,7 @@ pub fn wait_chain(key: ProcessKey) -> Result<Vec<WaitThread>> {
         });
     }
     match denied {
-        Some(error) if out.is_empty() => Err(failed("無法分析等候鏈結", &error)),
+        Some(error) if out.is_empty() => Err(failed(|| tm_core::t!(win::chain::failed), &error)),
         _ => Ok(out),
     }
 }

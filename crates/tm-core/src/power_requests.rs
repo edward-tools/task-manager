@@ -1,26 +1,31 @@
 //! `powercfg /requests` 的輸出整理成看得懂的清單。
 
 /// 認得的段落標題（這些字不隨系統語言改變）與要顯示的說法。
-const SECTIONS: [(&str, &str); 6] = [
-    ("DISPLAY:", "不讓螢幕關閉"),
-    ("SYSTEM:", "不讓電腦睡眠"),
-    ("AWAYMODE:", "讓電腦進離開模式（看起來睡了、其實還醒著）"),
-    ("EXECUTION:", "要求程式繼續執行"),
-    ("PERFBOOST:", "要求提高效能"),
-    ("ACTIVELOCKSCREEN:", "不讓鎖定畫面關閉"),
-];
+fn sections_known() -> [(&'static str, &'static str); 6] {
+    [
+        ("DISPLAY:", crate::t!(core::requests::display)),
+        ("SYSTEM:", crate::t!(core::requests::system)),
+        ("AWAYMODE:", crate::t!(core::requests::away_mode)),
+        ("EXECUTION:", crate::t!(core::requests::execution)),
+        ("PERFBOOST:", crate::t!(core::requests::perf_boost)),
+        ("ACTIVELOCKSCREEN:", crate::t!(core::requests::lock_screen)),
+    ]
+}
 
-const KINDS: [(&str, &str); 3] = [
-    ("[PROCESS]", "程式"),
-    ("[SERVICE]", "服務"),
-    ("[DRIVER]", "驅動程式"),
-];
+fn kinds() -> [(&'static str, &'static str); 3] {
+    [
+        ("[PROCESS]", crate::t!(core::requests::process)),
+        ("[SERVICE]", crate::t!(core::requests::service)),
+        ("[DRIVER]", crate::t!(core::requests::driver)),
+    ]
+}
 
 /// 一段一段列出誰提出要求、理由是什麼；看不懂格式就原樣回傳。
 pub fn describe(raw: &str) -> String {
+    let (known, kinds) = (sections_known(), kinds());
     let mut sections: Vec<(&str, Vec<String>)> = Vec::new();
     for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        if let Some((_, name)) = SECTIONS.iter().find(|s| s.0 == line) {
+        if let Some((_, name)) = known.iter().find(|s| s.0 == line) {
             sections.push((name, Vec::new()));
             continue;
         }
@@ -37,15 +42,17 @@ pub fn describe(raw: &str) -> String {
         let Some((_, entries)) = sections.last_mut() else {
             return raw.trim().to_owned();
         };
-        let entry = KINDS
+        let entry = kinds
             .iter()
             .find_map(|(tag, kind)| Some((kind, line.strip_prefix(tag)?)));
         match entry {
-            Some((kind, who)) => entries.push(format!("・{kind}：{}", who.trim())),
+            Some((kind, who)) => entries.push(crate::t!(core::requests::entry(kind, who.trim()))),
             // 認不得的類型照原文列，不可以被當成「沒有要求」。
-            None if line.starts_with('[') => entries.push(format!("・{line}")),
+            None if line.starts_with('[') => {
+                entries.push(crate::t!(core::requests::unknown_entry(line)))
+            }
             // 要求下面的行是理由；段落第一行不是要求＝「無。」（隨語言不同）。
-            None if !entries.is_empty() => entries.push(format!("　理由：{line}")),
+            None if !entries.is_empty() => entries.push(crate::t!(core::requests::reason(line))),
             None => {}
         }
     }
@@ -59,7 +66,7 @@ pub fn describe(raw: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n\n");
     if text.is_empty() {
-        "現在沒有任何程式要求電腦保持清醒。".to_owned()
+        crate::t!(core::requests::nobody).to_owned()
     } else {
         text
     }

@@ -1,6 +1,6 @@
-"""產生 docs/安裝與使用說明.html。
+"""產生 docs/安裝與使用說明.html 與 docs/user-guide.html（英文）。
 
-先跑 tools/manual-shots.ps1（圖在 target/manual-shots/），再跑：
+先跑 tools/manual-shots.ps1 -Lang zh、-Lang en（圖在 target/manual-shots/<語言>/），再跑：
     python tools/manual-build.py
 圖片裁掉視窗外的框、蓋掉本機路徑、轉成無損 WebP、用 base64 內嵌。
 
@@ -17,22 +17,25 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "target" / "manual-shots"
-TEMPLATE = ROOT / "tools" / "manual-template.html"
-OUT = ROOT / "docs" / "安裝與使用說明.html"
+# 語言：範本、輸出、放大按鈕的說法。
+MANUALS = {
+    "zh": ("manual-template.html", "安裝與使用說明.html", "放大圖片"),
+    "en": ("manual-template-en.html", "user-guide.html", "Enlarge picture"),
+}
 
 # 主視窗左右與底下的框（125% 縮放）。
 FRAME = 9
-def load(name):
-    return Image.open(SHOTS / f"{name}.png").convert("RGB")
+def load(lang, name):
+    return Image.open(SHOTS / lang / f"{name}.png").convert("RGB")
 
 
 def numbers(text):
     return [int(v) for v in text.split(",")]
 
 
-def figure(match):
+def figure(match, lang):
     name, crop, marks, alt, caption = match.group(1).split("|")
-    image = load(name)
+    image = load(lang, name)
     if crop == "-":
         # 小視窗照原樣，主視窗拿掉框。
         box = (FRAME, 0, image.width - FRAME, image.height - FRAME) if image.width > 1000 else (0, 0) + image.size
@@ -62,7 +65,7 @@ def figure(match):
     # 畫面是 125% 縮放截的，最寬顯示到原本大小。
     out = (
         f'<figure><div class="shot" style="max-width:{round(w * 0.8)}px">'
-        f'<button type="button" class="zoom" aria-label="放大圖片">'
+        f'<button type="button" class="zoom" aria-label="{MANUALS[lang][2]}">'
         f'<img src="{uri}" width="{w}" height="{h}" alt="{html.escape(alt)}"></button>'
         f"{overlays}</div>"
     )
@@ -72,15 +75,26 @@ def figure(match):
 
 
 def main():
-    text = TEMPLATE.read_text(encoding="utf-8")
-    text = re.sub(r"<!--fig:(.*?)-->", figure, text)
+    for lang, (template, out, _) in MANUALS.items():
+        build(lang, ROOT / "tools" / template, ROOT / "docs" / out)
+
+
+def version():
+    cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    return re.search(r'^version = "([^"]+)"', cargo, re.M)[1]
+
+
+def build(lang, template, out):
+    # 範本裡的 @VERSION@ 是這一版的版號。
+    text = template.read_text(encoding="utf-8").replace("@VERSION@", version())
+    text = re.sub(r"<!--fig:(.*?)-->", lambda match: figure(match, lang), text)
     ids = set(re.findall(r'\bid="([^"]+)"', text))
     broken = sorted(set(re.findall(r'href="#([^"]+)"', text)) - ids)
     if broken or "new" not in ids:
-        raise SystemExit(f"broken anchors: {broken}; has #new: {'new' in ids}")
-    OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(text, encoding="utf-8", newline="\n")
-    print(f"{OUT}  {OUT.stat().st_size / 1024 / 1024:.2f} MB")
+        raise SystemExit(f"{lang}: broken anchors: {broken}; has #new: {'new' in ids}")
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(text, encoding="utf-8", newline="\n")
+    print(f"{out}  {out.stat().st_size / 1024 / 1024:.2f} MB")
 
 
 if __name__ == "__main__":

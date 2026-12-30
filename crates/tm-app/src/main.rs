@@ -1,7 +1,9 @@
 //! `tm.exe [--config-dir 資料夾] [--dark|--light] [--page 頁面] [--stats 檔案]
-//! [--no-activate] [--demo [--procs 500] [--prefill 秒]]`
+//! [--lang zh|en] [--no-activate] [--demo [--procs 500] [--prefill 秒]]`
 //!
 //! `--demo` 用假資料（測試、截圖用）；`--procs`、`--prefill` 只對假資料有效。
+//! `--lang` 只管這次，不存檔。`--ask-language`（沒列在說明裡）：強制出現第一次開啟的
+//! 語言詢問，截圖用。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -9,10 +11,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tm_app::demo::DemoSource;
+use tm_app::language::{self, LanguageContext};
 use tm_app::{DataSource, Options, Page};
-use tm_core::Actions;
 use tm_core::fake::FakeActions;
-use tm_core::settings::Theme;
+use tm_core::i18n::Lang;
+use tm_core::settings::{Store, Theme};
+use tm_core::{Actions, t};
 
 fn main() {
     let mut args = std::env::args_os()
@@ -27,17 +31,29 @@ fn main() {
     let mut no_activate = false;
     let mut demo = false;
     let mut low_memory = false;
+    let mut lang = None;
+    let mut ask_language = false;
+    let (mut help, mut version) = (false, false);
     while let Some(arg) = args.next() {
         match arg.to_ascii_lowercase().as_str() {
             "/?" | "/help" | "-?" | "--help" => {
-                tm_win::window::message_box("工作管理員 TM", USAGE);
-                return;
+                help = true;
+                break;
             }
             "--version" => {
-                tm_win::window::attach_parent_console();
-                println!("工作管理員 TM {}", env!("CARGO_PKG_VERSION"));
-                return;
+                version = true;
+                break;
             }
+            "--lang" => {
+                lang = args
+                    .next()
+                    .and_then(|v| match v.to_ascii_lowercase().as_str() {
+                        "zh" => Some(Lang::Zh),
+                        "en" => Some(Lang::En),
+                        _ => None,
+                    });
+            }
+            "--ask-language" => ask_language = true,
             "/startup" => page = Some(Page::Startup),
             "/lowmemory" | "/memorypressure" => low_memory = true,
             // 內建用來停用它自己的畫面框架，這裡沒有對應的東西。
@@ -58,9 +74,44 @@ fn main() {
         let local = std::env::var_os("LOCALAPPDATA")?;
         Some(PathBuf::from(local).join("TaskManagerTm"))
     });
+    // `/?` 與 `--version` 前面的參數不影響語言以外的事；之後的 `--lang` 也要認得。
+    if help || version {
+        lang = lang.or_else(|| {
+            args.find(|a| a.eq_ignore_ascii_case("--lang"))?;
+            match args.next()?.to_ascii_lowercase().as_str() {
+                "zh" => Some(Lang::Zh),
+                "en" => Some(Lang::En),
+                _ => None,
+            }
+        });
+    }
+    // 任何訊息框出現之前先把語言定下來。只看不改：壞檔留給主畫面處理。
+    let chosen = config_dir
+        .as_ref()
+        .and_then(|dir| Store::new(dir.clone()).peek())
+        .and_then(|settings| settings.language);
+    let installed = tm_win::locale::installed();
+    let mut context = LanguageContext {
+        installer: installed.then(tm_win::locale::installer_language).flatten(),
+        windows: tm_win::locale::windows_language(),
+        forced: lang,
+        ask: false,
+    };
+    // 免安裝版沒選過、也沒指定：第一次開啟問一次。
+    context.ask = ask_language || (!installed && !demo && lang.is_none() && chosen.is_none());
+    language::apply(context.effective(chosen));
+    if help {
+        tm_win::window::message_box(t!(app::cli::app_name), t!(app::cli::usage));
+        return;
+    }
+    if version {
+        tm_win::window::attach_parent_console();
+        println!("{}", t!(app::cli::version(env!("CARGO_PKG_VERSION"))));
+        return;
+    }
     // 量測與截圖用的假資料不受原則影響。
     if !demo && tm_win::window::disabled_by_policy() {
-        tm_win::window::message_box("工作管理員", "工作管理員已經被您的系統管理員停用。");
+        tm_win::window::message_box(t!(app::cli::policy_title), t!(app::cli::policy_body));
         return;
     }
     // 之前「最小化之後隱藏」的那一個叫回來就好。
@@ -81,7 +132,7 @@ fn main() {
             Arc::new(tm_win::actions::WinActions::new()),
         )
     };
-    tm_app::run(Options {
+    let options = Options {
         source,
         config_dir,
         theme,
@@ -93,13 +144,6 @@ fn main() {
         low_memory,
         actions,
         elevated: tm_win::window::elevated(),
-    });
+    };
+    tm_app::run(options, context);
 }
-
-const USAGE: &str = "命令列參數：
-/startup　直接開啟啟動應用程式頁
-/lowmemory　開啟記憶體不足時的精簡視窗
-/memorypressure　同上
-/disablexaml　接受但沒有作用
---version　在命令列印出版本
-/?　顯示這個說明";

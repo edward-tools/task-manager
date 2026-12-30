@@ -377,13 +377,49 @@ fn ai_requests_wait_their_turn_and_never_swap_the_open_dialog(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn the_permission_switches_show_with_the_connection_and_are_saved(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Settings);
+    assert!(!app.exists("ai-allow-services"));
+    app.turn_ai_on();
+    for id in [
+        "ai-allow-look",
+        "ai-allow-processes",
+        "ai-allow-services",
+        "ai-allow-startup",
+        "ai-show-commands",
+    ] {
+        assert!(app.exists(id), "{id}");
+    }
+    // 全新安裝：全開、先問我。
+    let saved = app.saved();
+    assert!(saved.ai_ask_first);
+    assert_eq!(saved.ai_allow(), tm_core::settings::AiAllow::ALL);
+    app.click("ai-allow-services");
+    app.click("ai-show-commands");
+    app.click("ai-allow-look");
+    let allow = app.saved().ai_allow();
+    assert!(!allow.services && !allow.commands);
+    assert!(allow.processes && allow.startup);
+    app.click("ai-allow-services");
+    assert!(app.saved().ai_allow().services);
+}
+
+#[gpui_kit::test]
 fn a_minimized_window_still_tells_the_user_about_ai_requests(cx: &mut TestAppContext) {
     let mut app = open(cx, Page::Processes);
     app.turn_ai_on();
     let busy = app.process("chrome.exe");
     let main = app.main.clone();
-    app.cx
-        .update(|_, cx| main.update(cx, |main, cx| main.set_visible(false, cx)));
+    // 這裡看的是不用確認就做完的通知。
+    app.cx.update(|_, cx| {
+        main.update(cx, |main, cx| {
+            main.settings.ai_ask_first = false;
+            main.companion.set_ask_first(false);
+            // 設定檔也要是關的：服務那一端做之前會看它。
+            main.save(cx);
+            main.set_visible(false, cx)
+        })
+    });
     let done = app.end(busy);
     assert_eq!(app.job_status(done), "done");
     app.wait_for(|app| !app.toasts.lock().unwrap().is_empty());
@@ -412,8 +448,8 @@ fn switching_off_in_another_window_switches_this_one_off(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn the_new_switches_work_from_the_keyboard(cx: &mut TestAppContext) {
     let mut app = open(cx, Page::Settings);
-    // 往回走：說明與關於四個按鈕、複製指令、開啟說明、「先問我」開關、AI 開關、提醒開關。
-    for _ in 0..8 {
+    // 往回走：說明與關於五個按鈕、複製指令、開啟說明、「先問我」開關、AI 開關、提醒開關。
+    for _ in 0..9 {
         app.press("shift-tab");
     }
     app.press("space");
@@ -830,22 +866,29 @@ fn a_process_alert_can_be_acted_on_ignored_and_looked_up_later(cx: &mut TestAppC
     let past = tm_core::alert::read_past(&app.folder.join("history"), 60_000).unwrap();
     assert_eq!(past.len(), 1, "{past:?}");
     // 圖上停到記號的位置看得到是哪一則。
+    // 先停掉自動取樣：電腦慢時它會在中途送來一筆「真的現在」的資料，時間比餵的早，
+    // 歷史會把餵進去的點當成未來丟掉，記號就不在圖上了。
+    app.update(|main, _, cx| main.set_speed(UpdateSpeed::Paused, cx));
     app.update(|main, window, cx| main.show_page(Page::Performance, window, cx));
-    let chart = app
-        .cx
-        .update(|window, _| window.find(("chart", 0usize)).bounds());
-    let latest = base.at_ms + 49_000;
-    let age = (latest - past[0].at_ms) as f32 / 1000.;
-    app.cx.simulate_mouse_move(
-        gpui_kit::point(
-            chart.right() - chart.size.width * (age / 60.),
-            chart.center().y,
-        ),
-        None,
-        Modifiers::default(),
-    );
-    app.settle();
-    assert!(app.exists(("chart-alert", 0usize)));
+    app.wait_for(|app| {
+        // 停掉之前就送出的那一筆可能晚到：再餵一筆，讓圖的右緣回到餵的時間。
+        app.feed(50..51, over);
+        let chart = app
+            .cx
+            .update(|window, _| window.find(("chart", 0usize)).bounds());
+        let latest = base.at_ms + 50_000;
+        let age = (latest - past[0].at_ms) as f32 / 1000.;
+        app.cx.simulate_mouse_move(
+            gpui_kit::point(
+                chart.right() - chart.size.width * (age / 60.),
+                chart.center().y,
+            ),
+            None,
+            Modifiers::default(),
+        );
+        app.settle();
+        app.exists(("chart-alert", 0usize))
+    });
     app.update(|main, window, cx| main.show_page(Page::Settings, window, cx));
     app.click("past-alerts");
     assert_eq!(app.title().as_deref(), Some("過去的提醒"));

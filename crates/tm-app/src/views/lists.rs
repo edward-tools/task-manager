@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use tm_core::t;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::*;
@@ -170,11 +171,11 @@ fn connection_status(data: &Option<Reading<ConnectionList>>) -> Option<DataStatu
             table_error: Some(code),
             ..
         })) => Some(DataStatus::ConnectionFailed(*code)),
-        Some(Reading::Incomplete) => Some(DataStatus::Unavailable("TCP／UDP 連線表讀取失敗")),
+        Some(Reading::Incomplete) => Some(DataStatus::Unavailable(t!(app::lists::table_failed))),
         Some(Reading::Value(sample)) if sample.items.is_empty() => Some(if sample.complete {
-            DataStatus::Empty("connections-empty", "目前沒有連線")
+            DataStatus::Empty("connections-empty", t!(app::lists::no_connections))
         } else {
-            DataStatus::Unavailable("部分連線表或程序清單讀取失敗")
+            DataStatus::Unavailable(t!(app::lists::partial_tables))
         }),
         _ => status(data),
     }
@@ -252,71 +253,83 @@ impl ListRow {
 /// （代號, 標題, 寬, 是否數字, 預設顯示）
 type Spec = (&'static str, &'static str, f32, bool, bool);
 
-fn specs(page: Page) -> &'static [Spec] {
+fn specs(page: Page) -> Vec<Spec> {
     match page {
-        Page::AppHistory => &[
-            ("name", "名稱", 300., false, true),
-            ("cputime", "CPU 時間", 110., true, true),
-            ("network", "網路", 100., true, true),
-            ("metered", "計量付費網路", 130., true, true),
-            ("nonmetered", "非計量付費網路", 140., true, false),
-            ("notify", "通知", 100., true, true),
-            ("download", "下載", 100., true, false),
-            ("upload", "上傳", 100., true, false),
+        Page::AppHistory => vec![
+            ("name", t!(app::lists::name), 300., false, true),
+            ("cputime", t!(app::lists::cpu_time), 110., true, true),
+            ("network", t!(app::lists::network), 100., true, true),
+            ("metered", t!(app::lists::metered), 130., true, true),
+            ("nonmetered", t!(app::lists::non_metered), 140., true, false),
+            ("notify", t!(app::lists::notifications), 100., true, true),
+            ("download", t!(app::lists::download), 100., true, false),
+            ("upload", t!(app::lists::upload), 100., true, false),
         ],
-        Page::Startup => &[
-            ("name", "名稱", 240., false, true),
-            ("publisher", "發行者", 180., false, true),
-            ("signature", "簽章", 90., false, false),
-            ("state", "狀態", 90., false, true),
-            ("impact", "啟動影響", 100., false, true),
-            ("kind", "啟動類型", 100., false, false),
-            ("disk", "啟動時的磁碟 I/O", 140., true, false),
-            ("cpu", "啟動時的 CPU", 120., true, false),
-            ("running", "目前執行中", 100., false, true),
-            ("disabled", "已停用的時間", 170., false, false),
-            ("cmdline", "命令列", 360., false, false),
+        Page::Startup => vec![
+            ("name", t!(app::lists::name), 240., false, true),
+            ("publisher", t!(app::lists::publisher), 180., false, true),
+            ("signature", t!(app::lists::signature), 90., false, false),
+            ("state", t!(app::lists::status), 90., false, true),
+            ("impact", t!(app::lists::impact), 100., false, true),
+            ("kind", t!(app::lists::kind), 100., false, false),
+            ("disk", t!(app::lists::startup_disk), 140., true, false),
+            ("cpu", t!(app::lists::startup_cpu), 120., true, false),
+            ("running", t!(app::lists::running), 100., false, true),
+            (
+                "disabled",
+                t!(app::lists::disabled_since),
+                170.,
+                false,
+                false,
+            ),
+            ("cmdline", t!(app::lists::command_line), 360., false, false),
         ],
-        Page::Users => &[
-            ("name", "使用者", 260., false, true),
-            ("id", "識別碼", 72., true, false),
-            ("session", "工作階段", 100., false, false),
-            ("client", "用戶端名稱", 120., false, false),
-            ("status", "狀態", 90., false, true),
+        Page::Users => vec![
+            ("name", t!(app::lists::user), 260., false, true),
+            ("id", t!(app::lists::id), 72., true, false),
+            ("session", t!(app::lists::session), 100., false, false),
+            ("client", t!(app::lists::client), 120., false, false),
+            ("status", t!(app::lists::status), 90., false, true),
             ("cpu", "CPU", 80., true, true),
-            ("memory", "記憶體", 120., true, true),
-            ("disk", "磁碟", 100., true, true),
-            ("network", "網路", 100., true, true),
+            ("memory", t!(app::lists::memory), 120., true, true),
+            ("disk", t!(app::lists::disk), 100., true, true),
+            ("network", t!(app::lists::network), 100., true, true),
             ("gpu", "GPU", 72., true, true),
-            ("gpuengine", "GPU 引擎", 156., false, false),
+            ("gpuengine", t!(app::lists::gpu_engine), 156., false, false),
             ("npu", "NPU", 72., true, true),
-            ("npuengine", "NPU 引擎", 156., false, false),
+            ("npuengine", t!(app::lists::npu_engine), 156., false, false),
         ],
-        Page::Services => &[
-            ("name", "名稱", 200., false, true),
+        Page::Services => vec![
+            ("name", t!(app::lists::name), 200., false, true),
             ("pid", "PID", 80., true, true),
-            ("description", "描述", 340., false, true),
-            ("status", "狀態", 90., false, true),
-            ("group", "群組", 240., false, true),
+            (
+                "description",
+                t!(app::lists::description),
+                340.,
+                false,
+                true,
+            ),
+            ("status", t!(app::lists::status), 90., false, true),
+            ("group", t!(app::lists::group), 240., false, true),
         ],
-        Page::Connections => &[
-            ("name", "處理程序", 240., false, true),
+        Page::Connections => vec![
+            ("name", t!(app::lists::process), 240., false, true),
             ("pid", "PID", 72., true, true),
-            ("protocol", "通訊協定", 90., false, true),
-            ("local", "本機位址", 140., false, true),
-            ("port", "本機連接埠", 100., true, true),
-            ("remote", "遠端位址", 160., false, true),
-            ("rport", "遠端連接埠", 100., true, true),
-            ("status", "狀態", 90., false, true),
+            ("protocol", t!(app::lists::protocol), 90., false, true),
+            ("local", t!(app::lists::local_address), 140., false, true),
+            ("port", t!(app::lists::local_port), 100., true, true),
+            ("remote", t!(app::lists::remote_address), 160., false, true),
+            ("rport", t!(app::lists::remote_port), 100., true, true),
+            ("status", t!(app::lists::status), 90., false, true),
         ],
-        _ => &[
-            ("name", "名稱", 280., false, true),
+        _ => vec![
+            ("name", t!(app::lists::name), 280., false, true),
             ("pid", "PID", 72., true, true),
-            ("memory", "記憶體", 120., true, true),
+            ("memory", t!(app::lists::memory), 120., true, true),
             ("gpu", "GPU", 72., true, true),
-            ("gpumemory", "GPU 記憶體", 120., true, true),
+            ("gpumemory", t!(app::lists::gpu_memory), 120., true, true),
             ("npu", "NPU", 72., true, true),
-            ("ports", "連接埠", 260., false, true),
+            ("ports", t!(app::lists::ports), 260., false, true),
         ],
     }
 }
@@ -327,23 +340,29 @@ pub(super) fn columns(page: Page) -> Vec<Column> {
         .map(|&(id, title, width, numeric, shown)| Column {
             tip: match page {
                 Page::AppHistory => history_tip(id),
-                Page::Users if id == "disk" => Some(columns_of::DISK_TIP),
+                Page::Users if id == "disk" => Some(columns_of::disk_tip()),
                 _ => None,
             },
-            ..Column::new(id, title, width, numeric, shown)
+            ..Column::new(
+                id,
+                title,
+                columns_of::fit_width(title, width),
+                numeric,
+                shown,
+            )
         })
         .collect()
 }
 
 fn history_tip(id: &str) -> Option<&'static str> {
     Some(match id {
-        "cputime" => "這段期間使用的處理器時間總計",
-        "network" => "這段期間傳送與接收的資料總量",
-        "metered" => "透過計量付費連線傳輸的資料量",
-        "nonmetered" => "透過非計量付費連線傳輸的資料量",
-        "notify" => "通知使用的網路資料量",
-        "download" => "下載的資料量",
-        "upload" => "上傳的資料量",
+        "cputime" => t!(app::lists::tip_cpu_time),
+        "network" => t!(app::lists::tip_network),
+        "metered" => t!(app::lists::tip_metered),
+        "nonmetered" => t!(app::lists::tip_non_metered),
+        "notify" => t!(app::lists::tip_notify),
+        "download" => t!(app::lists::tip_download),
+        "upload" => t!(app::lists::tip_upload),
         _ => return None,
     })
 }
@@ -351,9 +370,9 @@ fn history_tip(id: &str) -> Option<&'static str> {
 /// 併成一列的三種：名稱固定。
 fn history_bucket(kind: HistoryKind) -> Option<&'static str> {
     match kind {
-        HistoryKind::Uninstalled => Some("已解除安裝的處理程序"),
-        HistoryKind::Remote => Some("遠端處理程序"),
-        HistoryKind::System => Some("系統"),
+        HistoryKind::Uninstalled => Some(t!(app::lists::bucket_uninstalled)),
+        HistoryKind::Remote => Some(t!(app::lists::bucket_remote)),
+        HistoryKind::System => Some(t!(app::lists::bucket_system)),
         HistoryKind::Package | HistoryKind::Program => None,
     }
 }
@@ -506,7 +525,7 @@ fn ai_row(name: String, of: &[&Process], key: Option<RowKey>) -> ListRow {
         .iter()
         .map(u16::to_string)
         .collect::<Vec<_>>()
-        .join("、");
+        .join(t!(app::lists::port_separator));
     let mut listed = plain(ports.clone());
     // 欄寬放不下時停上去看全部。
     listed.display.note = (!ports.is_empty()).then(|| ports.into());
@@ -855,8 +874,7 @@ impl Main {
                         .map_or(OrderValue::Missing, |&v| OrderValue::Unsigned(v.into()));
                     let mut impact = cell(&s.impact, |level| level.label().to_owned());
                     if s.impact == Reading::Value(StartupImpact::NotMeasured) {
-                        impact.display.note =
-                            Some("尚未測量影響。請重新啟動電腦以測量啟動影響。".into());
+                        impact.display.note = Some(t!(app::lists::not_measured).into());
                     }
                     impact.order = s.impact.get().map_or(OrderValue::Missing, |&level| {
                         OrderValue::Unsigned(u128::from(level as u8))
@@ -870,12 +888,16 @@ impl Main {
                             publisher
                         },
                         cell(&s.signature, |s| s.label().to_owned()),
-                        plain(if s.enabled { "已啟用" } else { "已停用" }),
+                        plain(if s.enabled {
+                            t!(app::lists::enabled)
+                        } else {
+                            t!(app::lists::disabled)
+                        }),
                         impact,
                         plain(s.kind.to_string()),
                         integer(s.disk_bytes, |v| format::bytes(*v)),
                         integer(s.cpu_ms, |v| format!("{v} ms")),
-                        plain(if s.running { "是" } else { "" }),
+                        plain(if s.running { t!(app::lists::yes) } else { "" }),
                         date,
                         cell(&s.command_line, ToString::to_string),
                     ];
@@ -945,7 +967,7 @@ impl Main {
                                 if c.pid == 0 {
                                     "—".into()
                                 } else {
-                                    "擁有者不明".into()
+                                    t!(app::lists::unknown_owner).into()
                                 }
                             })),
                             id(Some(c.pid)),
@@ -1163,11 +1185,17 @@ impl Main {
         match self.page {
             // 沒有網路紀錄時，自己記的 CPU 時間照樣要看得到。
             Page::AppHistory if !self.history_items().is_empty() => None,
-            Page::AppHistory => or_empty(&self.lists.history, "history-empty", "沒有可用的資料"),
+            Page::AppHistory => or_empty(
+                &self.lists.history,
+                "history-empty",
+                t!(app::lists::no_data),
+            ),
             Page::Startup => status(&self.lists.startup).or_else(|| {
                 let data = self.lists.startup.as_ref()?.get()?;
-                (data.complete && data.items.is_empty())
-                    .then_some(DataStatus::Empty("startup-empty", "沒有可顯示的啟動項目"))
+                (data.complete && data.items.is_empty()).then_some(DataStatus::Empty(
+                    "startup-empty",
+                    t!(app::lists::no_startup),
+                ))
             }),
             Page::Users => status(&self.lists.users),
             Page::Services => status(&self.lists.services),
@@ -1218,38 +1246,36 @@ impl Main {
         match self.page {
             Page::AppHistory => {
                 let mut text = match &self.lists.history_since {
-                    Some(since) => format!("網路用量：目前使用者帳戶自 {since} 起。"),
-                    None if self.demo => "目前是假資料。".to_owned(),
+                    Some(since) => t!(app::lists::network_since(since)),
+                    None if self.demo => t!(app::lists::fake_data).to_owned(),
                     None => String::new(),
                 };
                 if let Some(why) = &self.lists.history_note {
-                    text.push_str(why);
+                    tm_core::i18n::append(&mut text, why);
                 }
                 if let Some(why) = self.lists.history.as_ref().and_then(Reading::reason) {
-                    text.push_str(&format!("網路用量查不到（{why}）。"));
+                    tm_core::i18n::append(&mut text, &t!(app::lists::network_failed(why)));
                 }
                 if let Some(since) = &self.lists.history_cpu_since {
                     // 重查失敗或逾時：原因接在起始日後面。
                     let why = self.lists.history_cpu_note.as_deref().unwrap_or_default();
-                    text.push_str(&format!(
-                        "CPU 時間：Windows 系統紀錄，目前使用者帳戶自 {since} 起。{why}\
-                         \n從市集應用程式開出去的程式，Windows 會把時間算在它頭上。"
-                    ));
+                    tm_core::i18n::append(
+                        &mut text,
+                        &t!(app::lists::cpu_since_windows(since, why)),
+                    );
                 } else {
                     if let Some(why) = &self.lists.history_cpu_note {
-                        text.push_str(why);
+                        tm_core::i18n::append(&mut text, why);
                     }
                     if let Some(since) = (self.cpu.record().since_ms > 0)
                         .then(|| tm_win::window::local_time(self.cpu.record().since_ms))
                         .flatten()
                     {
-                        text.push_str(&format!("CPU 時間：本程式自 {since} 起開著時記到的。"));
+                        tm_core::i18n::append(&mut text, &t!(app::lists::cpu_since_own(&since)));
                     }
                 }
                 if !self.settings.all_history {
-                    text.push_str(
-                        "只列出市集應用程式；要看全部，到設定開啟「顯示所有處理程序的歷程記錄」。",
-                    );
+                    tm_core::i18n::append(&mut text, t!(app::lists::store_apps_only));
                 }
                 note(text.into())
             }
@@ -1258,7 +1284,7 @@ impl Main {
                     .snapshot
                     .hardware
                     .bios_seconds
-                    .text(|s| format!("{s:.1} 秒"));
+                    .text(|s| t!(app::lists::bios_seconds(*s)));
                 let incomplete = self
                     .lists
                     .startup
@@ -1266,20 +1292,20 @@ impl Main {
                     .and_then(Reading::get)
                     .is_some_and(|sample| !sample.complete);
                 let suffix = if incomplete {
-                    "　結果不完整（部分登錄值無法讀取）"
+                    t!(app::lists::startup_incomplete)
                 } else {
                     ""
                 };
                 let status = self.backend.elevated_status();
                 let impact = match (&status.startup_date, &status.startup_error) {
-                    (_, Some(why)) => format!("　讀不到啟動影響：{why}"),
-                    (Some(date), None) => format!("　啟動影響量測時間：{date}"),
-                    (None, None) => "　啟動影響要系統管理員權限才讀得到".to_owned(),
+                    (_, Some(why)) => t!(app::lists::impact_unreadable(why)),
+                    (Some(date), None) => t!(app::lists::impact_date(date)),
+                    (None, None) => t!(app::lists::impact_needs_admin).to_owned(),
                 };
-                let bar = note(format!("最後一個 BIOS 時間: {bios}{suffix}{impact}").into())?;
-                Some(
-                    bar.children((status.startup_date.is_none()).then(|| load("讀取啟動影響", cx))),
-                )
+                let bar = note(t!(app::lists::bios_note(&bios, suffix, &impact)).into())?;
+                Some(bar.children(
+                    (status.startup_date.is_none()).then(|| load(t!(app::lists::read_impact), cx)),
+                ))
             }
             Page::Connections
                 if self
@@ -1289,7 +1315,7 @@ impl Main {
                     .and_then(Reading::get)
                     .is_some_and(|sample| !sample.complete && sample.table_error.is_none()) =>
             {
-                note("結果不完整".into())
+                note(t!(app::lists::incomplete).into())
             }
             Page::LocalAi => Some(self.ai_cards(colors)),
             _ => None,
@@ -1341,9 +1367,15 @@ fn ai_card_texts(snapshot: &Snapshot) -> Vec<(String, String, String)> {
     // 有獨立顯示卡時，系統記憶體就不是跟 GPU 共用的那一塊。
     let discrete = |g: &tm_core::AcceleratorSample| g.integrated == Reading::Value(false);
     let (title, detail) = if perf.gpus.iter().any(discrete) {
-        ("記憶體", "系統記憶體")
+        (
+            t!(app::lists::card_memory),
+            t!(app::lists::card_system_memory),
+        )
     } else {
-        ("統一記憶體", "系統與 GPU 共用")
+        (
+            t!(app::lists::card_unified),
+            t!(app::lists::card_shared_with_gpu),
+        )
     };
     let mut cards = vec![(
         title.to_owned(),
@@ -1371,10 +1403,12 @@ fn ai_card_texts(snapshot: &Snapshot) -> Vec<(String, String, String)> {
         } else {
             g.dedicated_used.text(|v| format::bytes(*v))
         };
-        format!("專屬記憶體 {used}")
+        t!(app::lists::dedicated_memory(&used))
     });
     add("NPU", &perf.npus, &|n| {
-        format!("共用記憶體 {}", n.shared_used.text(|v| format::bytes(*v)))
+        t!(app::lists::shared_memory(
+            &n.shared_used.text(|v| format::bytes(*v))
+        ))
     });
     cards
 }

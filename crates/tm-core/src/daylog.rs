@@ -6,6 +6,7 @@
 //! - 累積幾筆才在背景寫一次；睡眠、關機那段沒有取樣就沒有紀錄，不補值。
 //! - 讀不懂的檔改名保留（`*.broken-<時間>`），看得懂的行照樣留下。
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -193,13 +194,22 @@ impl Aggregator {
             mean.add_weighted(value, weight);
         }
         // 同名程序的 GPU 照實體引擎合計，再記進這一分鐘。
-        let mut graphics: HashMap<&str, Vec<&Process>> = HashMap::new();
+        let mut graphics: HashMap<Cow<'_, str>, Vec<&Process>> = HashMap::new();
         let mut read = [false; 3];
         for process in &snapshot.processes {
             if process.info.kind != ProcessKind::Normal {
                 continue;
             }
-            let entry = self.programs.entry(process.info.name.clone()).or_default();
+            // 用固定的名稱彙總，切語言前後是同一筆。
+            let name = crate::i18n::canonical_program(&process.info.name);
+            // 多半已經有這個名稱：先找，不必每次取樣都做一份字串。
+            if !self.programs.contains_key(name.as_ref()) {
+                let key = crate::history::shared(&process.info.name, &name);
+                self.programs.insert(key, Sums::default());
+            }
+            let Some(entry) = self.programs.get_mut(name.as_ref()) else {
+                continue;
+            };
             let scaled = |value: Option<f64>| value.map(|v| v * weight as f64);
             add(&mut entry.cpu, scaled(percent(process.cpu)));
             add(&mut entry.memory, scaled(bytes(process.memory)));
@@ -210,10 +220,7 @@ impl Aggregator {
             if let Some(value) = percent(process.gpu) {
                 read[2] = true;
                 if value > 0.0 {
-                    graphics
-                        .entry(&*process.info.name)
-                        .or_default()
-                        .push(process);
+                    graphics.entry(name).or_default().push(process);
                 } else {
                     add(&mut entry.gpu, Some(0.0));
                 }
@@ -221,7 +228,7 @@ impl Aggregator {
         }
         for (name, list) in graphics {
             let used = combined_gpu(list.into_iter().map(|p| (p.gpu, &*p.gpu_engines)));
-            if let Some(entry) = self.programs.get_mut(name) {
+            if let Some(entry) = self.programs.get_mut(name.as_ref()) {
                 add(&mut entry.gpu, used.get().map(|v| v * weight as f64));
             }
         }
@@ -357,10 +364,9 @@ fn repair(path: &Path, records: &[Minute]) -> io::Result<String> {
     let kept = path.with_extension(format!("jsonl.broken-{}", now_ms()));
     fs::rename(path, &kept)?;
     fs::write(path, lines(records)?)?;
-    Ok(format!(
-        "跨日歷史有讀不懂的內容，原檔保留在 {}",
-        kept.display()
-    ))
+    Ok(crate::t!(core::record::history_broken(
+        &kept.display().to_string()
+    )))
 }
 
 /// 記錄者寫檔的一方。
@@ -509,7 +515,11 @@ pub struct Recorder {
 
 fn open(folder: &Path, size_limit: u64, problem: &mut Option<String>) -> Option<Writer> {
     Writer::open(folder, size_limit, problem)
-        .map_err(|error| *problem = Some(format!("跨日歷史寫不進去：{error}")))
+        .map_err(|error| {
+            *problem = Some(crate::t!(core::record::history_write_failed(
+                &error.to_string()
+            )))
+        })
         .ok()
 }
 
@@ -545,7 +555,9 @@ impl Recorder {
                     Err(_) => (true, None),
                     Ok(Message::Paused(from, to)) => {
                         if let Err(error) = add_pause(&folder, (from, to), now_ms()) {
-                            problem = Some(format!("跨日歷史寫不進去：{error}"));
+                            problem = Some(crate::t!(core::record::history_write_failed(
+                                &error.to_string()
+                            )));
                         }
                         (false, None)
                     }
@@ -562,7 +574,9 @@ impl Recorder {
                     if let Some(writer) = &mut writer
                         && let Err(error) = writer.write(&mut pending, now_ms())
                     {
-                        problem = Some(format!("跨日歷史寫不進去：{error}"));
+                        problem = Some(crate::t!(core::record::history_write_failed(
+                            &error.to_string()
+                        )));
                     }
                 }
                 if problem.is_some() {
@@ -703,6 +717,36 @@ pub fn folder_in(config: &Path) -> PathBuf {
     config.join("history")
 }
 
+/// 讀進來的程式名稱一律換成固定的那一份（顯示時才換語言）；同一張清單裡
+/// 因此變成同名的兩筆加在一起。只改記憶體裡的，檔案不動。
+fn canonical(record: &mut Minute) {
+    let lists = [
+        Some(&mut record.top_cpu),
+        Some(&mut record.top_memory),
+        record.top_disk.as_mut(),
+        record.top_network.as_mut(),
+        record.top_gpu.as_mut(),
+    ];
+    for list in lists.into_iter().flatten() {
+        let mut merged = false;
+        for at in (0..list.len()).rev() {
+            let name = crate::i18n::canonical_program(&list[at].name).into_owned();
+            list[at].name = name;
+            if let Some(first) = list[..at]
+                .iter()
+                .position(|p| crate::i18n::canonical_program(&p.name) == list[at].name.as_str())
+            {
+                let extra = list.remove(at).value;
+                list[first].value += extra;
+                merged = true;
+            }
+        }
+        if merged {
+            list.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.name.cmp(&b.name)));
+        }
+    }
+}
+
 /// `from_ms..=to_ms` 的紀錄（舊的在前），以及要告訴使用者的話。
 /// 同一分鐘有好幾筆（交接、系統時間往回調）只回一筆：取樣次數多的，一樣多取後寫的。
 /// 只讀，不改任何檔案：壞檔由寫的那一方改名保留。
@@ -720,7 +764,9 @@ pub fn read(folder: &Path, from_ms: u64, to_ms: u64) -> io::Result<(Vec<Minute>,
             Err(error) => return Err(error),
         };
         if broken {
-            warning = Some(format!("有讀不懂的紀錄被略過：{}", path.display()));
+            warning = Some(crate::t!(core::record::history_skipped(
+                &path.display().to_string()
+            )));
         }
         records.extend(
             found
@@ -738,6 +784,9 @@ pub fn read(folder: &Path, from_ms: u64, to_ms: u64) -> io::Result<(Vec<Minute>,
         }
         same
     });
+    for record in &mut records {
+        canonical(record);
+    }
     Ok((records, warning))
 }
 
@@ -756,8 +805,9 @@ pub fn last_before(folder: &Path, before_ms: u64) -> io::Result<Option<Minute>> 
             .into_iter()
             .filter(|r| r.at_ms < before_ms)
             .max_by_key(|r| r.at_ms);
-        if found.is_some() {
-            return Ok(found);
+        if let Some(mut found) = found {
+            canonical(&mut found);
+            return Ok(Some(found));
         }
     }
     Ok(None)
@@ -1635,5 +1685,54 @@ mod tests {
         let old = lines(&old).unwrap().len();
         println!("一天：舊欄位 {old} 位元組，加上磁碟、網路、GPU {new} 位元組");
         assert!((new as u64) * KEEP_DAYS < SIZE_LIMIT, "{new}");
+    }
+
+    /// 切語言前後的服務主機是同一筆；存的是 1.1.2 本來就寫的那個名稱。
+    #[test]
+    fn service_host_is_one_program_in_both_languages() {
+        let _en = crate::i18n::pin(crate::i18n::Lang::En);
+        let mut sample = snapshot(1000, Reading::Value(10.0));
+        sample.processes = vec![
+            process(1, 1, None, "服務主機"),
+            process(2, 1, None, "Service Host"),
+        ];
+        for p in &mut sample.processes {
+            p.cpu = Reading::Value(10.0);
+        }
+        let mut aggregator = Aggregator::default();
+        aggregator.push(&sample);
+        let done = aggregator.finish().unwrap();
+        assert_eq!(done.top_cpu.len(), 1, "{:?}", done.top_cpu);
+        assert_eq!(done.top_cpu[0].name, "服務主機");
+    }
+
+    /// 舊紀錄讀得進來、照固定名稱併在一起，檔案一個位元組都不改。
+    #[test]
+    fn old_chinese_records_merge_with_new_ones_and_stay_unchanged() {
+        let folder = folder("language");
+        fs::create_dir_all(&folder).unwrap();
+        let mut old = record(DAY_MS + MINUTE_MS);
+        old.top_cpu = vec![
+            Program {
+                name: "服務主機".to_owned(),
+                value: 2.0,
+            },
+            Program {
+                name: "Service Host".to_owned(),
+                value: 3.0,
+            },
+        ];
+        let path = folder.join("day-1.jsonl");
+        fs::write(&path, lines(std::slice::from_ref(&old)).unwrap()).unwrap();
+        let before = fs::read(&path).unwrap();
+        for lang in [crate::i18n::Lang::Zh, crate::i18n::Lang::En] {
+            let _pin = crate::i18n::pin(lang);
+            let (found, warning) = read(&folder, 0, 2 * DAY_MS).unwrap();
+            assert_eq!(warning, None);
+            assert_eq!(found[0].top_cpu.len(), 1);
+            assert_eq!(found[0].top_cpu[0].name, "服務主機");
+            assert_eq!(found[0].top_cpu[0].value, 5.0);
+        }
+        assert_eq!(fs::read(&path).unwrap(), before);
     }
 }

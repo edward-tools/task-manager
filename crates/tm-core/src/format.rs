@@ -33,7 +33,7 @@ pub fn megabytes(bytes: f64) -> String {
 
 /// 磁碟欄：固定用 MB/秒。
 pub fn disk_rate(bytes_per_second: f64) -> String {
-    format!("{} MB/秒", one_decimal(bytes_per_second / MIB))
+    crate::t!(core::format::rate(&one_decimal(bytes_per_second / MIB)))
 }
 
 /// 處理程序頁的寫法：「0.0%」「0.0 MB/秒」寫成「0%」「0 MB/秒」。
@@ -89,9 +89,9 @@ pub fn duration(seconds: u64) -> String {
 /// 多久以前。
 pub fn ago(seconds: u64) -> String {
     match seconds {
-        0 => "現在".to_owned(),
-        1..60 => format!("{seconds} 秒前"),
-        _ => format!("{} 分 {:02} 秒前", seconds / 60, seconds % 60),
+        0 => crate::t!(core::format::now).to_owned(),
+        1..60 => crate::t!(core::format::seconds_ago(seconds)),
+        _ => crate::t!(core::format::minutes_ago(seconds / 60, seconds % 60)),
     }
 }
 

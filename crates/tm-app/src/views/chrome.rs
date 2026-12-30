@@ -7,6 +7,7 @@ use gpui_kit::component::{Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tm_core::action::Action;
+use tm_core::t;
 
 use super::{Command, Dialog, Main, Page, lists::DataStatus};
 use crate::theme::{self, Palette, SMALL};
@@ -51,7 +52,10 @@ impl Main {
                             .gap(px(8.))
                             .child(icon(IconName::Activity, 17., colors.accent))
                             .when(width >= AUTO_COLLAPSE, |this| {
-                                this.child(line("工作管理員 TM").font_weight(FontWeight::SEMIBOLD))
+                                this.child(
+                                    line(t!(app::chrome::app_title))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
                             })
                             .when(width < AUTO_COLLAPSE, |this| this.w(px(36.))),
                     )
@@ -161,13 +165,20 @@ impl Main {
             .gap(px(2.))
             .pb(px(6.))
             .child(
-                self.nav_item("nav-toggle", IconName::Menu, "導覽", false, true, colors)
-                    .w(px(36.))
-                    .test_support()
-                    .on_click(cx.listener(|m, _, _, cx| {
-                        m.settings.nav_collapsed = !m.settings.nav_collapsed;
-                        m.save(cx);
-                    })),
+                self.nav_item(
+                    "nav-toggle",
+                    IconName::Menu,
+                    t!(app::chrome::navigation),
+                    false,
+                    true,
+                    colors,
+                )
+                .w(px(36.))
+                .test_support()
+                .on_click(cx.listener(|m, _, _, cx| {
+                    m.settings.nav_collapsed = !m.settings.nav_collapsed;
+                    m.save(cx);
+                })),
             );
         for (number, &page) in Page::ALL
             .iter()
@@ -193,7 +204,7 @@ impl Main {
             self.nav_item(
                 "admin-mode",
                 IconName::ShieldCheck,
-                "系統管理員模式",
+                t!(app::chrome::admin_mode),
                 false,
                 collapsed,
                 colors,
@@ -203,7 +214,7 @@ impl Main {
             self.nav_item(
                 "run-as-admin",
                 IconName::Shield,
-                "以系統管理員身分執行",
+                t!(app::chrome::run_as_admin),
                 false,
                 collapsed,
                 colors,
@@ -308,62 +319,132 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         type Button = (&'static str, IconName, &'static str, Option<char>);
-        const RUN: Button = ("run-new", IconName::SquarePlus, "執行新工作", Some('N'));
-        const FILES: Button = ("file-users", IconName::FileSearch, "誰占用檔案", Some('W'));
-        const END: Button = ("end-task", IconName::CircleX, "結束工作", Some('E'));
-        const EXPORT: Button = ("export", IconName::Download, "匯出 CSV", None);
-        const PROPERTIES: Button = ("properties", IconName::Info, "內容", Some('I'));
-        const REVEAL: Button = ("reveal", IconName::FolderOpen, "開啟檔案位置", Some('O'));
-        const SEARCH: Button = ("search-online", IconName::Search, "線上搜尋", Some('L'));
-        let mut list: Vec<Button> = vec![RUN];
+        let run: Button = (
+            "run-new",
+            IconName::SquarePlus,
+            t!(app::chrome::run_new),
+            Some('N'),
+        );
+        let files: Button = (
+            "file-users",
+            IconName::FileSearch,
+            t!(app::chrome::file_users),
+            Some('W'),
+        );
+        let end: Button = (
+            "end-task",
+            IconName::CircleX,
+            t!(app::chrome::end_task),
+            Some('E'),
+        );
+        let export: Button = ("export", IconName::Download, t!(app::chrome::export), None);
+        let properties: Button = (
+            "properties",
+            IconName::Info,
+            t!(app::chrome::properties),
+            Some('I'),
+        );
+        let reveal: Button = (
+            "reveal",
+            IconName::FolderOpen,
+            t!(app::chrome::open_location),
+            Some('O'),
+        );
+        let search: Button = (
+            "search-online",
+            IconName::Search,
+            t!(app::chrome::search_online),
+            Some('L'),
+        );
+        let mut list: Vec<Button> = vec![run];
         match self.page {
             Page::Processes => list.extend([
-                FILES,
-                END,
-                ("restart", IconName::RotateCw, "重新啟動工作", Some('R')),
-                ("efficiency", IconName::Leaf, "效率模式", Some('M')),
+                files,
+                end,
+                (
+                    "restart",
+                    IconName::RotateCw,
+                    t!(app::chrome::restart_task),
+                    Some('R'),
+                ),
+                (
+                    "efficiency",
+                    IconName::Leaf,
+                    t!(app::chrome::efficiency),
+                    Some('M'),
+                ),
             ]),
             Page::Details => list.extend([
-                FILES,
-                END,
-                ("restart", IconName::RotateCw, "重新啟動工作", Some('R')),
-                PROPERTIES,
+                files,
+                end,
+                (
+                    "restart",
+                    IconName::RotateCw,
+                    t!(app::chrome::restart_task),
+                    Some('R'),
+                ),
+                properties,
             ]),
-            Page::Connections => list.push(FILES),
+            Page::Connections => list.push(files),
             Page::Services => list.extend([
-                ("start", IconName::Play, "啟動", None),
-                ("stop", IconName::Square, "停止", None),
-                ("restart", IconName::RotateCw, "重新啟動", None),
-                ("open-services", IconName::ExternalLink, "開啟服務", None),
+                ("start", IconName::Play, t!(app::chrome::start), None),
+                ("stop", IconName::Square, t!(app::chrome::stop), None),
+                (
+                    "restart",
+                    IconName::RotateCw,
+                    t!(app::chrome::restart),
+                    None,
+                ),
+                (
+                    "open-services",
+                    IconName::ExternalLink,
+                    t!(app::chrome::open_services),
+                    None,
+                ),
             ]),
             Page::Startup => list.extend([
-                ("enable", IconName::Check, "啟用", None),
-                ("disable", IconName::Ban, "停用", None),
-                REVEAL,
-                SEARCH,
-                PROPERTIES,
+                ("enable", IconName::Check, t!(app::chrome::enable), None),
+                ("disable", IconName::Ban, t!(app::chrome::disable), None),
+                reveal,
+                search,
+                properties,
             ]),
             Page::Users => {
                 if !self.targets(cx).is_empty() {
-                    list.extend([REVEAL, SEARCH]);
+                    list.extend([reveal, search]);
                 }
                 list.extend([
-                    ("disconnect", IconName::Unplug, "中斷連線", None),
-                    ("accounts", IconName::Users, "管理使用者帳戶", None),
+                    (
+                        "disconnect",
+                        IconName::Unplug,
+                        t!(app::chrome::disconnect),
+                        None,
+                    ),
+                    (
+                        "accounts",
+                        IconName::Users,
+                        t!(app::chrome::manage_users),
+                        None,
+                    ),
                 ]);
             }
             Page::AppHistory => list.extend([
                 (
                     "open-app",
                     IconName::ExternalLink,
-                    "開啟應用程式",
+                    t!(app::chrome::open_app),
                     Some('O'),
                 ),
-                ("clear-history", IconName::Trash, "刪除使用歷程記錄", None),
+                (
+                    "clear-history",
+                    IconName::Trash,
+                    t!(app::chrome::delete_history),
+                    None,
+                ),
             ]),
             _ => {}
         }
-        list.push(EXPORT);
+        list.push(export);
         let mut buttons: Vec<AnyElement> = list
             .into_iter()
             .map(|button| self.action_button(button, compact, colors, cx))
@@ -372,9 +453,15 @@ impl Main {
             let view = if compact {
                 tool_button("view", IconName::LayoutList, "", true, colors)
                     .gap(px(0.))
-                    .tooltip(tip("檢視"))
+                    .tooltip(tip(t!(app::chrome::view)))
             } else {
-                tool_button("view", IconName::LayoutList, "檢視", true, colors)
+                tool_button(
+                    "view",
+                    IconName::LayoutList,
+                    t!(app::chrome::view),
+                    true,
+                    colors,
+                )
             };
             buttons.push(
                 view.children(self.access_badge('V', colors))
@@ -395,7 +482,12 @@ impl Main {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let compact = f32::from(window.viewport_size().width) < COMPACT_BAR;
+        // 英文按鈕字比較長，早一點收成只有圖示。
+        let threshold = match tm_core::i18n::lang() {
+            tm_core::i18n::Lang::Zh => COMPACT_BAR,
+            tm_core::i18n::Lang::En => COMPACT_BAR + 100.,
+        };
+        let compact = f32::from(window.viewport_size().width) < threshold;
         let buttons = self.page_buttons(compact, colors, cx);
         let bar = self.command_bar(colors, buttons);
         let summary = self.list_header(colors, cx);
@@ -444,12 +536,13 @@ impl Main {
         colors: Palette,
     ) -> impl IntoElement + use<> {
         let (id, text) = match status {
-            DataStatus::Loading => ("loading", "讀取中".to_owned()),
-            DataStatus::Unavailable(reason) => ("list-unavailable", format!("查不到（{reason}）")),
-            DataStatus::ConnectionFailed(code) => (
-                "list-unavailable",
-                format!("查不到（TCP／UDP 連線表讀取失敗，Windows 錯誤 {code}）"),
-            ),
+            DataStatus::Loading => ("loading", t!(app::chrome::loading).to_owned()),
+            DataStatus::Unavailable(reason) => {
+                ("list-unavailable", t!(app::chrome::unavailable(&reason)))
+            }
+            DataStatus::ConnectionFailed(code) => {
+                ("list-unavailable", t!(app::chrome::connection_failed(code)))
+            }
             DataStatus::Empty(id, text) => (id, text.to_owned()),
         };
         div()
@@ -479,7 +572,7 @@ impl Main {
                 .child(icon(IconName::TriangleAlert, 14., colors.warning))
                 .child(div().flex_1().min_w_0().child(text))
                 .child(
-                    popup::button("notice-ok", "知道了", false, colors)
+                    popup::button("notice-ok", t!(app::chrome::got_it), false, colors)
                         .h(px(24.))
                         .test_support()
                         .on_click(cx.listener(|m, _, _, cx| {
@@ -555,31 +648,34 @@ impl Main {
                             .children(form),
                     ),
             )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .px(px(22.))
-                    .py(px(16.))
-                    .border_t_1()
-                    .border_color(colors.border)
-                    .bg(colors.chrome)
-                    .rounded_b(px(theme::DIALOG_RADIUS - 1.))
-                    .children(ok)
-                    // 危險的動作預設是取消（Enter、Esc 都是）。
-                    .child(
-                        popup::button(
-                            "dialog-cancel",
-                            dialog.cancel,
-                            dialog.default_cancel,
-                            colors,
+            // 語言詢問的選項在內文裡，沒有底列。
+            .children(
+                (!dialog.ok.is_empty() || !dialog.cancel.is_empty()).then(|| {
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
+                        .px(px(22.))
+                        .py(px(16.))
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .bg(colors.chrome)
+                        .rounded_b(px(theme::DIALOG_RADIUS - 1.))
+                        .children(ok)
+                        // 危險的動作預設是取消（Enter、Esc 都是）。
+                        .child(
+                            popup::button(
+                                "dialog-cancel",
+                                dialog.cancel,
+                                dialog.default_cancel,
+                                colors,
+                            )
+                            .tab_index(0)
+                            .test_support()
+                            .on_click(cx.listener(|m, _, w, cx| m.close_overlay(w, cx))),
                         )
-                        .tab_index(0)
-                        .test_support()
-                        .on_click(cx.listener(|m, _, w, cx| m.close_overlay(w, cx))),
-                    ),
+                }),
             )
     }
 }
@@ -595,14 +691,14 @@ fn no_results(colors: Palette, cx: &mut Context<Main>) -> AnyElement {
         .justify_center()
         .gap(px(10.))
         .child(icon(IconName::Search, 32., colors.muted))
-        .child(div().text_size(px(16.)).child("沒有篩選結果"))
+        .child(div().text_size(px(16.)).child(t!(app::chrome::no_results)))
         .child(
             div()
                 .text_color(colors.muted)
-                .child("請嘗試輸入不同的名稱、發行者或 PID 進行篩選。"),
+                .child(t!(app::chrome::no_results_hint)),
         )
         .child(
-            popup::button("reset-filter", "重設篩選條件", false, colors)
+            popup::button("reset-filter", t!(app::chrome::reset_filter), false, colors)
                 .test_support()
                 .on_click(cx.listener(|m, _, w, cx| m.clear_search(w, cx))),
         )

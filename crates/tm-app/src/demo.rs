@@ -4,10 +4,47 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tm_core::action::{Action, ServiceOp};
+use tm_core::i18n::{self, Lang};
 use tm_core::*;
 
 const GB: u64 = 1024 * 1024 * 1024;
 const MB: u64 = 1024 * 1024;
+
+/// 示範資料裡使用者看得到的字跟畫面語言走（英文手冊用示範畫面截圖）。
+fn pick(zh: &'static str, en: &'static str) -> &'static str {
+    match i18n::screen() {
+        Lang::Zh => zh,
+        Lang::En => en,
+    }
+}
+
+/// 下面清單裡的中文名稱在英文畫面的說法；其他照原樣。
+fn local(name: &str) -> &str {
+    let en = match name {
+        "檔案總管 FM" => "File Manager FM",
+        "Windows 檔案總管" => "Windows Explorer",
+        "終端機" => "Terminal",
+        "工作管理員 TM" => "Task Manager TM",
+        "記事本" => "Notepad",
+        "llama.cpp 伺服器" => "llama.cpp server",
+        "Microsoft 搜尋索引子" => "Microsoft Windows Search Indexer",
+        "Windows 安全性通知圖示" => "Windows Security notification icon",
+        "CTF 載入器" => "CTF Loader",
+        "Google 更新程式" => "Google Updater",
+        "服務主機" => "Service Host",
+        "桌面視窗管理員" => "Desktop Window Manager",
+        "Windows 工作階段管理員" => "Windows Session Manager",
+        "Windows 登入應用程式" => "Windows Logon Application",
+        "Windows 驅動程式基礎" => "Windows Driver Foundation",
+        "字型驅動程式主機" => "Usermode Font Driver Host",
+        "多工緩衝處理器子系統應用程式" => "Spooler SubSystem App",
+        _ => return name,
+    };
+    match i18n::screen() {
+        Lang::Zh => name,
+        Lang::En => en,
+    }
+}
 
 /// 應用程式：名稱、檔名、發行者、子程序數、記憶體（MB）。
 const APPS: &[(&str, &str, &str, usize, u64)] = &[
@@ -278,9 +315,9 @@ fn text(value: &str) -> Text {
 
 fn window_title(app: &str) -> String {
     match app {
-        "Google Chrome" => "收件匣 - Google Chrome".to_owned(),
-        "Microsoft Excel" => "活頁簿1 - Excel".to_owned(),
-        "記事本" => "未命名 - 記事本".to_owned(),
+        "Google Chrome" => pick("收件匣 - Google Chrome", "Inbox - Google Chrome").to_owned(),
+        "Microsoft Excel" => pick("活頁簿1 - Excel", "Book1 - Excel").to_owned(),
+        "記事本" | "Notepad" => pick("未命名 - 記事本", "Untitled - Notepad").to_owned(),
         _ => app.to_owned(),
     }
 }
@@ -324,7 +361,7 @@ impl DemoSource {
                 memory_total: 96 * GB,
                 memory_speed_mts: Reading::Value(8000),
                 memory_slots: Reading::Unsupported,
-                memory_form: Reading::Value(text("晶片直接焊接")),
+                memory_form: Reading::Value(text(pick("晶片直接焊接", "Soldered"))),
                 memory_reserved: Reading::Value(GB / 2),
                 memory_maximum: Reading::Value(128 * GB),
                 memory_modules: Vec::new(),
@@ -371,6 +408,7 @@ impl DemoSource {
         memory_mb: u64,
         weight: f32,
     ) -> u32 {
+        let name = local(name);
         self.next_pid += 4 * (1 + self.random.below(6) as u32);
         self.next_created += 1;
         let pid = self.next_pid;
@@ -410,35 +448,48 @@ impl DemoSource {
             _ => &[],
         };
         let memory = memory_mb * MB * (70 + self.random.below(60)) / 100;
-        const SERVICES: [&str; 6] = [
-            "本機系統",
-            "網路服務 (網路受限)",
+        let services: [&str; 6] = [
+            pick("本機系統", "Local System"),
+            pick(
+                "網路服務 (網路受限)",
+                "Network Service (Network Restricted)",
+            ),
             "DHCP Client",
             "Windows Audio",
             "DNS Client",
-            "本機服務 (沒有網路)",
+            pick("本機服務 (沒有網路)", "Local Service (No Network)"),
         ];
-        const KINDS: [&str; 5] = ["轉譯器", "GPU 程序", "公用程式", "副檔名", "Crashpad"];
+        let kinds: [&str; 5] = [
+            pick("轉譯器", "Renderer"),
+            pick("GPU 程序", "GPU process"),
+            pick("公用程式", "Utility"),
+            pick("副檔名", "Extension"),
+            "Crashpad",
+        ];
         let role = match image {
             "svchost.exe" => Some(Role::ServiceHost(
-                SERVICES[self.random.below(6) as usize].into(),
+                services[self.random.below(6) as usize].into(),
             )),
             "chrome.exe" | "msedge.exe" if parent.is_some() => Some(Role::Child(
-                KINDS[(self.random.below(9) as usize).saturating_sub(4)].into(),
+                kinds[(self.random.below(9) as usize).saturating_sub(4)].into(),
             )),
             _ => None,
         };
         let word = |value: &str| Reading::Value(Text::from(value));
         let traits = Traits {
             session_id: Reading::Value(u32::from(!system)),
-            platform: hidden("64 位元".into()),
+            platform: hidden(tm_core::i18n::code::BITS64.into()),
             elevated: Reading::Value(system),
-            uac_virtualization: word(if system { "不允許" } else { "已停用" }),
-            data_execution_prevention: word("已啟用"),
-            dpi_awareness: word(if system {
-                "非識別"
+            uac_virtualization: word(if system {
+                tm_core::i18n::code::NOT_ALLOWED
             } else {
-                "每個監視器 (v2)"
+                tm_core::i18n::code::DISABLED
+            }),
+            data_execution_prevention: word(tm_core::i18n::code::ENABLED),
+            dpi_awareness: word(if system {
+                tm_core::i18n::code::UNAWARE
+            } else {
+                tm_core::i18n::code::PER_MONITOR_V2
             }),
             isolation: word(if image == "msedge.exe" && parent.is_some() {
                 "AppContainer"
@@ -804,7 +855,10 @@ impl DemoSource {
                 "32.0.203.314"
             })),
             directx: Reading::Value(text(if gpu { "12 (FL 12.1)" } else { "12 (Core)" })),
-            location: Reading::Value(text("PCI 匯流排 197，裝置 0，功能 0")),
+            location: Reading::Value(text(pick(
+                "PCI 匯流排 197，裝置 0，功能 0",
+                "PCI bus 197, device 0, function 0",
+            ))),
             driver_date: Reading::Value(text("2026/11/18")),
             reserved_memory: if gpu {
                 Reading::Value(512 * MB)
@@ -831,8 +885,12 @@ impl DemoSource {
         let standby = (total - in_use) * 2 / 3;
         let free = total - in_use - standby - modified;
         let disks = [
-            ("磁碟 0 (C:)", "Samsung SSD 990 PRO 2TB", 2000),
-            ("磁碟 1 (D:)", "Crucial T500 4TB", 4000),
+            (
+                pick("磁碟 0 (C:)", "Disk 0 (C:)"),
+                "Samsung SSD 990 PRO 2TB",
+                2000,
+            ),
+            (pick("磁碟 1 (D:)", "Disk 1 (D:)"), "Crucial T500 4TB", 4000),
         ]
         .into_iter()
         .enumerate()
@@ -866,7 +924,7 @@ impl DemoSource {
         .collect();
         let networks = [
             ("Wi-Fi", "MediaTek Wi-Fi 7 MT7925"),
-            ("乙太網路", "Realtek 5GbE"),
+            (pick("乙太網路", "Ethernet"), "Realtek 5GbE"),
         ]
         .into_iter()
         .enumerate()
@@ -897,7 +955,7 @@ impl DemoSource {
                 connection_type: Reading::Value(text(if wifi {
                     "802.11be"
                 } else {
-                    "乙太網路"
+                    tm_core::i18n::code::ETHERNET
                 })),
                 dns_name: Reading::Value(text("lan")),
                 domain_name: if wifi {
@@ -906,12 +964,12 @@ impl DemoSource {
                     Reading::Unsupported
                 },
                 device_name: if wifi {
-                    Reading::Value(text("假裝置名稱"))
+                    Reading::Value(text(pick("假裝置名稱", "Demo device")))
                 } else {
                     Reading::Unsupported
                 },
                 provider: if wifi {
-                    Reading::Value(text("假電信"))
+                    Reading::Value(text(pick("假電信", "Demo Mobile")))
                 } else {
                     Reading::Unsupported
                 },
@@ -1112,7 +1170,7 @@ impl Source for DemoSource {
             signature: Reading::Value(tm_core::Signature::Verified),
             enabled: *self.startup_states.get(name).unwrap_or(&enabled),
             impact,
-            kind: text("登錄機碼"),
+            kind: text(pick("登錄機碼", "Registry")),
             disk_bytes: Reading::NeedsAdmin,
             cpu_ms: Reading::NeedsAdmin,
             running,
@@ -1120,7 +1178,7 @@ impl Source for DemoSource {
             disabled_at: if enabled {
                 Reading::Unsupported
             } else {
-                Reading::Value(text("2026/12/20 下午 09:14"))
+                Reading::Value(text(pick("2026/12/20 下午 09:14", "2026/12/20 9:14 PM")))
             },
             disabled_at_ms: if enabled {
                 Reading::Unsupported
@@ -1139,13 +1197,19 @@ impl Source for DemoSource {
             item("Ollama", "Ollama", true, Reading::NeedsAdmin, true),
             item("LM Studio", "LM Studio", false, Reading::NeedsAdmin, false),
             item(
-                "Windows 安全性通知",
+                pick("Windows 安全性通知", "Windows Security notification"),
                 "Microsoft Corporation",
                 true,
                 Reading::NeedsAdmin,
                 true,
             ),
-            item("Realtek 音訊", "Realtek", true, Reading::NeedsAdmin, true),
+            item(
+                pick("Realtek 音訊", "Realtek Audio"),
+                "Realtek",
+                true,
+                Reading::NeedsAdmin,
+                true,
+            ),
         ])
     }
 
@@ -1154,9 +1218,9 @@ impl Source for DemoSource {
             name: text("demo"),
             full_name: Reading::Value(text("DESKTOP\\demo")),
             session: 1,
-            session_name: Reading::Value(text("主控台")),
+            session_name: Reading::Value(text(pick("主控台", "Console"))),
             client_name: Reading::Unsupported,
-            status: text("使用中"),
+            status: text(pick("使用中", "Active")),
         }])
     }
 
@@ -1169,7 +1233,7 @@ impl Source for DemoSource {
                     local_address: text("0.0.0.0"),
                     local_port: port,
                     remote: None,
-                    state: text("接聽中"),
+                    state: text(pick("接聽中", "Listening")),
                     pid: p.key.pid,
                     process_key: Some(p.key),
                 });
@@ -1185,7 +1249,7 @@ impl Source for DemoSource {
                 local_address: text("192.168.1.10"),
                 local_port: 52_100 + i as u16,
                 remote: Some((format!("142.250.196.{}", 100 + i).into(), 443)),
-                state: text("已建立"),
+                state: text(pick("已建立", "Established")),
                 pid: p.key.pid,
                 process_key: Some(p.key),
             });
@@ -1214,7 +1278,7 @@ impl Source for DemoSource {
                     AppHistory {
                         attribution_id: text(app.1),
                         icon: self.icon(app.1),
-                        name: text(app.0),
+                        name: text(local(app.0)),
                         cpu_seconds: Reading::Value(n * n * 97),
                         network_bytes: Reading::Value(n * n * 1_300_000),
                         metered_bytes: Reading::Value(0),

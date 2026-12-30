@@ -24,6 +24,8 @@ pub struct Watch {
     /// 看得到磁碟剩餘空間，或開了空間提醒。
     pub disk_space: bool,
     pub disk_temperature: bool,
+    /// 看得到處理器瓦數（效能頁開著）：每次取樣都讀；否則幾秒讀一次。
+    pub power: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -94,7 +96,7 @@ pub trait Source: Send {
 
     /// 可離開資料來源的取樣執行緒呼叫。
     fn file_user_query(&self) -> FileUserQuery {
-        Box::new(|_| Err("假資料不支援".to_owned()))
+        Box::new(|_| Err(crate::t!(core::source::demo_unsupported).to_owned()))
     }
 
     /// 螢幕關著：這時不取資料。

@@ -2,11 +2,15 @@
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use tm_core::i18n::{self, Lang};
+use tm_core::t;
 
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::*;
 use tm_ai::service::{ActionState, Event};
 use tm_core::action::Action;
+use tm_core::settings::Settings;
 
 use super::sampler::Request;
 use super::settings::{card, heading};
@@ -24,6 +28,17 @@ const TICK: Duration = Duration::from_millis(250);
 const NOTES: usize = 3;
 /// 說明檔在程式資料夾裡的位置。
 const GUIDE: [&str; 2] = ["agent", "安裝到AI工具.md"];
+/// 英文版的檔名；安裝包裡還沒有這個檔時用上面那一份。
+const GUIDE_EN: &str = "install-for-ai-tools.md";
+
+/// 這個語言該指哪一份說明。
+fn guide_name(program_dir: &std::path::Path, lang: Lang) -> &'static str {
+    if lang == Lang::En && program_dir.join(GUIDE[0]).join(GUIDE_EN).is_file() {
+        GUIDE_EN
+    } else {
+        GUIDE[1]
+    }
+}
 
 struct Confirm {
     job: u64,
@@ -41,10 +56,34 @@ pub(super) struct AiUi {
     /// 使用者從什麼時候起看得到它（視窗可見而且在前景）；看不到是 `None`。
     seen_at: Option<Instant>,
     quiet_until: Option<Instant>,
-    /// (要求, 整行字)。
-    notes: Vec<(String, String)>,
+    /// (工作編號, 要求, 結果)；結果的字在畫的時候照目前語言組。
+    notes: Vec<Note>,
     unfinished: bool,
     ticking: bool,
+}
+
+fn state_text(state: &ActionState) -> String {
+    match state {
+        ActionState::Waiting => t!(app::ai::waiting_uac).to_owned(),
+        ActionState::Done => t!(app::ai::done).to_owned(),
+        ActionState::Failed(why) => t!(app::ai::not_done(why)),
+    }
+}
+
+/// 提醒列的一列。
+struct Note {
+    job: Option<u64>,
+    /// 沒有工作編號時用的識別（見 `Event::Action`）。
+    request: String,
+    what: String,
+    state: ActionState,
+}
+
+/// 提醒列加一件。同一件事照工作編號（沒有編號照要求的內容）換掉舊的那一列：
+/// 照字比會把同名的不同東西當成一件，中途換語言字也對不起來。
+fn add_note(notes: &mut Vec<Note>, new: Note) {
+    notes.retain(|old| old.job != new.job || (new.job.is_none() && old.request != new.request));
+    notes.push(new);
 }
 
 /// 這個對話框是不是 AI 要求的確認框。
@@ -111,10 +150,11 @@ impl Main {
                     title,
                     body,
                     confirm,
+                    asks,
                 } => {
                     let asked = what.clone();
                     // 問句本來就是標題的（「先問我」那種），內文不重複一次。
-                    let body = if title == format!("AI 要求：{what}？") {
+                    let body = if asks {
                         body
                     } else {
                         format!("{title}\n\n{body}")
@@ -126,9 +166,22 @@ impl Main {
                         body,
                         ok: confirm,
                     });
-                    self.attention(true, "AI 要求需要你確認", &asked, cx);
+                    self.attention(true, t!(app::ai::needs_confirm), &asked, cx);
                 }
-                Event::Action { job, what, state } => self.ai_action(job, what, state, window, cx),
+                Event::Action {
+                    job,
+                    request,
+                    what,
+                    state,
+                } => {
+                    let note = Note {
+                        job,
+                        request,
+                        what,
+                        state,
+                    };
+                    self.ai_action(note, window, cx)
+                }
                 Event::Done(_) => {
                     let revision = self.bump_revision();
                     let _ = self.requests.send(Request::Refresh(revision));
@@ -144,22 +197,11 @@ impl Main {
         self.keep_ticking(window, cx);
     }
 
-    fn ai_action(
-        &mut self,
-        job: Option<u64>,
-        what: String,
-        state: ActionState,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let text = match &state {
-            ActionState::Waiting => "等使用者按 Windows 的確認視窗".to_owned(),
-            ActionState::Done => "已完成".to_owned(),
-            ActionState::Failed(why) => format!("沒有做：{why}"),
-        };
+    fn ai_action(&mut self, note: Note, window: &mut Window, cx: &mut Context<Self>) {
+        let (job, state) = (note.job, &note.state);
         // 有結果了（例如等太久）：還沒回答的確認框收掉。
         if let Some(job) = job
-            && state != ActionState::Waiting
+            && *state != ActionState::Waiting
         {
             self.ai.pending.retain(|c| c.job != job);
             if confirm_job(self.dialog.as_ref()) == Some(job) {
@@ -167,13 +209,11 @@ impl Main {
                 self.close_overlay_now(window, cx);
             }
         }
-        if !self.visible && state != ActionState::Waiting {
-            self.attention(false, "AI 要求", &format!("{what}：{text}"), cx);
+        if !self.visible && *state != ActionState::Waiting {
+            let text = t!(app::ai::toast(&note.what, &state_text(state)));
+            self.attention(false, t!(app::ai::request), &text, cx);
         }
-        self.ai.notes.retain(|(known, _)| *known != what);
-        self.ai
-            .notes
-            .push((what.clone(), format!("AI 要求：{what}　{text}")));
+        add_note(&mut self.ai.notes, note);
         if self.ai.notes.len() > NOTES {
             self.ai.notes.remove(0);
         }
@@ -182,6 +222,10 @@ impl Main {
 
     /// 「AI 連線」停了：等著確認的全部作廢。
     fn drop_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // 下一次的工作編號從頭算，留著的提醒不能跟新工作對上。
+        for note in &mut self.ai.notes {
+            note.job = None;
+        }
         self.ai.pending.clear();
         self.ai.unfinished = false;
         if confirm_job(self.dialog.as_ref()).is_some() {
@@ -204,7 +248,7 @@ impl Main {
             return;
         };
         let dialog = Dialog::new(
-            format!("AI 要求：{}？", confirm.what),
+            t!(win::ai::request_title(&confirm.what)),
             confirm.body.clone(),
             confirm.ok,
             Command::AiAnswer(confirm.job),
@@ -253,6 +297,7 @@ impl Main {
     pub(super) fn sync_ai(&mut self, cx: &mut Context<Self>) {
         let before = self.companion.ai_state();
         self.companion.set_ask_first(self.settings.ai_ask_first);
+        self.companion.set_allow(self.settings.ai_allow());
         self.companion.set_ai(
             self.settings.ai_connection && !self.relaunching,
             &self.history,
@@ -284,6 +329,20 @@ impl Main {
             self.companion.set_ask_first(found.ai_ask_first);
             cx.notify();
         }
+        macro_rules! follow {
+            ($field:ident) => {
+                if found.$field != self.saved.$field {
+                    self.settings.$field = found.$field;
+                    self.saved.$field = found.$field;
+                    self.companion.set_allow(self.settings.ai_allow());
+                    cx.notify();
+                }
+            };
+        }
+        follow!(ai_block_processes);
+        follow!(ai_block_services);
+        follow!(ai_block_startup);
+        follow!(ai_hide_commands);
         if found.background_efficiency != self.saved.background_efficiency
             || found.background_efficiency_battery_only
                 != self.saved.background_efficiency_battery_only
@@ -329,24 +388,24 @@ impl Main {
         self.settings
             .ai_connection
             .then(|| match self.companion.ai_state() {
-                AiState::Serving => "AI 連線中",
-                AiState::Restarting => "AI 開啟中",
-                AiState::OtherWindow => "AI：另一個視窗",
-                AiState::Failed(_) => "AI 連線失敗",
-                AiState::Unavailable => "AI 連線（示範）",
+                AiState::Serving => t!(app::ai::serving),
+                AiState::Restarting => t!(app::ai::restarting),
+                AiState::OtherWindow => t!(app::ai::other_window),
+                AiState::Failed(_) => t!(app::ai::failed),
+                AiState::Unavailable => t!(app::ai::demo),
             })
     }
 
     fn ai_status_text(&self) -> String {
         if !self.settings.ai_connection {
-            return "現在關著：任何 AI 工具都連不到。".to_owned();
+            return t!(app::ai::off_text).to_owned();
         }
         match self.companion.ai_state() {
-            AiState::Serving => "現在開著，由這個視窗服務 AI 工具。".to_owned(),
-            AiState::Restarting => "正在重新開啟。".to_owned(),
-            AiState::OtherWindow => "開著，但由另一個工作管理員視窗服務：AI 的要求和確認框會出現在那一個。那個視窗關掉後由這個視窗接手。".to_owned(),
-            AiState::Failed(why) => format!("開著，但開不起來：{why}"),
-            AiState::Unavailable => "示範資料或不存設定時不開 AI 連線。".to_owned(),
+            AiState::Serving => t!(app::ai::serving_text).to_owned(),
+            AiState::Restarting => t!(app::ai::restarting_text).to_owned(),
+            AiState::OtherWindow => t!(app::ai::other_window_text).to_owned(),
+            AiState::Failed(why) => t!(app::ai::failed_text(&why)),
+            AiState::Unavailable => t!(app::ai::unavailable_text).to_owned(),
         }
     }
 
@@ -370,20 +429,26 @@ impl Main {
                     cx.notify();
                 });
             });
-        vec![
-            heading("AI 連線"),
+        let mut cards = vec![
+            heading(t!(app::ai::heading)),
             card(
-                "讓 AI 工具使用工作管理員",
-                "開著時 AI 工具可以看這台電腦的程式與效能，也可以要求結束程式、啟停服務；危險的要在這裡按確認。程式名稱、路徑與命令列會送給 AI 工具（命令列裡看得出是密碼的值會換成 ***，不保證全部認得出來）。",
+                t!(app::ai::allow_title),
+                t!(app::ai::allow_note),
                 switch,
                 colors,
             ),
-            card(
-                "AI 要改東西時先問我",
-                "打開後，AI 要結束程式、改優先順序、啟停服務、改啟動項目時，每次都要在這裡按確認。",
-                ask,
-                colors,
-            ),
+        ];
+        // 連線打開才有得分。
+        if self.settings.ai_connection {
+            cards.extend(self.ai_allow_cards(colors, cx));
+        }
+        cards.push(card(
+            t!(app::ai::ask_title),
+            t!(app::ai::ask_note),
+            ask,
+            colors,
+        ));
+        cards.extend([
             div()
                 .flex_shrink_0()
                 .px(px(16.))
@@ -395,9 +460,12 @@ impl Main {
                         .child(self.ai_status_text()),
                 ),
             card(
-                "怎麼接到 AI 工具",
-                "Claude Code：把下面這行貼到命令列。其他工具看程式資料夾裡的 agent\\安裝到AI工具.md。",
-                popup::button("ai-guide", "開啟說明", false, colors)
+                t!(app::ai::connect_title),
+                t!(app::ai::connect_note(guide_name(
+                    &self.program_dir,
+                    i18n::lang()
+                ))),
+                popup::button("ai-guide", t!(app::ai::open_guide), false, colors)
                     .tab_index(0)
                     .test_support()
                     .on_click(cx.listener(|m, _, w, cx| m.open_ai_guide(w, cx))),
@@ -422,16 +490,91 @@ impl Main {
                             .child(self.ai_command()),
                     )
                     .child(
-                        popup::button("ai-copy", "複製指令", false, colors)
+                        popup::button("ai-copy", t!(app::ai::copy_command), false, colors)
                             .flex_shrink_0()
                             .tab_index(0)
                             .test_support()
                             .on_click(cx.listener(|m, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(m.ai_command()));
-                                m.notice = Some("已複製指令".into());
+                                m.notice = Some(t!(app::ai::command_copied).into());
                                 cx.notify();
                             })),
                     ),
+            ),
+        ]);
+        cards
+    }
+
+    /// 「AI 可以做哪些事」。
+    fn ai_allow_cards(&self, colors: Palette, cx: &mut Context<Self>) -> Vec<Div> {
+        let allow = self.settings.ai_allow();
+        let toggle =
+            |id: &'static str, on: bool, set: fn(&mut Settings, bool), cx: &mut Context<Self>| {
+                let this = cx.weak_entity();
+                gpui_kit::component::switch::Switch::new(id)
+                    .checked(on)
+                    .on_click(move |value: &bool, _, cx| {
+                        let value = *value;
+                        let _ = this.update(cx, |main, cx| {
+                            set(&mut main.settings, value);
+                            main.companion.set_allow(main.settings.ai_allow());
+                            main.save(cx);
+                            cx.notify();
+                        });
+                    })
+            };
+        vec![
+            card(
+                t!(win::ai::allow_look),
+                t!(app::ai::allow_look_note),
+                gpui_kit::component::switch::Switch::new("ai-allow-look")
+                    .checked(true)
+                    .disabled(true),
+                colors,
+            ),
+            card(
+                t!(win::ai::allow_processes),
+                t!(app::ai::allow_processes_note),
+                toggle(
+                    "ai-allow-processes",
+                    allow.processes,
+                    |s, on| s.ai_block_processes = !on,
+                    cx,
+                ),
+                colors,
+            ),
+            card(
+                t!(win::ai::allow_services),
+                t!(app::ai::allow_services_note),
+                toggle(
+                    "ai-allow-services",
+                    allow.services,
+                    |s, on| s.ai_block_services = !on,
+                    cx,
+                ),
+                colors,
+            ),
+            card(
+                t!(win::ai::allow_startup),
+                t!(app::ai::allow_startup_note),
+                toggle(
+                    "ai-allow-startup",
+                    allow.startup,
+                    |s, on| s.ai_block_startup = !on,
+                    cx,
+                ),
+                colors,
+            ),
+            card(
+                t!(win::ai::show_commands),
+                t!(app::ai::show_commands_note),
+                toggle(
+                    "ai-show-commands",
+                    allow.commands,
+                    |s, on| s.ai_hide_commands = !on,
+                    cx,
+                ),
+                colors,
             ),
         ]
     }
@@ -449,7 +592,9 @@ impl Main {
             .ok()
             .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
             .unwrap_or_default();
-        let file = folder.join(GUIDE[0]).join(GUIDE[1]);
+        let file = folder
+            .join(GUIDE[0])
+            .join(guide_name(&folder, i18n::lang()));
         if file.is_file() {
             let command = format!("\"{}\"", file.display());
             let action = Action::Run {
@@ -458,13 +603,7 @@ impl Main {
             };
             self.perform(vec![action], window, cx);
         } else {
-            self.notice = Some(
-                format!(
-                    "找不到說明檔：{}。用安裝包裝好的版本，程式資料夾裡才有。",
-                    file.display()
-                )
-                .into(),
-            );
+            self.notice = Some(t!(app::ai::guide_missing(&file.display().to_string())).into());
             cx.notify();
         }
     }
@@ -498,7 +637,7 @@ impl Main {
                 )
         };
         let dismiss = |id: &'static str| {
-            popup::button(id, "知道了", false, colors)
+            popup::button(id, t!(app::ai::got_it), false, colors)
                 .h(px(24.))
                 .tab_index(0)
                 .test_support()
@@ -515,7 +654,10 @@ impl Main {
                 .ai
                 .notes
                 .iter()
-                .map(|(_, l)| crate::ui::clean(l.clone(), false))
+                .map(|Note { what, state, .. }| {
+                    let line = t!(app::ai::note(what, &state_text(state)));
+                    crate::ui::clean(line, false)
+                })
                 .collect();
             let text = lines.join("\n").into_any_element();
             bars.push(bar("ai-note", text, 72., colors.accent).child(
@@ -530,14 +672,14 @@ impl Main {
             bars.push(
                 bar("alert-note", lines, 112., colors.warning)
                     .child(
-                        popup::button("alert-past", "過去的提醒", false, colors)
+                        popup::button("alert-past", t!(app::ai::past_alerts), false, colors)
                             .h(px(24.))
                             .tab_index(0)
                             .test_support()
                             .on_click(cx.listener(|m, _, w, cx| m.past_alerts(w, cx))),
                     )
                     .child(
-                        popup::button("alert-open", "查看", false, colors)
+                        popup::button("alert-open", t!(app::ai::view), false, colors)
                             .h(px(24.))
                             .min_w(px(64.))
                             .tab_index(0)
@@ -551,5 +693,74 @@ impl Main {
             );
         }
         bars
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ActionState, GUIDE, GUIDE_EN, Lang, Note, add_note, guide_name};
+
+    #[test]
+    fn english_guide_is_used_only_when_it_exists() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/testdata")
+            .join(format!("guide-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join(GUIDE[0])).unwrap();
+        assert_eq!(guide_name(&folder, Lang::En), GUIDE[1]);
+        std::fs::write(folder.join(GUIDE[0]).join(GUIDE_EN), "x").unwrap();
+        assert_eq!(guide_name(&folder, Lang::En), GUIDE_EN);
+        assert_eq!(guide_name(&folder, Lang::Zh), GUIDE[1]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+    #[test]
+    fn a_finished_job_replaces_its_waiting_note_even_after_a_language_change() {
+        let note = |job, request: &str, what: &str, state| Note {
+            job,
+            request: request.into(),
+            what: what.into(),
+            state,
+        };
+        let left =
+            |notes: &[Note]| -> Vec<String> { notes.iter().map(|n| n.what.clone()).collect() };
+        let mut notes = Vec::new();
+        add_note(
+            &mut notes,
+            note(Some(1), "", "結束 a", ActionState::Waiting),
+        );
+        add_note(
+            &mut notes,
+            note(Some(2), "", "結束 b", ActionState::Waiting),
+        );
+        add_note(&mut notes, note(Some(1), "", "End a", ActionState::Done));
+        assert_eq!(left(&notes), ["結束 b", "End a"]);
+
+        // 名稱一樣的兩個啟動項目是兩件事，不能互相蓋掉。
+        let mut notes = Vec::new();
+        add_note(
+            &mut notes,
+            note(Some(1), "", "啟動項目 x", ActionState::Waiting),
+        );
+        add_note(
+            &mut notes,
+            note(Some(2), "", "啟動項目 x", ActionState::Done),
+        );
+        assert_eq!(notes.len(), 2);
+
+        // 沒有編號的照要求內容：同一個要求只留最新一列，不同要求各留各的。
+        let mut notes = Vec::new();
+        let why = |text: &str| ActionState::Failed(text.into());
+        add_note(
+            &mut notes,
+            note(None, "startup_set 1", "啟動項目 x", why("甲")),
+        );
+        add_note(
+            &mut notes,
+            note(None, "startup_set 2", "啟動項目 x", why("乙")),
+        );
+        add_note(
+            &mut notes,
+            note(None, "startup_set 1", "Startup x", why("丙")),
+        );
+        assert_eq!(left(&notes), ["啟動項目 x", "Startup x"]);
     }
 }

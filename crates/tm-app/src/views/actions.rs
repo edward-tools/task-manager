@@ -1,11 +1,13 @@
 //! 動作：送出去、顯示結果、要先問的先問；右鍵選單與命令列按鈕指的是哪個指令。
 
 use std::sync::Arc;
+use tm_core::t;
 
 use gpui_kit::*;
 use tm_core::action::{Action, ActionError, Done, ServiceOp, SessionOp, Target, Tool, WindowOp};
 use tm_core::action::{Warning, pick_warning};
 use tm_core::curves::Who;
+use tm_core::i18n;
 use tm_core::rows::{self, Field};
 use tm_core::{
     HistoryKind, Priority, Process, ProcessInfo, ProcessKey, Service, ServiceState, StartupItem,
@@ -29,36 +31,36 @@ const PRIORITIES: [Priority; 6] = [
 /// 失敗時訊息的開頭。
 fn failure(action: &Action) -> &'static str {
     match action {
-        Action::EndProcess { .. } | Action::EndTree { .. } => "無法結束",
-        Action::Restart { .. } => "無法重新啟動",
-        Action::Window { .. } => "無法切換視窗",
-        Action::SetPriority { .. } => "無法變更優先順序",
-        Action::SetAffinity { .. } => "無法設定親和性",
-        Action::SetEfficiency { .. } => "無法設定效率模式",
-        Action::SetUacVirtualization { .. } => "無法變更 UAC 模擬",
-        Action::Debug { .. } => "無法偵錯",
-        Action::Run { .. } => "無法執行",
-        Action::OpenFileLocation(_) => "無法開啟檔案位置",
-        Action::Properties(_) => "無法開啟內容視窗",
-        Action::SearchOnline { .. } => "無法線上搜尋",
-        Action::OpenApp { .. } => "無法開啟應用程式",
-        Action::Open(_) => "無法開啟",
-        Action::RelaunchElevated => "無法以系統管理員身分重新開啟",
+        Action::EndProcess { .. } | Action::EndTree { .. } => t!(app::actions::failed_end),
+        Action::Restart { .. } => t!(app::actions::failed_restart),
+        Action::Window { .. } => t!(app::actions::failed_window),
+        Action::SetPriority { .. } => t!(app::actions::failed_priority),
+        Action::SetAffinity { .. } => t!(app::actions::failed_affinity),
+        Action::SetEfficiency { .. } => t!(app::actions::failed_efficiency),
+        Action::SetUacVirtualization { .. } => t!(app::actions::failed_uac),
+        Action::Debug { .. } => t!(app::actions::failed_debug),
+        Action::Run { .. } => t!(app::actions::failed_run),
+        Action::OpenFileLocation(_) => t!(app::actions::failed_location),
+        Action::Properties(_) => t!(app::actions::failed_properties),
+        Action::SearchOnline { .. } => t!(app::actions::failed_search),
+        Action::OpenApp { .. } => t!(app::actions::failed_open_app),
+        Action::Open(_) => t!(app::actions::failed_open),
+        Action::RelaunchElevated => t!(app::actions::failed_relaunch),
         Action::Service { op, .. } => match op {
-            ServiceOp::Start => "無法啟動服務",
-            ServiceOp::Stop => "無法停止服務",
-            ServiceOp::Restart => "無法重新啟動服務",
+            ServiceOp::Start => t!(app::actions::failed_service_start),
+            ServiceOp::Stop => t!(app::actions::failed_service_stop),
+            ServiceOp::Restart => t!(app::actions::failed_service_restart),
         },
-        Action::Startup { .. } => "無法變更啟動項目",
+        Action::Startup { .. } => t!(app::actions::failed_startup),
         Action::Session { op, .. } => match op {
-            SessionOp::Disconnect => "無法中斷連線",
-            SessionOp::Logoff => "無法登出",
-            SessionOp::Message { .. } => "無法傳送訊息",
-            SessionOp::Connect { .. } => "無法連線",
+            SessionOp::Disconnect => t!(app::actions::failed_disconnect),
+            SessionOp::Logoff => t!(app::actions::failed_logoff),
+            SessionOp::Message { .. } => t!(app::actions::failed_message),
+            SessionOp::Connect { .. } => t!(app::actions::failed_connect),
         },
-        Action::LoadElevatedData => "讀不到需要權限的資料",
-        Action::DeleteAppHistory => "無法刪除使用歷程記錄",
-        Action::ExportCsv { .. } => "匯出失敗",
+        Action::LoadElevatedData => t!(app::actions::failed_elevated_data),
+        Action::DeleteAppHistory => t!(app::actions::failed_delete_history),
+        Action::ExportCsv { .. } => t!(app::actions::failed_export),
     }
 }
 
@@ -81,13 +83,13 @@ fn action_key(action: &Action) -> Option<ProcessKey> {
 /// 「結束前確認」開著時，一般程式也先問。
 fn confirm_end(count: usize, info: Option<&ProcessInfo>) -> Warning {
     let title = match info {
-        Some(info) if count == 1 => format!("要結束「{}」嗎？", info.display_name()),
-        _ => format!("要結束這 {count} 個處理程序嗎？"),
+        Some(info) if count == 1 => t!(app::actions::confirm_end_one(&info.display_name())),
+        _ => t!(app::actions::confirm_end_many(count)),
     };
     Warning {
         title,
-        body: "未儲存的資料會遺失。".to_owned(),
-        confirm: "結束工作",
+        body: t!(app::actions::unsaved_lost).to_owned(),
+        confirm: t!(app::actions::end_task),
         default_cancel: true,
     }
 }
@@ -168,10 +170,13 @@ impl Main {
     ) {
         match result {
             Err(error) => {
-                let mut text = format!("{}：{}", failure(&action), error.message());
+                let mut text = t!(app::actions::failed_with(
+                    failure(&action),
+                    &error.message()
+                ));
                 // 要權限而沒拿到：指一條路。
                 if error == ActionError::NeedsAdmin && !self.elevated {
-                    text.push_str("。可以用左下角的「以系統管理員身分執行」重新開啟。");
+                    text.push_str(t!(app::actions::reopen_as_admin));
                 }
                 self.notice = Some(text.into());
                 // 做了一半的也要反映（例如樹狀結束只結束了幾個）。
@@ -186,8 +191,7 @@ impl Main {
             Ok(done) => {
                 match done {
                     Done::OpenedSettings => {
-                        self.notice =
-                            Some("這個項目要在 Windows 的設定頁改，已經幫你打開。".into());
+                        self.notice = Some(t!(app::actions::settings_opened).into());
                     }
                     Done::HistoryCleared { .. } => self.clear_record(cx),
                     _ => {}
@@ -400,7 +404,7 @@ impl Main {
     fn end_item(&self, cx: &App) -> Item<Command> {
         let actions = self.end_actions(cx);
         item(
-            "結束工作",
+            t!(app::actions::end_task),
             (!actions.is_empty()).then_some(Command::Request(actions)),
         )
     }
@@ -409,7 +413,7 @@ impl Main {
     fn efficiency_item(&self, cx: &App) -> Item<Command> {
         let actions = self.efficiency_actions(cx);
         item(
-            "效率模式",
+            t!(app::actions::efficiency_mode),
             (!actions.is_empty()).then_some(Command::Request(actions)),
         )
         .checked(self.efficiency_on(&self.targets(cx)))
@@ -432,7 +436,7 @@ impl Main {
         let on = path.as_deref().is_some_and(|p| self.keeps_efficient(p));
         Some(
             item(
-                "在背景時一律使用效率模式",
+                t!(app::actions::keep_efficient),
                 path.map(Command::BackgroundEfficiency),
             )
             .checked(on),
@@ -502,7 +506,7 @@ impl Main {
             }
             let _ = this.update_in(cx, |main, window, cx| {
                 if let Some(error) = failed {
-                    main.notice = Some(format!("無法結束：{}", error.message()).into());
+                    main.notice = Some(t!(app::actions::end_failed(&error.message())).into());
                     cx.notify();
                     return;
                 }
@@ -516,13 +520,14 @@ impl Main {
                 let Some(warning) = pick_warning(targets, false) else {
                     return main.perform(actions, window, cx);
                 };
-                let mut body = format!("{}\n\n會結束 {} 個處理程序：", warning.body, members.len());
+                let mut body = t!(app::actions::tree_members(&warning.body, members.len()));
                 for member in &members {
-                    let indent = "　".repeat(member.depth.min(8) as usize);
-                    body.push_str(&format!(
-                        "\n{indent}{}（PID {}）",
-                        member.name, member.key.pid
-                    ));
+                    let indent = t!(app::actions::indent).repeat(member.depth.min(8) as usize);
+                    body.push_str(&t!(app::actions::member(
+                        &indent,
+                        &member.name,
+                        member.key.pid
+                    )));
                 }
                 let mut dialog =
                     Dialog::new(warning.title, body, warning.confirm, Command::Do(actions));
@@ -574,9 +579,9 @@ impl Main {
     fn shell_items(&self, cx: &App) -> [Item<Command>; 3] {
         let [reveal, search, properties] = self.shell_actions(cx);
         [
-            perform_item("開啟檔案位置", reveal),
-            perform_item("線上搜尋", search),
-            perform_item("內容", properties),
+            perform_item(t!(app::actions::open_location), reveal),
+            perform_item(t!(app::actions::search_online), search),
+            perform_item(t!(app::actions::properties), properties),
         ]
     }
 
@@ -688,10 +693,16 @@ impl Main {
                 .iter()
                 .position(|item| matches!(item, Item::Separator))
                 .unwrap_or(items.len());
-            let mut copy = vec![Item::Separator, Item::new("複製 ▸", Command::CopyMenu)];
+            let mut copy = vec![
+                Item::Separator,
+                Item::new(t!(app::actions::copy_menu), Command::CopyMenu),
+            ];
             if let [(_, Some(line))] = &self.copy_values(cx)[3..4] {
                 let line = line.clone();
-                copy.push(Item::new("檢視完整命令列", Command::ShowCommandLine(line)));
+                copy.push(Item::new(
+                    t!(app::actions::show_command_line),
+                    Command::ShowCommandLine(line),
+                ));
             }
             items.splice(at_group..at_group, copy);
             self.menu_at = at;
@@ -765,13 +776,13 @@ impl Main {
             (!values.is_empty()).then(|| SharedString::from(values.join("\n")))
         };
         [
-            ("名稱", joined(names)),
+            (t!(app::actions::name), joined(names)),
             ("PID", joined(pids)),
-            ("路徑", joined(paths)),
-            ("命令列", joined(lines)),
+            (t!(app::actions::path), joined(paths)),
+            (t!(app::actions::command_line), joined(lines)),
             // 每一格前面已經洗過；定位是分欄用的，不能再洗掉。
             (
-                "整列",
+                t!(app::actions::whole_row),
                 (!rows.is_empty()).then(|| SharedString::from(rows.join("\n"))),
             ),
         ]
@@ -781,8 +792,10 @@ impl Main {
         let rows_have_commands = self.rows_show_commands(cx);
         self.copy_values(cx)
             .into_iter()
-            .map(|(label, value)| {
-                let secret = label == "命令列" || (label == "整列" && rows_have_commands);
+            .enumerate()
+            // 照 `copy_values` 的順序：第 3 個是命令列、第 4 個是整列。
+            .map(|(at, (label, value))| {
+                let secret = at == 3 || (at == 4 && rows_have_commands);
                 let command = if secret {
                     Command::CopyCommandLine
                 } else {
@@ -795,15 +808,19 @@ impl Main {
 
     /// 清單現在有顯示命令列那一欄：整列複製會帶出去。
     fn rows_show_commands(&self, cx: &App) -> bool {
-        self.table()
-            .is_some_and(|table| table.read(cx).export().0.iter().any(|h| h == "命令列"))
+        self.table().is_some_and(|table| {
+            let columns = &table.read(cx).columns;
+            columns
+                .iter()
+                .any(|c| c.visible && c.id == Field::CommandLine.id())
+        })
     }
 
     /// 放到剪貼簿；看不見的控制字元跟畫面一樣換成標記。含命令列的提醒一句。
     pub(super) fn put_on_clipboard(&mut self, text: &str, commands: bool, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(crate::ui::for_copy(text)));
         if commands {
-            self.notice = Some("命令列裡可能有密碼或金鑰，貼給別人前先看一下".into());
+            self.notice = Some(t!(app::actions::secrets_note).into());
             cx.notify();
         }
     }
@@ -834,7 +851,11 @@ impl Main {
         let table = table.read(cx);
         let cursor = table.selection.cursor()?;
         let row = table.rows.iter().find(|r| &r.key == cursor)?;
-        let label = if row.expander? { "摺疊" } else { "展開" };
+        let label = if row.expander? {
+            t!(app::actions::collapse)
+        } else {
+            t!(app::actions::expand)
+        };
         let item = Item::new(label, Command::Toggle(row.key.clone())).keys("Enter");
         Some((item, row.group))
     }
@@ -850,10 +871,13 @@ impl Main {
                 op: ServiceOp::Stop,
             };
             vec![
-                perform_item("停止", Some(stop)),
-                perform_item("開啟服務", Some(Action::Open(Tool::ServicesConsole))),
+                perform_item(t!(app::actions::stop), Some(stop)),
                 perform_item(
-                    "線上搜尋",
+                    t!(app::actions::open_services),
+                    Some(Action::Open(Tool::ServicesConsole)),
+                ),
+                perform_item(
+                    t!(app::actions::search_online),
                     Some(Action::SearchOnline {
                         query: display.to_string(),
                     }),
@@ -862,12 +886,12 @@ impl Main {
         } else {
             let op = |label, op| perform_item(label, Some(Action::Window { key, op }));
             vec![
-                op("切換至", WindowOp::SwitchTo),
-                op("提到最上層", WindowOp::BringToFront),
-                op("最小化", WindowOp::Minimize),
-                op("最大化", WindowOp::Maximize),
+                op(t!(app::actions::switch_to), WindowOp::SwitchTo),
+                op(t!(app::actions::bring_to_front), WindowOp::BringToFront),
+                op(t!(app::actions::minimize), WindowOp::Minimize),
+                op(t!(app::actions::maximize), WindowOp::Maximize),
                 item(
-                    "結束工作",
+                    t!(app::actions::end_task),
                     Some(Command::Request(vec![Action::EndProcess { key }])),
                 ),
             ]
@@ -878,7 +902,7 @@ impl Main {
         let action = key
             .filter(|_| self.backend.debugger_available())
             .map(|key| Action::Debug { key });
-        perform_item("偵錯", action)
+        perform_item(t!(app::actions::debug), action)
     }
 
     /// 傾印與（System 才有的）即時核心傾印。
@@ -887,13 +911,13 @@ impl Main {
             .and_then(|k| self.process(k))
             .is_some_and(|p| p.info.image.eq_ignore_ascii_case("System"));
         let mut items = vec![item(
-            "建立傾印檔案",
+            t!(app::actions::create_dump),
             key.filter(|_| !system).map(Command::Dump),
         )];
         if system {
             // Windows 沒有公開的做法，開內建的工作管理員做。
             items.push(perform_item(
-                "建立即時核心記憶體傾印檔案",
+                t!(app::actions::create_kernel_dump),
                 Some(Action::Open(Tool::BuiltInTaskManager)),
             ));
         }
@@ -913,9 +937,9 @@ impl Main {
         }
         let single = self.single(cx);
         items.extend([
-            perform_item("切換至", self.switch_to(cx)),
+            perform_item(t!(app::actions::switch_to), self.switch_to(cx)),
             item(
-                "重新啟動",
+                t!(app::actions::restart),
                 self.restart_action(cx).map(|a| Command::Request(vec![a])),
             ),
             self.end_item(cx).keys("Delete"),
@@ -926,20 +950,20 @@ impl Main {
             (
                 Field::Memory,
                 settings.memory_percent,
-                "資源值：記憶體以百分比顯示",
-                "資源值：記憶體以值顯示",
+                t!(app::actions::memory_as_percent),
+                t!(app::actions::memory_as_value),
             ),
             (
                 Field::Disk,
                 settings.disk_percent,
-                "資源值：磁碟以百分比顯示",
-                "資源值：磁碟以值顯示",
+                t!(app::actions::disk_as_percent),
+                t!(app::actions::disk_as_value),
             ),
             (
                 Field::Network,
                 settings.network_percent,
-                "資源值：網路以百分比顯示",
-                "資源值：網路以值顯示",
+                t!(app::actions::network_as_percent),
+                t!(app::actions::network_as_value),
             ),
         ] {
             items.extend([
@@ -948,7 +972,10 @@ impl Main {
             ]);
         }
         items.extend([
-            perform_item("提供意見反應", Some(Action::Open(Tool::FeedbackHub))),
+            perform_item(
+                t!(app::actions::feedback),
+                Some(Action::Open(Tool::FeedbackHub)),
+            ),
             Item::Separator,
             self.efficiency_item(cx),
         ]);
@@ -957,12 +984,15 @@ impl Main {
         items.extend(self.dump_items(single));
         items.extend([
             Item::Separator,
-            item("移至詳細資料", single.map(Command::GoToDetails)),
             item(
-                "看這個程式的曲線",
+                t!(app::actions::go_to_details),
+                single.map(Command::GoToDetails),
+            ),
+            item(
+                t!(app::actions::show_curve),
                 self.curve_target(cx).map(Command::ShowCurve),
             ),
-            item("這是怎麼啟動的", single.map(Command::Origin)),
+            item(t!(app::actions::origin), single.map(Command::Origin)),
         ]);
         items.extend(self.shell_items(cx));
         items
@@ -978,8 +1008,8 @@ impl Main {
         let single = self.single(cx);
         let process = single.and_then(|k| self.process(k));
         let uac = process.and_then(|p| match p.info.traits.uac_virtualization.get()?.as_ref() {
-            "已啟用" => Some(true),
-            "已停用" => Some(false),
+            i18n::code::ENABLED => Some(true),
+            i18n::code::DISABLED => Some(false),
             _ => None,
         });
         let uac_action = single
@@ -988,28 +1018,34 @@ impl Main {
         items.extend([
             self.end_item(cx).keys("Delete"),
             item(
-                "結束處理程序樹狀目錄",
+                t!(app::actions::end_tree),
                 (!keys.is_empty()).then(|| Command::EndTrees(keys.clone())),
             ),
             item(
-                "重新啟動",
+                t!(app::actions::restart),
                 self.restart_action(cx).map(|a| Command::Request(vec![a])),
             ),
             self.efficiency_item(cx),
         ]);
         items.extend(self.background_item(single));
         items.extend([
-            item("設定優先順序", single.map(Command::PriorityMenu)),
-            item("設定親和性", single.map(Command::Affinity)),
+            item(
+                t!(app::actions::set_priority),
+                single.map(Command::PriorityMenu),
+            ),
+            item(
+                t!(app::actions::set_affinity),
+                single.map(Command::Affinity),
+            ),
             Item::Separator,
             item(
-                "看這個程式的曲線",
+                t!(app::actions::show_curve),
                 self.curve_target(cx).map(Command::ShowCurve),
             ),
-            item("分析等待鏈結", single.map(Command::WaitChain)),
-            item("這是怎麼啟動的", single.map(Command::Origin)),
+            item(t!(app::actions::wait_chain), single.map(Command::WaitChain)),
+            item(t!(app::actions::origin), single.map(Command::Origin)),
             self.debug_item(single),
-            item("UAC 模擬", uac_action).checked(uac == Some(true)),
+            item(t!(app::actions::uac), uac_action).checked(uac == Some(true)),
         ]);
         items.extend(self.dump_items(single));
         items.push(Item::Separator);
@@ -1017,10 +1053,13 @@ impl Main {
         let services = process.is_some_and(|p| !p.services.is_empty());
         items.extend([
             item(
-                "移至服務",
+                t!(app::actions::go_to_services),
                 single.filter(|_| services).map(Command::GoToServices),
             ),
-            perform_item("提供意見反應", Some(Action::Open(Tool::FeedbackHub))),
+            perform_item(
+                t!(app::actions::feedback),
+                Some(Action::Open(Tool::FeedbackHub)),
+            ),
         ]);
         items
     }
@@ -1048,8 +1087,14 @@ impl Main {
             if let Some((expander, _)) = self.expander_item(table, cx) {
                 items.push(expander);
             }
-            items.push(item("啟用", self.button_command("enable", cx)));
-            items.push(item("停用", self.button_command("disable", cx)));
+            items.push(item(
+                t!(app::actions::enable),
+                self.button_command("enable", cx),
+            ));
+            items.push(item(
+                t!(app::actions::disable),
+                self.button_command("disable", cx),
+            ));
         }
         items.extend(self.shell_items(cx));
         items
@@ -1064,32 +1109,44 @@ impl Main {
             // 切換使用者帳戶＝中斷自己的畫面、回到登入畫面，程式照樣在跑。
             let switch = self.session_action(SessionOp::Disconnect, cx);
             items.extend([
-                item("連線", Some(Command::Connect(session, name.clone()))),
                 item(
-                    "中斷連線",
+                    t!(app::actions::connect),
+                    Some(Command::Connect(session, name.clone())),
+                ),
+                item(
+                    t!(app::actions::disconnect),
                     self.session_action(SessionOp::Disconnect, cx)
                         .map(|a| Command::Request(vec![a])),
                 ),
                 item(
-                    "登出",
+                    t!(app::actions::sign_off),
                     self.session_action(SessionOp::Logoff, cx)
                         .map(|a| Command::Request(vec![a])),
                 ),
-                item("傳送訊息", Some(Command::SendMessage(session, name))),
-                perform_item("切換使用者帳戶", switch),
-                perform_item("管理使用者帳戶", Some(Action::Open(Tool::UserAccounts))),
+                item(
+                    t!(app::actions::send_message),
+                    Some(Command::SendMessage(session, name)),
+                ),
+                perform_item(t!(app::actions::switch_user), switch),
+                perform_item(
+                    t!(app::actions::manage_users),
+                    Some(Action::Open(Tool::UserAccounts)),
+                ),
             ]);
             return items;
         }
         let single = self.single(cx);
         let mut items = vec![
-            perform_item("切換至", self.switch_to(cx)),
+            perform_item(t!(app::actions::switch_to), self.switch_to(cx)),
             item(
-                "結束工作",
+                t!(app::actions::end_task),
                 single.map(|_| Command::Request(self.end_actions(cx))),
             )
             .keys("Delete"),
-            item("移至詳細資料", single.map(Command::GoToDetails)),
+            item(
+                t!(app::actions::go_to_details),
+                single.map(Command::GoToDetails),
+            ),
         ];
         items.extend(self.shell_items(cx));
         items
@@ -1100,25 +1157,31 @@ impl Main {
             return Vec::new();
         };
         vec![
-            item("啟動", self.button_command("start", cx)),
-            item("停止", self.button_command("stop", cx)),
-            item("重新啟動", self.button_command("restart", cx)),
-            item("開啟服務", self.button_command("open-services", cx)),
+            item(t!(app::actions::start), self.button_command("start", cx)),
+            item(t!(app::actions::stop), self.button_command("stop", cx)),
             item(
-                "最近停止或當掉的紀錄",
+                t!(app::actions::restart),
+                self.button_command("restart", cx),
+            ),
+            item(
+                t!(app::actions::open_services),
+                self.button_command("open-services", cx),
+            ),
+            item(
+                t!(app::actions::recent_stops),
                 Some(Command::ServiceEvents(
                     service.name.clone(),
                     service.description.clone(),
                 )),
             ),
             perform_item(
-                "線上搜尋",
+                t!(app::actions::search_online),
                 Some(Action::SearchOnline {
                     query: service.name.to_string(),
                 }),
             ),
             item(
-                "移至詳細資料",
+                t!(app::actions::go_to_details),
                 service.process_key.map(Command::ServiceDetails),
             ),
         ]
@@ -1133,7 +1196,10 @@ impl Main {
             .collect();
         let first = self.targets(cx).first().copied();
         items.extend([
-            item("移至詳細資料", first.map(Command::GoToDetails)),
+            item(
+                t!(app::actions::go_to_details),
+                first.map(Command::GoToDetails),
+            ),
             self.end_item(cx).keys("Delete"),
         ]);
         items
@@ -1199,10 +1265,10 @@ impl Main {
             return vec![expander];
         }
         vec![
-            perform_item("切換至", self.history_window(cx)),
-            perform_item("開啟應用程式", self.history_open(cx)),
-            perform_item("線上搜尋", self.history_search(cx)),
-            perform_item("內容", self.history_properties(cx)),
+            perform_item(t!(app::actions::switch_to), self.history_window(cx)),
+            perform_item(t!(app::actions::open_app), self.history_open(cx)),
+            perform_item(t!(app::actions::search_online), self.history_search(cx)),
+            perform_item(t!(app::actions::properties), self.history_properties(cx)),
         ]
     }
 
@@ -1236,7 +1302,7 @@ impl Main {
         match self.process(key) {
             Some(_) => self.show_details(key, window, cx),
             None => {
-                self.notice = Some("這個服務的處理程序已經不在".into());
+                self.notice = Some(t!(app::actions::service_process_gone).into());
                 cx.notify();
             }
         }

@@ -64,7 +64,7 @@ impl LocalDumper {
         match self {
             Self::Plain(dumper) => dump::Running::start(dumper, key, path),
             Self::Checked(Some(dumper)) => dumper.start(key, path),
-            Self::Checked(None) => Err(ActionError::Failed(dump::DUMPER_UNOPENED.to_owned())),
+            Self::Checked(None) => Err(ActionError::failed(|| dump::dumper_unopened().to_owned())),
         }
     }
 }
@@ -138,7 +138,12 @@ impl WinActions {
         let (done, pending) = tm_core::action::pending();
         let inner = self.0.clone();
         let submitted = Instant::now();
-        std::thread::spawn(move || done.complete(work(&inner, submitted)));
+        // 叫的人固定了語言（AI 要求）就帶過去。
+        let lang = tm_core::i18n::pinned();
+        std::thread::spawn(move || {
+            let _lang = tm_core::i18n::pin_opt(lang);
+            done.complete(work(&inner, submitted))
+        });
         pending
     }
 }
@@ -155,7 +160,9 @@ impl Inner {
     fn done(&self, command: Command, submitted: Instant) -> Result<Done> {
         match self.command(command, submitted)? {
             Reply::Done(done) => Ok(done),
-            _ => Err(ActionError::Failed("回應不對".to_owned())),
+            _ => Err(ActionError::failed(|| {
+                tm_core::t!(win::action::bad_reply).to_owned()
+            })),
         }
     }
 
@@ -184,16 +191,20 @@ impl Inner {
             } else {
                 error
             };
-            left.push(format!("{}（{}）", member.name, error.message()));
+            left.push((member.name, error));
         }
         if left.is_empty() {
             Ok(Done::TreeEnded { count: ended })
         } else {
-            Err(ActionError::Failed(format!(
-                "結束了 {ended} 個，{} 個沒有結束：{}",
-                left.len(),
-                left.join("、")
-            )))
+            Err(ActionError::failed(|| {
+                let left: Vec<String> = left
+                    .iter()
+                    .map(|(name, error): &(_, ActionError)| {
+                        tm_core::t!(win::action::member(name, &error.message()))
+                    })
+                    .collect();
+                tm_core::t!(win::action::partly_ended(ended, &left))
+            }))
         }
     }
 
@@ -246,7 +257,7 @@ impl Inner {
                 hidden: false,
             })
             .map_err(|e| {
-                ActionError::Failed(format!("已經結束，但沒有重新開啟：{}", e.message()))
+                ActionError::failed(|| tm_core::t!(win::action::ended_not_restarted(&e.message())))
             })?;
         Ok(Done::Ok)
     }
@@ -295,7 +306,9 @@ impl Inner {
                 let (file, arguments) = self
                     .debugger()
                     .and_then(|t| system_ops::debugger_command(&t, key.pid))
-                    .ok_or_else(|| ActionError::Failed("沒有登記偵錯工具".to_owned()))?;
+                    .ok_or_else(|| {
+                        ActionError::failed(|| tm_core::t!(win::action::no_debugger).to_owned())
+                    })?;
                 // 偵錯工具要跟 TM 同權限，才接得上系統管理員開的程式。
                 platform.open(&Open {
                     file,
@@ -327,7 +340,11 @@ impl Inner {
                 let file = if attribution_id.starts_with('\\') {
                     crate::query::Devices::load()
                         .to_drive(&attribution_id)
-                        .ok_or_else(|| ActionError::Failed("找不到這個應用程式".to_owned()))?
+                        .ok_or_else(|| {
+                            ActionError::failed(|| {
+                                tm_core::t!(win::action::app_not_found).to_owned()
+                            })
+                        })?
                 } else if attribution_id.contains('!') && !attribution_id.contains(['\\', '/']) {
                     format!(r"shell:AppsFolder\{attribution_id}")
                 } else {
@@ -336,7 +353,9 @@ impl Inner {
                         && !attribution_id.contains(['\\', '/']))
                     .then(|| tm_core::elevated::app_key(&attribution_id))
                     .and_then(|family| platform.package_app(&family))
-                    .ok_or_else(|| ActionError::Failed("這一項沒有可以開啟的程式".to_owned()))?;
+                    .ok_or_else(|| {
+                        ActionError::failed(|| tm_core::t!(win::action::nothing_to_open).to_owned())
+                    })?;
                     format!(r"shell:AppsFolder\{aumid}")
                 };
                 platform.open(&Open {
@@ -347,8 +366,11 @@ impl Inner {
             }
             Action::Open(tool) => system_ops::tool(platform, tool),
             Action::RelaunchElevated => {
-                let me = std::env::current_exe()
-                    .map_err(|e| ActionError::Failed(format!("找不到自己的位置：{e}")))?;
+                let me = std::env::current_exe().map_err(|e| {
+                    ActionError::failed(|| {
+                        tm_core::t!(win::action::own_path_missing(&e.to_string()))
+                    })
+                })?;
                 platform.open(&Open {
                     file: me.to_string_lossy().into_owned(),
                     elevated: true,
@@ -375,15 +397,19 @@ impl Inner {
                         self.state.set_data(*data);
                         Ok(Done::ElevatedDataLoaded)
                     }
-                    _ => Err(ActionError::Failed("回應不對".to_owned())),
+                    _ => Err(ActionError::failed(|| {
+                        tm_core::t!(win::action::bad_reply).to_owned()
+                    })),
                 }
             }
             Action::DeleteAppHistory => {
                 // Windows 沒有公開的刪除方法：記下起點，之後只算這之後的。
                 let since = crate::sys::now_filetime();
-                self.state
-                    .set_history_since(since)
-                    .map_err(|e| ActionError::Failed(format!("寫不進設定資料夾：{e}")))?;
+                self.state.set_history_since(since).map_err(|e| {
+                    ActionError::failed(|| {
+                        tm_core::t!(win::action::config_unwritable(&e.to_string()))
+                    })
+                })?;
                 Ok(Done::HistoryCleared { since })
             }
             Action::ExportCsv { path, header, rows } => export(path, &header, &rows),
@@ -422,7 +448,9 @@ impl Inner {
             path: path.to_owned(),
         };
         let Reply::Dump { job } = self.admin.call(&start, submitted)? else {
-            return Err(ActionError::Failed("回應不對".to_owned()));
+            return Err(ActionError::failed(|| {
+                tm_core::t!(win::action::bad_reply).to_owned()
+            }));
         };
         loop {
             if cancel.load(Ordering::Relaxed) {
@@ -435,7 +463,9 @@ impl Inner {
                 result,
             } = poll
             else {
-                return Err(ActionError::Failed("回應不對".to_owned()));
+                return Err(ActionError::failed(|| {
+                    tm_core::t!(win::action::bad_reply).to_owned()
+                }));
             };
             written.store(bytes, Ordering::Relaxed);
             if let Some(result) = result {
@@ -454,7 +484,7 @@ fn export(path: String, header: &[String], rows: &[Vec<String>]) -> Result<Done>
         .and_then(|()| std::fs::rename(&temp, target))
         .map_err(|e| {
             let _ = std::fs::remove_file(&temp);
-            ActionError::Failed(format!("匯出失敗：{e}"))
+            ActionError::failed(|| tm_core::t!(win::action::export_failed(&e.to_string())))
         })?;
     Ok(Done::Exported {
         path,
@@ -492,7 +522,9 @@ impl Actions for WinActions {
         self.spawn(move |inner, submitted| {
             match inner.command(Command::Affinity { key }, submitted)? {
                 Reply::Affinity(info) => Ok(info),
-                _ => Err(ActionError::Failed("回應不對".to_owned())),
+                _ => Err(ActionError::failed(|| {
+                    tm_core::t!(win::action::bad_reply).to_owned()
+                })),
             }
         })
     }
@@ -501,7 +533,9 @@ impl Actions for WinActions {
         self.spawn(
             |inner, submitted| match inner.command(Command::PowerRequests, submitted)? {
                 Reply::PowerRequests(text) => Ok(text),
-                _ => Err(ActionError::Failed("回應不對".to_owned())),
+                _ => Err(ActionError::failed(|| {
+                    tm_core::t!(win::action::bad_reply).to_owned()
+                })),
             },
         )
     }
@@ -509,8 +543,16 @@ impl Actions for WinActions {
     fn wait_chain(&self, key: ProcessKey) -> Pending<Vec<WaitThread>> {
         self.spawn(move |inner, submitted| {
             match inner.command(Command::WaitChain { key }, submitted)? {
-                Reply::WaitChain(threads) => Ok(threads),
-                _ => Err(ActionError::Failed("回應不對".to_owned())),
+                Reply::WaitChain(mut threads) => {
+                    for node in threads.iter_mut().flat_map(|thread| &mut thread.nodes) {
+                        node.kind = tm_core::i18n::relabel_wait(&node.kind).into_owned();
+                        node.status = tm_core::i18n::relabel_wait(&node.status).into_owned();
+                    }
+                    Ok(threads)
+                }
+                _ => Err(ActionError::failed(|| {
+                    tm_core::t!(win::action::bad_reply).to_owned()
+                })),
             }
         })
     }
@@ -633,7 +675,7 @@ mod tests {
         child.wait().unwrap();
 
         assert!(
-            matches!(&refused, Err(ActionError::Failed(m)) if m == dump::DUMPER_REPLACED),
+            matches!(&refused, Err(ActionError::Failed(m)) if &**m == dump::dumper_replaced()),
             "{refused:?}"
         );
         assert!(

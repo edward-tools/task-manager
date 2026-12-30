@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::daylog::KEEP_DAYS;
 use crate::format;
+use crate::i18n::{self, Lang};
 use crate::model::{ProcessKey, ProcessKind, Snapshot, Text};
 use crate::rate::MAX_GAP_MS;
 
@@ -52,7 +53,142 @@ pub const PAST_FILE: &str = "alerts.jsonl";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Past {
     pub at_ms: u64,
+    /// 寫下去當時的中文句子：舊版讀得到。顯示用 [`Past::line`]。
     pub text: String,
+    /// 種類與數值；舊版寫的沒有。看不懂的（更新的版本寫的）當沒有，整行照樣留著。
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "readable"
+    )]
+    pub record: Option<Record>,
+}
+
+impl Past {
+    pub fn new(at_ms: u64, alert: &Alert) -> Self {
+        let _zh = i18n::pin(Lang::Zh);
+        Self {
+            at_ms,
+            text: alert.line(),
+            record: Some(alert.record.clone()),
+        }
+    }
+
+    /// 照目前語言；只有 `text` 的舊紀錄原樣顯示。
+    pub fn line(&self) -> String {
+        self.record
+            .as_ref()
+            .map_or_else(|| self.text.clone(), Record::line)
+    }
+}
+
+fn readable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Record>, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// 一則提醒說了什麼（不含句子）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    #[serde(flatten)]
+    pub told: Told,
+    /// 記憶體不足時占最多的程式：(名稱, 位元組)。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top: Vec<(String, u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Told {
+    Cpu {
+        percent: f64,
+        seconds: u32,
+    },
+    Memory {
+        percent: f64,
+        seconds: u32,
+    },
+    ProcessCpu {
+        name: String,
+        pid: u32,
+        percent: f64,
+        seconds: u32,
+    },
+    ProcessMemory {
+        name: String,
+        pid: u32,
+        bytes: u64,
+        seconds: u32,
+    },
+    Disk {
+        letter: String,
+        limit: u64,
+        free: u64,
+        seconds: u64,
+    },
+}
+
+impl Record {
+    /// 不含占最多的程式的那一句。
+    pub fn text(&self) -> String {
+        match &self.told {
+            Told::Cpu { percent, seconds } => {
+                crate::t!(core::alert::cpu(&format::percent(*percent), *seconds))
+            }
+            Told::Memory { percent, seconds } => {
+                crate::t!(core::alert::memory(&format::percent(*percent), *seconds))
+            }
+            Told::ProcessCpu {
+                name,
+                pid,
+                percent,
+                seconds,
+            } => crate::t!(core::alert::process_cpu(
+                &i18n::relabel_program(name),
+                *pid,
+                &format::percent(*percent),
+                *seconds
+            )),
+            Told::ProcessMemory {
+                name,
+                pid,
+                bytes,
+                seconds,
+            } => crate::t!(core::alert::process_memory(
+                &i18n::relabel_program(name),
+                *pid,
+                &format::bytes(*bytes),
+                *seconds
+            )),
+            Told::Disk {
+                letter,
+                limit,
+                free,
+                seconds,
+            } => crate::t!(core::alert::disk(
+                letter,
+                &format::bytes(*limit),
+                &format::bytes(*free),
+                *seconds
+            )),
+        }
+    }
+
+    /// 記憶體不足時連占最多的程式一起寫。
+    pub fn line(&self) -> String {
+        let text = self.text();
+        if self.top.is_empty() {
+            return text;
+        }
+        let top: Vec<String> = self
+            .top
+            .iter()
+            .map(|(name, bytes)| {
+                format!("{} {}", i18n::relabel_program(name), format::bytes(*bytes))
+            })
+            .collect();
+        crate::t!(core::alert::top(&text, &top))
+    }
 }
 
 /// 過去的提醒最多留幾則。
@@ -146,11 +282,34 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Alert {
     pub kind: Kind,
+    /// 檢查當時的語言；之後要重新組句子用 `record`。
     pub text: String,
+    pub record: Record,
     /// 單一程式的提醒：那個程式的執行檔路徑（讀不到是 `None`）。
     pub path: Option<Text>,
     /// 記憶體不足時占最多的程式：(名稱, 位元組)，同名合併。
     pub top: Vec<(Text, u64)>,
+}
+
+impl Alert {
+    fn new(kind: Kind, told: Told, path: Option<Text>, top: Vec<(Text, u64)>) -> Self {
+        let record = Record {
+            told,
+            top: top.iter().map(|(n, b)| (n.to_string(), *b)).collect(),
+        };
+        Self {
+            kind,
+            text: record.text(),
+            record,
+            path,
+            top,
+        }
+    }
+
+    /// 照目前語言的一整句（含占最多的程式）。
+    pub fn line(&self) -> String {
+        self.record.line()
+    }
 }
 
 #[derive(Default)]
@@ -221,7 +380,7 @@ impl Watcher {
             self.states.values_mut().for_each(State::pause);
         }
         let needed = u64::from(settings.for_seconds) * 1000;
-        let lasted = format!("已超過 {} 秒", settings.for_seconds);
+        let seconds = settings.for_seconds;
         let mut alerts = Vec::new();
         let mut judge = |states: &mut HashMap<Kind, State>,
                          kind: Kind,
@@ -246,11 +405,16 @@ impl Watcher {
                 Kind::Cpu,
                 value,
                 f64::from(limit),
-                &|value| Alert {
-                    kind: Kind::Cpu,
-                    text: format!("CPU 使用率 {}，{lasted}", format::percent(value)),
-                    path: None,
-                    top: Vec::new(),
+                &|value| {
+                    Alert::new(
+                        Kind::Cpu,
+                        Told::Cpu {
+                            percent: value,
+                            seconds,
+                        },
+                        None,
+                        Vec::new(),
+                    )
                 },
             );
         }
@@ -267,11 +431,16 @@ impl Watcher {
                 Kind::Memory,
                 value,
                 f64::from(limit),
-                &|value| Alert {
-                    kind: Kind::Memory,
-                    text: format!("記憶體不足：已使用 {}，{lasted}", format::percent(value)),
-                    path: None,
-                    top: biggest(snapshot),
+                &|value| {
+                    Alert::new(
+                        Kind::Memory,
+                        Told::Memory {
+                            percent: value,
+                            seconds,
+                        },
+                        None,
+                        biggest(snapshot),
+                    )
                 },
             );
         }
@@ -291,30 +460,34 @@ impl Watcher {
                 let kind = Kind::ProcessCpu(process.key);
                 let value = process.cpu.get().map(|v| f64::from(*v));
                 judge(&mut self.states, kind, value, f64::from(limit), &|value| {
-                    Alert {
+                    Alert::new(
                         kind,
-                        text: format!(
-                            "{name}（PID {pid}）使用 CPU {}，{lasted}",
-                            format::percent(value)
-                        ),
-                        path: path.cloned(),
-                        top: Vec::new(),
-                    }
+                        Told::ProcessCpu {
+                            name: name.to_string(),
+                            pid,
+                            percent: value,
+                            seconds,
+                        },
+                        path.cloned(),
+                        Vec::new(),
+                    )
                 });
             }
             if let Some(limit) = settings.process_memory_bytes {
                 let kind = Kind::ProcessMemory(process.key);
                 let value = process.memory.get().map(|v| *v as f64);
                 judge(&mut self.states, kind, value, limit as f64, &|value| {
-                    Alert {
+                    Alert::new(
                         kind,
-                        text: format!(
-                            "{name}（PID {pid}）使用記憶體 {}，{lasted}",
-                            format::bytes(value as u64)
-                        ),
-                        path: path.cloned(),
-                        top: Vec::new(),
-                    }
+                        Told::ProcessMemory {
+                            name: name.to_string(),
+                            pid,
+                            bytes: value as u64,
+                            seconds,
+                        },
+                        path.cloned(),
+                        Vec::new(),
+                    )
                 });
             }
         }
@@ -333,17 +506,17 @@ impl Watcher {
                     let state = self.states.entry(kind).or_default();
                     if state.update(volume.free <= limit, now, needed.max(1)) {
                         let seconds = state.over_since.map_or(0, |since| (now - since) / 1000);
-                        alerts.push(Alert {
+                        alerts.push(Alert::new(
                             kind,
-                            text: format!(
-                                "磁碟 {} 剩不到 {}（剩 {}），已超過 {seconds} 秒",
-                                volume.letter,
-                                format::bytes(limit),
-                                format::bytes(volume.free)
-                            ),
-                            path: None,
-                            top: Vec::new(),
-                        });
+                            Told::Disk {
+                                letter: volume.letter.to_string(),
+                                limit,
+                                free: volume.free,
+                                seconds,
+                            },
+                            None,
+                            Vec::new(),
+                        ));
                     }
                 }
             }
@@ -437,6 +610,50 @@ mod tests {
             .collect()
     }
 
+    /// 舊版寫的紀錄只有句子：照原樣顯示，換語言也一樣。
+    #[test]
+    fn an_old_record_is_shown_as_written() {
+        let _en = i18n::pin(Lang::En);
+        let old: Past =
+            serde_json::from_str(r#"{"at_ms":1,"text":"CPU 使用率 95%，已超過 30 秒"}"#).unwrap();
+        assert_eq!(old.record, None);
+        assert_eq!(old.line(), "CPU 使用率 95%，已超過 30 秒");
+        // 看不懂的種類（更新的版本寫的）：整行照樣留著。
+        let newer: Past = serde_json::from_str(
+            r#"{"at_ms":2,"text":"新的提醒","record":{"kind":"from_the_future"}}"#,
+        )
+        .unwrap();
+        assert_eq!(newer.record, None);
+        assert_eq!(newer.line(), "新的提醒");
+    }
+
+    /// 新紀錄：檔案裡的句子是中文（舊版讀得到），顯示照目前語言。
+    #[test]
+    fn a_new_record_follows_the_language() {
+        let alert = {
+            let _en = i18n::pin(Lang::En);
+            Alert::new(
+                Kind::Memory,
+                Told::Memory {
+                    percent: 95.0,
+                    seconds: 30,
+                },
+                None,
+                vec![("服務主機".into(), 1024 * 1024)],
+            )
+        };
+        let _en = i18n::pin(Lang::En);
+        let past = Past::new(1, &alert);
+        assert!(past.text.starts_with("記憶體不足"), "{}", past.text);
+        assert!(past.text.contains("占最多：服務主機"), "{}", past.text);
+        let read: Past = serde_json::from_str(&serde_json::to_string(&past).unwrap()).unwrap();
+        assert_eq!(read, past);
+        assert!(read.line().starts_with("Low memory"), "{}", read.line());
+        assert!(read.line().contains("Service Host"), "{}", read.line());
+        let _zh = i18n::pin(Lang::Zh);
+        assert_eq!(read.line(), past.text);
+    }
+
     #[test]
     fn off_by_default() {
         let mut watcher = Watcher::default();
@@ -476,6 +693,7 @@ mod tests {
         let _ = fs::remove_dir_all(&folder);
         let day = 24 * 60 * 60 * 1000;
         let past = |at_ms, text: &str| Past {
+            record: None,
             at_ms,
             text: text.into(),
         };

@@ -25,7 +25,9 @@ pub fn write_frame(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
     let length = u32::try_from(data.len())
         .ok()
         .filter(|&n| n <= LIMIT)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "訊息太大"))?;
+        .ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, tm_core::t!(win::admin::too_big))
+        })?;
     out.write_all(&length.to_le_bytes())?;
     out.write_all(data)?;
     out.flush()
@@ -36,7 +38,10 @@ pub fn read_frame(input: &mut impl Read) -> io::Result<Vec<u8>> {
     input.read_exact(&mut length)?;
     let length = u32::from_le_bytes(length);
     if length > LIMIT {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "訊息太大"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            tm_core::t!(win::admin::too_big),
+        ));
     }
     let mut data = vec![0; length as usize];
     input.read_exact(&mut data)?;
@@ -235,7 +240,10 @@ pub fn connect(name: &str) -> io::Result<(std::fs::File, u32)> {
     use std::os::windows::io::AsRawHandle;
 
     if !name.starts_with(PREFIX) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "管道名稱不對"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            tm_core::t!(win::admin::bad_pipe_name),
+        ));
     }
     // SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION（std 會自己加前者）
     const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;

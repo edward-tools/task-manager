@@ -66,16 +66,16 @@ impl Hotkey {
         win: bool,
     ) -> Result<Self, &'static str> {
         if ctrl && shift && key.eq_ignore_ascii_case("escape") {
-            return Err("Ctrl+Shift+Esc 是內建工作管理員的，不攔截。");
+            return Err(crate::t!(core::hotkey::builtin));
         }
         let Some(code) = key_code(key) else {
-            return Err("這個按鍵不能當快捷鍵；請用字母、數字、功能鍵或方向鍵。");
+            return Err(crate::t!(core::hotkey::bad_key));
         };
         if !(ctrl || alt || win) {
-            return Err("要搭配 Ctrl、Alt 或 Windows 鍵。");
+            return Err(crate::t!(core::hotkey::need_modifier));
         }
         if ctrl && alt && code == 0x2E {
-            return Err("Ctrl+Alt+Delete 是 Windows 保留的。");
+            return Err(crate::t!(core::hotkey::reserved));
         }
         Ok(Self {
             ctrl,
