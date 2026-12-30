@@ -1,0 +1,136 @@
+# Task Manager TM 1.1.3: notes for IT
+
+Compiled from the program's source code and the import tables of the release executables.
+
+## What it is
+
+A task manager for Windows, developed independently (Rust, UI built with GPUI), x64. It shows processes and performance, ends processes, manages services and startup apps, and has a local connection for AI tools (off by default).
+
+## How to get it
+
+Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
+
+The installer on the release page is named `task-manager-tm-1.1.3-x64.msi`.
+
+## Install location and uninstall
+
+- Per-user install only: `%LOCALAPPDATA%\Programs\TaskManagerTm\`. The MSI does not need administrator rights.
+- Contents: `tm.exe`, `tm-admin.exe`, `tm-dump.exe`, `tm-ai.exe`, `agent\` (four text documents, including install instructions in English), `docs\使用說明.html`, `docs\user-guide.html`, `docs\THIRD-PARTY-LICENSES.html` (each of the three is a single local web page that loads no external resources). Uninstalling removes them.
+- The only other items created are one Start menu shortcut, one desktop shortcut, and `HKCU\Software\TaskManagerTm` for installation records (including `Language`, the language chosen at install time). The shortcut name follows the install language: "工作管理員 TM" for Traditional Chinese, "Task Manager TM" for English. In Installed apps the name is always "工作管理員 TM".
+- The installer UI is available in Traditional Chinese and English. It uses no custom actions.
+- No driver, no Windows service, no scheduled task, no autostart, no global keyboard or mouse hooks.
+
+| Action | Command |
+|---|---|
+| Silent install | `msiexec /i task-manager-tm-1.1.3-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.1.3-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it follows Windows) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.1.3-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.1.3-x64.msi TARGETDIR=C:\Temp /qn` |
+
+The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
+
+Upgrading from 1.0.2 or earlier: fully exit Task Manager TM first (including the system tray icon), then install. If it is still running and the user has approved a UAC prompt (`tm-admin.exe` is holding `tm-dump.exe`), an interactive install shows error 1310 or a message asking you to check that you have permission. Click Cancel, exit Task Manager TM, and install again. A silent install returns 1603 and leaves the old version untouched.
+
+After upgrading from 1.1.0, if a 1.1.0 window is still open, the new version shows alerts during that time but does not write them to the Past alerts list. Once all old windows are closed (including the tray icon), the new version takes over saving them. No restart of the new version is needed.
+
+Another case that returns 1603: a memory dump is being created **with administrator rights**. Wait for it to finish and install again. A dump created with standard rights does not affect installation.
+
+Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.1.3 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
+
+## The four executables
+
+| File | What it does | When it runs | Privileges |
+|---|---|---|---|
+| `tm.exe` | Main program (UI, sampling, history, system tray, server side of the AI connection) | The user opens it | Standard user. It restarts itself elevated only when the user chooses "Run as administrator" |
+| `tm-admin.exe` | Elevation helper. Performs actions and reads that need administrator rights for the main program | Started by `tm.exe` with `runas` (UAC prompt) when something needs elevation. It also runs `powercfg.exe /requests` for "What's keeping the PC awake" | Administrator |
+| `tm-dump.exe` | Creates a memory dump file of a chosen process | When the user chooses "Create memory dump file" from the context menu | Same as the process that starts it |
+| `tm-ai.exe` | Command-line and MCP interface for AI tools. Talks to `tm.exe` over a named pipe | When an AI tool calls it | Standard user |
+
+### How long elevation lasts (please note)
+
+After the user approves the UAC prompt once, `tm-admin.exe` stays running. **It exits on its own after 5 minutes with no requests** (time spent on work such as writing a dump does not count as idle). It also exits when `tm.exe` exits. The next time it is needed, a new UAC prompt appears. While it is running, actions that need administrator rights (including those requested by AI tools, if the AI connection is on) **do not show another UAC prompt**. To withdraw the elevation, close Task Manager TM. The same applies while `tm.exe` itself is running as administrator: no further UAC prompts. AI requests that involve system-critical processes or `realtime` priority still require the user to confirm in the Task Manager TM window.
+
+`tm-admin.exe` enables `SeDebugPrivilege` at startup and while it runs. Reason: if elevation used a different administrator account, it could not open the signed-in user's processes without this privilege.
+
+Self-imposed restrictions of `tm-admin.exe`: at startup it records the contents of `tm-dump.exe` in the same folder, runs it for a dump only if the contents still match, and other programs cannot modify it during the dump. The parent process must be the original process that started it, still alive, and located in the same folder. The pipe name uses a 128-bit random value, the pipe accepts a single local connection, and the helper verifies that the other end is its parent process. It exits when the parent process ends.
+
+## Network
+
+- The import tables of `tm.exe`, `tm-admin.exe`, `tm-dump.exe` and `tm-ai.exe` contain no networking libraries such as `ws2_32`, `winhttp` or `wininet`. The program makes no outbound connections of its own, has no update check and sends no telemetry. If the user (or a connected AI tool) specifies a path on a network share, Windows connects to that share. If a startup app or a program is located on a network share, reading its version information connects to that file server.
+- "Open user guide", "See what's new" and "View licenses" open a local web page from the install folder in the default browser. "Copy address" under "Help and about" only puts the project URL on the clipboard; it does not open a browser.
+- "Search online" passes a search URL (`https://www.bing.com/search?q=name`) to the default browser, only when the user clicks it.
+- `tm.exe` imports `iphlpapi` (list of connections and ports) and `wlanapi` (Wi-Fi name and signal strength). Both only read local state.
+- File signature verification uses `WinVerifyTrust` in cache-only mode. It does not go online to check revocation or download certificates. Files on network locations (including mapped network drives) are not checked.
+- Data that a connected AI tool receives (including process names, paths and command lines) is handed to that tool. If the tool uses a cloud model, the data is sent to its service. That part is outside this program, and the AI connection is off by default. Values in command lines that look like passwords, keys or tokens are replaced with `***` before they are given to the AI. Only common formats are recognized, so detection is not guaranteed (the on-screen view, copy and export still show the original text). Only command lines are masked; items such as user names and window titles are not.
+- The setting "Ask me before AI changes anything" (on by default for new installs; upgrades keep their previous value): when on, every AI request to end a process, change priority, start or stop a service, or change a startup app requires the user to click Allow in the Task Manager TM window.
+- With the AI connection on, you can separately disallow "End programs and change priority", "Control services", "Change startup items" and "Show AI command lines and window titles" (all allowed by default).
+
+## Sensitive Windows APIs and why they are used
+
+The import tables were read from the release build with `dumpbin /imports`. The table lists the APIs this program calls directly. The import tables also show `SendInput`, `GetKeyboardState`, clipboard functions, `CredReadW`/`CredWriteW`/`CredDeleteW` (brought in by the GPUI UI library; this program does not access Windows Credential Manager), `DuplicateHandle`, `RegisterSuspendResumeNotification` and `GetLogicalDrives`. These are brought in by the windowing framework (GPUI) and the Rust standard library (the Copy feature uses the clipboard through the framework).
+
+| API | Executable | Reason |
+|---|---|---|
+| `MiniDumpWriteDump` | `tm-dump.exe` only | The "Create memory dump file" feature (same as the built-in Task Manager) |
+| `ReadProcessMemory`, `WriteProcessMemory`, `CreateRemoteThread` | Not imported by any of the four | The packaging script also checks that `tm.exe` and `tm-ai.exe` contain none of these names, nor `MiniDumpWriteDump` |
+| `OpenProcess`, `TerminateProcess` | `tm.exe`, `tm-admin.exe` | Query process information, "End task". The other two executables also import them (brought in by the Rust standard library) |
+| `SetPriorityClass`, `SetProcessAffinityMask`, `SetProcessInformation` | `tm.exe`, `tm-admin.exe` | Priority, affinity, Efficiency mode. For programs the user has marked "Always use Efficiency mode in background", `tm.exe` turns it on and off automatically (only while Task Manager TM is open; on a normal exit it tries to restore what it turned on. Processes it lacks rights to cannot be changed, and may not be restored) |
+| `GetForegroundWindow`, `GetWindowThreadProcessId`, `EnumChildWindows`, `GetClassNameW` | `tm.exe` | "Always use Efficiency mode in background": while the list has programs on it, checks every 0.5 seconds which program is in the foreground. No hooks |
+| `GetSystemPowerStatus` | `tm.exe` | Battery page, and the "Only on battery" condition |
+| `SetupDiGetClassDevsW`, `SetupDiEnumDeviceInterfaces`, `SetupDiGetDeviceInterfaceDetailW`, `CreateFileW`, `DeviceIoControl` (`IOCTL_BATTERY_QUERY_*`) | `tm.exe` | Battery page: finds battery devices and queries charge, capacity, wattage and cycle count. The device is opened with read/write access (required by the query commands), and only query commands are sent. On computers without a battery no device is found and the page is not shown |
+| Task Scheduler COM (`ITaskService`) | `tm.exe` | "How was this started": lists scheduled tasks and checks which one runs this file. Read-only; nothing is created or modified |
+| `OpenProcessToken`, `LookupPrivilegeValueW`, `AdjustTokenPrivileges`, `SetTokenInformation` | `tm.exe`, `tm-admin.exe` (`OpenProcessToken` also in `tm-ai.exe`) | Check whether a process is running as administrator and who is at the other end of a pipe; enable `SeDebugPrivilege` (helper), the privilege to raise base priority (when setting realtime), and the UAC virtualization toggle |
+| `OpenSCManagerW`, `OpenServiceW`, `StartServiceW`, `ControlService` | `tm.exe`, `tm-admin.exe` | Service list, start and stop. Does not create services or change their configuration |
+| `RegCreateKeyExW`, `RegSetValueExW` | `tm.exe`, `tm-admin.exe` | Enable or disable startup apps (`Explorer\StartupApproved` and the startup state of Store apps) |
+| `ShellExecuteExW` | `tm.exe`, `tm-admin.exe` | "Run new task", open file location, elevated launch |
+| `WTSDisconnectSession`, `WTSLogoffSession`, `WTSSendMessageW`, `WTSConnectSessionW` | `tm.exe`, `tm-admin.exe` | Disconnect, Sign out, Send message and Connect on the Users page |
+| `GetThreadWaitChain` | `tm.exe`, `tm-admin.exe` | "Analyze wait chain" |
+| `RmStartSession`, `RmGetList` | `tm.exe` | "Who's using a file" |
+| `NtQuerySystemInformation`, `NtQueryInformationProcess`, `DeviceIoControl` | `tm.exe` and others | Process list, performance figures, disk information |
+| `SruQueryStatsEx`, `SruFreeRecordSet` (`srumapi.dll`, loaded at run time from System32 only) | `tm.exe` | CPU time in "App history": queries Windows for the current user's usage records. No elevation, read-only |
+| `GetDiskFreeSpaceExW`, `GetDevicePowerState`, `DeviceIoControl` (storage device queries) | `tm.exe` | Free disk space and temperature; queried every 30 seconds only while someone is viewing. If the "Free disk space below" alert is on, free space (not temperature) is also checked every 30 seconds when nobody is viewing. It first checks whether the drive is awake and does not query sleeping drives; an HDD is asked for its temperature only if it was read or written in the last 30 seconds, so it is not woken up. Drive letters come from performance counter instance names. No administrator rights needed |
+| `PdhOpenQueryW` and related performance counter functions, `CallNtPowerInformation` | `tm.exe` | Utilization, CPU power draw (Energy Meter counters), performance limit, per-core clock speed. No administrator rights, no driver |
+| `PowerSettingRegisterNotification` | `tm.exe` | Detects when the display is off, and pauses sampling while it is |
+| `QueryInterruptTimePrecise`, `QueryUnbiasedInterruptTimePrecise` | `tm.exe` | Tells whether a gap in the multi-day history is due to the computer sleeping |
+| `EvtQuery`, `EvtNext`, `EvtRender` (`wevtapi.dll`) | `tm.exe` | Readable by a standard account; read-only. When viewing the 24-hour, 7-day and 30-day graphs, reads power-on, shutdown and sleep events from the System log (last 32 days) to mark "PC off". When the user checks "How was this started", reads crash (1000) and not-responding (1002) events from the Application log; when checking a service's history, reads Service Control Manager events from the System log (last 30 days). AI tools querying a single process or service also trigger these reads, and the results are given to the AI tool |
+| `CreateNamedPipeW`, `CreateMutexW` | `tm.exe` | Pipes for the elevation helper and the AI connection; prevents multiple windows from recording the same data twice |
+| `RegisterHotKey`, `Shell_NotifyIconW` | `tm.exe` | Custom hotkey to bring up the window (none set by default), tray icon and notifications |
+| `GetExtendedTcpTable`, `GetExtendedUdpTable` | `tm.exe` | The Connections page and port queries by AI tools: lists local TCP/UDP connections and the owning processes. Read-only |
+| `EnumWindows`, `InternalGetWindowText`, `ShowWindowAsync`, `SetForegroundWindow` | `tm.exe`, `tm-admin.exe` | Identify "Apps", read window titles, window actions such as "Switch to", and bring its own window to the front |
+| `WinVerifyTrust`, `CertGetNameStringW`, `CryptCATAdminAcquireContext2`, `CryptCATAdminCalcHashFromFileHandle2`, `CryptCATAdminEnumCatalogFromHash`, `CryptCATCatalogInfoFromContext` | `tm.exe` | Verify digital signatures of programs (embedded signatures, and catalog signatures used for Windows system files) and get the publisher name; local cache only, no network access |
+| `WTSEnumerateSessionsExW`, `WTSQuerySessionInformationW`, `WTSEnumerateProcessesExW` | `tm.exe`, `tm-admin.exe` (`WTSEnumerateSessionsExW` only in `tm.exe`, `WTSEnumerateProcessesExW` only in `tm-admin.exe`) | Sign-in sessions and account names on the Users page; the helper finds which account owns other users' processes |
+| `CreateToolhelp32Snapshot`, `QueryFullProcessImageNameW`, `GetNamedPipeServerProcessId` | `tm-ai.exe`, `tm.exe`, `tm-admin.exe` (`GetNamedPipeServerProcessId` only in `tm-ai.exe` and `tm-admin.exe`) | AI connection and elevation helper: find whether Task Manager TM is running and confirm that the other end of a pipe is this program. `tm.exe` also uses them to find running programs on the "Background Efficiency mode" list |
+
+## Child processes and pipes
+
+- Child processes: `tm-admin.exe` and `tm-dump.exe`. In addition, system tools opened only by user action (Resource Monitor, the Services console, file locations, the browser, Settings pages, the debugger registered in the Windows registry). When the user clicks "What's keeping the PC awake", `tm-admin.exe` (or `tm.exe` if running as administrator) runs `powercfg.exe /requests` from the system directory. Read-only.
+- Named pipes (all reject remote connections): `\\.\pipe\tm-admin-<PID>-<random>` (elevation helper) and `\\.\pipe\TaskManagerTm.AI.<user SID>` (AI connection; exists only while it is on).
+
+## Where data is stored
+
+| Location | Contents |
+|---|---|
+| `%LOCALAPPDATA%\TaskManagerTm\settings.json` | Settings (renamed to `settings.broken-*.json` if corrupted). Includes full paths of the programs the user has pinned, ignored, or set to always use Efficiency mode in background (paths may contain the user name) |
+| `%LOCALAPPDATA%\TaskManagerTm\settings-new.json` | A second copy of the settings added from 1.1.1 to 1.1.3 (display language, tray icon bar, pinned list, ignored list, extra content shown in Mini view, the individual AI switches and "Ask me before AI changes anything", the Background Efficiency mode list and "Only on battery"), so they can be recovered after an older version's window rewrites `settings.json` |
+| `%LOCALAPPDATA%\TaskManagerTm\history\` | Multi-day history: per-minute system totals and the names of the few programs using the most CPU, memory, disk, network and GPU at that time. Kept 30 days, 64 MB maximum |
+| `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | Past alerts: time and alert text (including program name, PID, usage). Kept 30 days, 2000 entries maximum, not encrypted, not sent anywhere. When the AI connection is on, AI tools that query the history receive these too |
+| `%LOCALAPPDATA%\TaskManagerTm\cpu-history.json`, `history-since.txt` | App history |
+| `%TEMP%\tm-whats-new.html` | A small web page written when you click "See what's new"; it only jumps to that section of the user guide |
+| Memory only | Per-process graphs (last 30 minutes), gone when the program is closed |
+| Locations chosen by the user | Exported CSV (default: Documents) and dump files (contain the process's full memory, which may include passwords and other secrets) |
+
+To clean up completely after uninstalling, delete `%LOCALAPPDATA%\TaskManagerTm\`.
+
+## Not digitally signed
+
+**Neither the installer nor the executables are digitally signed.** Windows may show "Unknown publisher" or a SmartScreen warning. Verify the files with the hashes below.
+
+Starting with 1.1.3, the installer and portable version on the release page are built from the public source code on GitHub's machines and come with a build provenance attestation, which you can check with `gh attestation verify`. The method is described in the project README. It proves where the file came from; it is not a code signature.
+
+## Verifying hashes
+
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.1.3-x64.msi` and the portable version is `task-manager-tm-1.1.3-x64-portable.zip`.
+
+## If antivirus or EDR blocks it
+
+This program's behavior (enumerating processes, ending processes, reading and writing startup entries, an elevation helper, memory dumps) is likely to be flagged by behavioral detection. Before release it was scanned with Microsoft Defender, which is built into Windows, and no problems were reported. Other antivirus or EDR products may give different results; please check your management console for detections. If you need to allow it, allowlist by the hashes in `SHA256SUMS.txt` on the release page and by the install path.

@@ -76,7 +76,7 @@ To skip installing, download `-portable.zip`, extract the whole folder and run `
 
 The installer has **no code signature**, so Windows may say it protected your PC.
 
-The [user guide](docs/user-guide.html) opens in a browser; after installing, press F1 in the program. This program lists and ends processes, so security software at work may ask about it; the note for IT is at [docs/給IT的說明.md](docs/給IT的說明.md) (in Chinese).
+The [user guide](docs/user-guide.html) opens in a browser; after installing, press F1 in the program. This program lists and ends processes, so security software at work may ask about it; the note for IT is at [docs/IT-notes-en.md](docs/IT-notes-en.md).
 
 ## How to verify a download
 

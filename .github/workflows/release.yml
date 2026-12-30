@@ -79,6 +79,7 @@ jobs:
           }
           [IO.File]::WriteAllText("$dist/SHA256SUMS.txt", (($sums -join "`n") + "`n"))
           Copy-Item -LiteralPath 'docs/給IT的說明.md' "$dist/IT-notes-zh-TW.md"
+          Copy-Item -LiteralPath 'docs/IT-notes-en.md' "$dist/IT-notes-en.md"
 
           # 更新內容：中英兩份 CHANGELOG 裡這一版那一段。
           $heading = '^## ' + [regex]::Escape($version) + '($|[\s(（])'
@@ -107,6 +108,7 @@ jobs:
           | `@@BASE@@-x64-portable.zip` | 免安裝版。整個資料夾解壓縮後執行 `tm.exe` |
           | `SHA256SUMS.txt` | 兩個檔案的 SHA-256 |
           | `IT-notes-zh-TW.md` | 給 IT 的說明：公司的資安軟體詢問或擋下時，交給 IT 看 |
+          | `IT-notes-en.md` | 給 IT 的說明（英文版） |
 
           需要 Windows 10 或 11（x64）。檔案**沒有數位簽章**，Windows 可能顯示「已保護您的電腦」；安裝前請先核對 SHA-256：
 
@@ -132,7 +134,7 @@ jobs:
 
           @@ENGLISH@@
 
-          **Which file:** the `.msi` installs for the current user without administrator rights and lets you pick English or Traditional Chinese. The `-portable.zip` needs no install: extract the whole folder and run `tm.exe`. Windows 10 or 11, x64.
+          **Which file:** the `.msi` installs for the current user without administrator rights and lets you pick English or Traditional Chinese. The `-portable.zip` needs no install: extract the whole folder and run `tm.exe`. Windows 10 or 11, x64. `IT-notes-en.md` is the note for your IT team, for when company security software asks about or blocks the program.
 
           The files are **not signed**, so Windows may show "Windows protected your PC". They were built by GitHub Actions from tag `v@@VERSION@@`; check a download with the SHA-256 values or the `gh attestation verify` command above.
           '@
@@ -181,4 +183,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "工作管理員 TM ${GITHUB_REF_NAME#v}" --notes-file NOTES.md \
-            *.msi *.zip SHA256SUMS.txt IT-notes-zh-TW.md
+            *.msi *.zip SHA256SUMS.txt IT-notes-zh-TW.md IT-notes-en.md
