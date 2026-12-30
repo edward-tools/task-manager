@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>工作管理員 TM 1.1.3 安裝與使用說明</title>
+<title>工作管理員 TM 1.1.4 安裝與使用說明</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 12h4l3 8 5-16 3 8h5' fill='none' stroke='%231f66d8' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;--bg:#fdfeff;--side:#f3f6fa;--card:#f7f9fc;--fg:#1b2430;--dim:#56627a;--line:#dfe4ec;--accent:#1f66d8;--soft:#dbe9ff;--warn:#fdf3dd;--warnline:#b36b00;--mark:#d6336c}
@@ -97,7 +97,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <div class="layout">
 <nav aria-label="目錄">
 <p class="brand">工作管理員 TM</p>
-<small>版本 1.1.3 安裝與使用說明</small>
+<small>版本 1.1.4 安裝與使用說明</small>
 <ol>
 <li><a href="#new">這一版更新了什麼</a></li>
 <li><a href="#install">1　安裝、升級、移除</a></li>
@@ -140,16 +140,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </nav>
 <main>
 <h1>工作管理員 TM 安裝與使用說明</h1>
-<p class="lead">版本 1.1.3。一個 Windows 工作管理員：看電腦現在在忙什麼、過去 30 天忙過什麼，也能結束程式。圖片點一下可以放大。圖裡的程式、數字、路徑都是示範資料。</p>
+<p class="lead">版本 1.1.4。一個 Windows 工作管理員：看電腦現在在忙什麼、過去 30 天忙過什麼，也能結束程式。圖片點一下可以放大。圖裡的程式、數字、路徑都是示範資料。</p>
 
 <h2 id="new">這一版更新了什麼</h2>
 <ul>
-<li><b>可以用英文介面</b>：安裝時選語言，之後在設定頁切換；免安裝版第一次開啟會問。另有英文版使用說明。（<a href="#language">1.1</a>）</li>
-<li><b>AI 可以做哪些事分開管</b>：結束程式、控制服務、改啟動項目、看命令列與視窗標題，各有一個開關。（<a href="#ai">11</a>）</li>
-<li><b>AI 要改東西時先問我</b>：全新安裝預設打開；從舊版升級的人維持原本的設定。（<a href="#ai">11</a>）</li>
-<li><b>系統管理員權限用完會收回</b>：替你做需要權限的事的小程式，連續 5 分鐘沒事做就自己結束。（<a href="#services">6.5</a>）</li>
-<li><b>記憶體用量</b>：開久了、累積很多紀錄時，比 1.1.2 少用約 8 MB。</li>
-<li><b>專案網址</b>：設定頁的「說明與關於」多一個複製網址的按鈕。（<a href="#about">10</a>）</li>
+<li><b>回給 AI 工具的文字跟著語言</b>：畫面選英文，AI 工具看到的說明與訊息也是英文。（<a href="#ai">11</a>）</li>
+<li><b>英文版的技能檔與 Agent 說明</b>：在安裝資料夾的 <code>agent\en\</code>。（<a href="#ai">11</a>）</li>
 </ul>
 
 <h2 id="install">1　安裝、升級、移除</h2>
@@ -160,8 +156,8 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ul>
 <div class="box warn">
 <p><b>下載後先核對檔案，再打開。</b>程式沒有數位簽章，Windows 認不出是誰做的。在下載的檔案所在的資料夾開 PowerShell，照你手上的檔名打這一行：</p>
-<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.1.3-x64.msi</pre></div>
-<p>發佈頁上的安裝檔叫 <code>task-manager-tm-1.1.3-x64.msi</code>。免安裝版就把檔名換成你下載的 <code>.zip</code>。</p>
+<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.1.4-x64.msi</pre></div>
+<p>發佈頁上的安裝檔叫 <code>task-manager-tm-1.1.4-x64.msi</code>。免安裝版就把檔名換成你下載的 <code>.zip</code>。</p>
 <p>把算出來的值跟發佈頁上 <code>SHA256SUMS.txt</code> 列的值比對（安裝檔和 zip 都有），一樣才往下做；不一樣就不要打開。公司電腦跳出警告或被擋下，交給 IT 處理。想確認檔案是從哪份原始碼編出來的，做法在專案首頁的 README「怎麼驗證安裝檔」。</p>
 </div>
 <h3 id="msi">用安裝檔</h3>
@@ -671,7 +667,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>AI 工具查得到的包括功耗、效能上限、磁碟溫度與剩餘空間、過去 30 天的紀錄與提醒，以及你開著或釘住的程式曲線。</li>
 <li>AI 一次叫太多事時，每個 AI 連線排在後面等的最多 64 個，再多就直接回「忙碌」，請它等一下再試。</li>
 <li>用 AI 工具時，工作管理員要開著（最小化、收進系統匣都可以）。開關打開後左下角顯示 <b class="ui">AI 連線中</b>，表示在等 AI 工具，不代表已經接上；可以在 AI 工具裡問它「現在誰最忙」確認。</li>
-<li>畫面切成英文時，回給 AI 工具的訊息仍是中文；確認視窗跟著畫面語言。</li>
+<li>回給 AI 工具的訊息和確認視窗都跟著畫面語言。切換語言後，AI 的下一次呼叫就換；工具清單要 AI 工具重新連線才更新。</li>
 </ul>
 <div class="box warn"><p>打開後，程式名稱、路徑、命令列與視窗標題會送進你接的 AI 工具；工具用雲端模型的話，也會送到它的服務（命令列與視窗標題可以關掉）。命令列裡看得出是密碼、金鑰、token 的值會換成 <code>***</code>，但只認常見寫法，<b>不保證全部認得出來</b>（工作管理員畫面、複製和匯出看到的還是原文）。遮的只有命令列；使用者名稱、視窗標題這類不遮。系統關鍵程式與即時（<code>realtime</code>）優先順序要你在工作管理員畫面上按確認。如果工作管理員是以系統管理員身分開著的，AI 要求的動作不會再跳 Windows 的確認視窗；同意過確認視窗、提權小程式還沒結束的期間也一樣。不用 AI 時把開關關掉。</p></div>
 

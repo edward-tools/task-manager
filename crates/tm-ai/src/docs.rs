@@ -1,4 +1,8 @@
 //! 給人與 AI 看的說明。`agent\` 裡的檔案編進執行檔，跟安裝時附的是同一份來源。
+//! 英文版在 `agent\en\`（安裝說明是 `install-for-ai-tools.md`），照目前語言取。
+
+use tm_core::i18n::{self, Lang};
+use tm_core::t;
 
 use crate::tools::{Code, TOOLS, flag};
 
@@ -8,6 +12,25 @@ pub const GUIDE: &str = include_str!("../../../agent/AGENT-GUIDE.md");
 pub const SKILL: &str = include_str!("../../../agent/SKILL.md");
 /// 安裝到 AI 工具的說明。
 pub const INSTALL: &str = include_str!("../../../agent/安裝到AI工具.md");
+pub const GUIDE_EN: &str = include_str!("../../../agent/en/AGENT-GUIDE.md");
+pub const SKILL_EN: &str = include_str!("../../../agent/en/SKILL.md");
+pub const INSTALL_EN: &str = include_str!("../../../agent/install-for-ai-tools.md");
+
+/// 目前語言的 `tm-ai guide`。
+pub fn guide() -> &'static str {
+    match i18n::lang() {
+        Lang::Zh => GUIDE,
+        Lang::En => GUIDE_EN,
+    }
+}
+
+/// 目前語言的 `tm-ai skill`。
+pub fn skill() -> &'static str {
+    match i18n::lang() {
+        Lang::Zh => SKILL,
+        Lang::En => SKILL_EN,
+    }
+}
 
 pub const VERSION: &str = concat!("tm-ai ", env!("CARGO_PKG_VERSION"));
 
@@ -30,7 +53,7 @@ pub fn usage_of(tool: &crate::tools::Tool) -> String {
 
 /// 三份文件裡的工具表（`<!-- tools -->` 之間），要跟這個一字不差。
 pub fn tool_table() -> String {
-    let mut out = String::from("| 工具 | 命令列 |\n|---|---|\n");
+    let mut out = String::from(t!(ai::cli::tool_table_head));
     for tool in &TOOLS {
         out.push_str(&format!("| `{}` | `{}` |\n", tool.name, usage_of(tool)));
     }
@@ -39,7 +62,7 @@ pub fn tool_table() -> String {
 
 /// 三份文件裡的錯誤代碼表（`<!-- errors -->` 之間）。
 pub fn error_table() -> String {
-    let mut out = String::from("| 代碼 | 意思與下一步 |\n|---|---|\n");
+    let mut out = String::from(t!(ai::cli::error_table_head));
     for code in Code::ALL {
         out.push_str(&format!("| `{}` | {} |\n", code.name(), code.meaning()));
     }
@@ -48,36 +71,26 @@ pub fn error_table() -> String {
 
 /// `tm-ai help`。
 pub fn help() -> String {
-    let mut out = String::from(
-        "tm-ai：經「工作管理員 TM」查看電腦狀態、結束程式、控制服務與啟動項目。\n\
-         工作管理員要開著，而且「AI 連線」已打開。輸出一律是一行 UTF-8 JSON。\n\n指令\n",
-    );
+    let mut out = String::from(t!(ai::cli::help_intro));
     for tool in &TOOLS {
         out.push_str(&format!(
             "\n  {}\n      {}\n",
             usage_of(tool),
-            tool.description
+            (tool.description)()
         ));
         for param in tool.params {
-            let need = if param.required { "必填" } else { "選填" };
-            out.push_str(&format!(
-                "      {}（{need}）{}\n",
-                flag(param.name),
-                param.help
-            ));
+            out.push_str(&t!(ai::cli::help_param(
+                &flag(param.name),
+                param.required,
+                (param.help)()
+            )));
         }
     }
-    out.push_str(
-        "\n  tm-ai mcp       以標準輸入輸出提供 MCP（給 AI 工具啟動）。\
-         \n  tm-ai guide     完整的 Agent 說明。\
-         \n  tm-ai skill     SKILL.md。\
-         \n  tm-ai version   版本。\
-         \n  tm-ai help      這份說明。\n\n錯誤代碼（輸出 {\"error\":{\"code\",\"message\"}}）\n",
-    );
+    out.push_str(t!(ai::cli::help_others));
     for code in Code::ALL {
         out.push_str(&format!("  {:<14} {}\n", code.name(), code.meaning()));
     }
-    out.push_str("\n結束代碼：0 成功、1 其他錯誤、2 指令寫錯、3 not_running、4 ai_off。\n");
+    out.push_str(t!(ai::cli::help_exit_codes));
     out
 }
 
@@ -104,14 +117,22 @@ mod tests {
         &text[from..to]
     }
 
-    fn documents() -> [(&'static str, String); 3] {
-        [("SKILL", SKILL), ("GUIDE", GUIDE), ("INSTALL", INSTALL)]
-            .map(|(name, text)| (name, text.replace("\r\n", "\n")))
+    fn documents() -> [(&'static str, Lang, String); 6] {
+        [
+            ("SKILL", Lang::Zh, SKILL),
+            ("GUIDE", Lang::Zh, GUIDE),
+            ("INSTALL", Lang::Zh, INSTALL),
+            ("en SKILL", Lang::En, SKILL_EN),
+            ("en GUIDE", Lang::En, GUIDE_EN),
+            ("en INSTALL", Lang::En, INSTALL_EN),
+        ]
+        .map(|(name, lang, text)| (name, lang, text.replace("\r\n", "\n")))
     }
 
     #[test]
     fn the_three_documents_list_the_same_tools_and_codes() {
-        for (name, text) in documents() {
+        for (name, lang, text) in documents() {
+            let _pin = i18n::pin(lang);
             assert_eq!(block(&text, "tools"), tool_table(), "{name} 工具表");
             assert_eq!(block(&text, "errors"), error_table(), "{name} 錯誤表");
         }
@@ -125,8 +146,9 @@ mod tests {
             .flat_map(|t| t.params.iter().map(|p| flag(p.name)))
             .collect();
         // 別的程式的旗標（安裝說明裡接 MCP 的指令）。
-        let foreign = ["--scope"];
-        for (name, text) in documents() {
+        // `--lang` 不屬於任何工具。
+        let foreign = ["--scope", "--lang"];
+        for (name, _, text) in documents() {
             for word in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
                 if word.len() > 2 && word.starts_with("--") && !foreign.contains(&word) {
                     let word = word.trim_end_matches('-');
@@ -138,7 +160,12 @@ mod tests {
 
     #[test]
     fn the_guide_explains_every_parameter() {
-        let guide = GUIDE.replace("\r\n", "\n");
+        for guide in [GUIDE, GUIDE_EN] {
+            explains(&guide.replace("\r\n", "\n"));
+        }
+    }
+
+    fn explains(guide: &str) {
         for tool in &TOOLS {
             let head = format!("\n### {}\n", tool.name);
             let from = guide
@@ -154,6 +181,19 @@ mod tests {
             let wanted: BTreeSet<&str> = tool.params.iter().map(|p| p.name).collect();
             assert_eq!(listed, wanted, "{}", tool.name);
         }
+    }
+
+    /// 英文版沒有中文；文件開頭的技能名稱兩邊相同。
+    #[test]
+    fn english_documents_have_no_chinese() {
+        for (name, text) in [("SKILL", SKILL_EN), ("GUIDE", GUIDE_EN)] {
+            let found = text
+                .lines()
+                .find(|l| l.chars().any(|c| ('\u{2E80}'..='\u{9FFF}').contains(&c)));
+            assert_eq!(found, None, "{name}");
+        }
+        let name = |text: &str| text.lines().nth(1).map(str::to_owned);
+        assert_eq!(name(SKILL), name(SKILL_EN));
     }
 
     #[test]

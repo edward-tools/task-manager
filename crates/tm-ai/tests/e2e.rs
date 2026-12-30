@@ -174,6 +174,15 @@ fn command_line_find_busiest_check_port_end_it() {
     assert_eq!(missing["error"]["code"], "bad_request");
     assert!(target.child.try_wait().unwrap().is_none());
 
+    // `--lang` 跟著要求送到主程式那一端。
+    for (lang, chinese) in [("zh", true), ("en", false)] {
+        let args = ["process", "--pid", "999999", "--lang", lang];
+        let (_, gone) = run(&pipe, &args);
+        assert_eq!(gone["error"]["code"], "gone", "{gone}");
+        let message = gone["error"]["message"].as_str().unwrap();
+        assert_eq!(!message.is_ascii(), chinese, "{message}");
+    }
+
     let (output, done) = run(
         &pipe,
         &["end-process", "--pid", &pid, "--created-filetime", &created],
@@ -224,6 +233,44 @@ fn mcp_find_busiest_check_port_end_it() {
 
     drop(input);
     assert!(child.wait().unwrap().success());
+}
+
+/// 在工作管理員切換語言後，開著的 `tm-ai mcp` 下一次呼叫就換；`--lang` 蓋過設定。
+#[test]
+fn a_running_mcp_server_picks_up_the_new_language() {
+    let local = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("language-{}", std::process::id()));
+    let folder = local.join("TaskManagerTm");
+    std::fs::create_dir_all(&folder).unwrap();
+    let choose = |language: &str| {
+        let settings = json!({"language": language}).to_string();
+        std::fs::write(folder.join("settings.json"), settings).unwrap();
+    };
+    for (words, after) in [(&["mcp"][..], false), (&["mcp", "--lang", "zh"][..], true)] {
+        choose("Zh");
+        let mut child = command(&pipe(), words)
+            .env("LOCALAPPDATA", &local)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut first_tool = || {
+            let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+            writeln!(input, "{ask}").unwrap();
+            let line = output.next().unwrap().unwrap();
+            let reply: Value = serde_json::from_str(&line).unwrap();
+            let said = reply["result"]["tools"][0]["description"].as_str().unwrap();
+            !said.is_ascii()
+        };
+        assert!(first_tool());
+        choose("En");
+        assert_eq!(first_tool(), after);
+        drop(input);
+        assert!(child.wait().unwrap().success());
+    }
+    std::fs::remove_dir_all(&local).unwrap();
 }
 
 #[test]

@@ -151,7 +151,7 @@ claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-a
 
 上面是用安裝檔裝好的位置。免安裝版換成你解壓縮的位置；自己編譯的換成 `target\release\tm-ai.exe` 的完整路徑，用這一行查：`(Resolve-Path .\target\release\tm-ai.exe).Path`。`tm-ai` 沒有加進 `PATH`，都要用完整路徑。Codex、Antigravity 的做法在 [agent/安裝到AI工具.md](agent/安裝到AI工具.md)（[英文版](agent/install-for-ai-tools.md)）。
 
-**技能檔（skill）** [agent/SKILL.md](agent/SKILL.md) 讓 AI 知道什麼時候該用、結果怎麼讀；沒有接 MCP 時，它也會教 AI 改用命令列，例如 `tm-ai processes --sort memory --limit 5`。每個工具的參數、輸出與錯誤代碼在 [agent/AGENT-GUIDE.md](agent/AGENT-GUIDE.md)。
+**技能檔（skill）** [agent/SKILL.md](agent/SKILL.md) 讓 AI 知道什麼時候該用、結果怎麼讀；沒有接 MCP 時，它也會教 AI 改用命令列，例如 `tm-ai processes --sort memory --limit 5`。每個工具的參數、輸出與錯誤代碼在 [agent/AGENT-GUIDE.md](agent/AGENT-GUIDE.md)。兩份都有英文版（[agent/en/SKILL.md](agent/en/SKILL.md)、[agent/en/AGENT-GUIDE.md](agent/en/AGENT-GUIDE.md)）；回給 AI 工具的文字跟著畫面語言。
 
 ## 安裝
 

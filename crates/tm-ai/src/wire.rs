@@ -329,6 +329,15 @@ pub fn pcwstr(text: &[u16]) -> PCWSTR {
     PCWSTR(text.as_ptr())
 }
 
+/// 要求裡 `tm-ai` 說的語言（`lang`）。舊版沒有這一欄，看不懂的也當沒說。
+pub fn spoken(line: &[u8]) -> Option<tm_core::i18n::Lang> {
+    #[derive(serde::Deserialize)]
+    struct Spoken {
+        lang: Option<tm_core::i18n::Lang>,
+    }
+    serde_json::from_slice::<Spoken>(line).ok()?.lang
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

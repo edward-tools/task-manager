@@ -4,6 +4,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tm_core::{i18n, t};
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE,
 };
@@ -29,13 +30,6 @@ const HANDOVER_POLL: Duration = Duration::from_millis(100);
 const BUSY_TRIES: u32 = 3;
 const BUSY_WAIT_MS: u32 = 1000;
 
-const NOT_RUNNING: &str = "工作管理員 TM 沒有開。使用者打開它、打開「AI 連線」之後才能用。";
-const AI_OFF: &str = "工作管理員 TM 開著，但「AI 連線」沒有打開。使用者打開之後才能用。";
-const UNTRUSTED: &str = "管道另一端不是目前使用者的工作管理員，沒有送出任何要求。";
-const UPDATED: &str = "工作管理員已經更新，請關掉再重新開啟後再試。";
-const NO_ANSWER: &str =
-    "工作管理員沒有回覆，不確定這個動作有沒有做。先用查詢工具看現在的狀態，再決定要不要重做。";
-
 /// 一條用完可以接著用的連線；斷了下次自動重連。
 pub struct Client {
     name: String,
@@ -58,8 +52,8 @@ impl Client {
     pub fn new(name: Option<String>) -> Result<Self, String> {
         let name = match name {
             Some(name) if wire::is_pipe_name(&name) => name,
-            Some(name) => return Err(format!("不是本機管道名稱：{name}")),
-            None => wire::pipe_name().map_err(|e| format!("查不到目前使用者：{e:?}"))?,
+            Some(name) => return Err(t!(ai::pipe::not_local(&name))),
+            None => wire::pipe_name().map_err(|e| t!(ai::pipe::no_user(&format!("{e:?}"))))?,
         };
         Ok(Self {
             name,
@@ -75,11 +69,11 @@ impl Client {
     }
 
     pub fn ask(&mut self, ask: &Ask) -> Answer {
-        let Ok(request) = serde_json::to_vec(ask) else {
-            return failed("要求無法編碼。");
+        let Ok(request) = encode(ask) else {
+            return failed(t!(ai::pipe::cant_encode));
         };
         if request.len() >= wire::REQUEST_LIMIT {
-            return Answer::error(Code::BadRequest, "要求太大（超過 64 KB）。");
+            return Answer::error(Code::BadRequest, t!(ai::pipe::too_large));
         }
         let repeatable = repeatable(ask);
         // 會改東西的不能重送，所以不沿用舊連線（它可能已經被伺服器收掉）。
@@ -102,25 +96,32 @@ impl Client {
                 self.channel = Some(channel);
                 answer
             }
-            Err(_) if !repeatable => failed(NO_ANSWER),
-            Err(Failure::TimedOut) => Answer::error(Code::Busy, "工作管理員超過時間沒有回應。"),
-            Err(_) => Answer::error(Code::AiOff, "連線中斷了（「AI 連線」可能剛關掉）。"),
+            Err(_) if !repeatable => failed(t!(ai::pipe::no_answer)),
+            Err(Failure::TimedOut) => Answer::error(Code::Busy, t!(ai::pipe::timed_out)),
+            Err(_) => Answer::error(Code::AiOff, t!(ai::pipe::disconnected)),
         }
     }
+}
+
+/// 要求加上這邊用的語言，主程式照它回。
+fn encode(ask: &Ask) -> serde_json::Result<Vec<u8>> {
+    let mut value = serde_json::to_value(ask)?;
+    value["lang"] = serde_json::to_value(i18n::lang())?;
+    serde_json::to_vec(&value)
 }
 
 fn exchange(channel: &mut Channel, request: &[u8]) -> Result<Answer, Failure> {
     channel.write_line(request, wire::TIMEOUT)?;
     let line = channel.read_line(wire::ANSWER_LIMIT, ANSWER_WAIT)?;
-    Ok(serde_json::from_slice(&line).unwrap_or_else(|_| failed("看不懂工作管理員的回覆。")))
+    Ok(serde_json::from_slice(&line).unwrap_or_else(|_| failed(t!(ai::pipe::bad_answer))))
 }
 
 /// 管道不存在的兩種原因。
 fn absent(running: bool) -> Answer {
     if running {
-        Answer::error(Code::AiOff, AI_OFF)
+        Answer::error(Code::AiOff, t!(ai::pipe::ai_off))
     } else {
-        Answer::error(Code::NotRunning, NOT_RUNNING)
+        Answer::error(Code::NotRunning, t!(ai::pipe::not_running))
     }
 }
 
@@ -160,26 +161,28 @@ fn connect(name: &str, running: fn() -> bool) -> Result<Channel<'static>, Answer
                 return Err(if code == ERROR_FILE_NOT_FOUND.to_hresult() {
                     absent(running())
                 } else if code == ERROR_PIPE_BUSY.to_hresult() {
-                    Answer::error(Code::Busy, "同時連線已達上限，稍後再試。")
+                    Answer::error(Code::Busy, t!(ai::pipe::too_many))
                 } else if code == ERROR_ACCESS_DENIED.to_hresult() {
-                    Answer::error(Code::Denied, "沒有權限連到工作管理員。")
+                    Answer::error(Code::Denied, t!(ai::pipe::denied))
                 } else {
-                    failed(format!("連不上工作管理員（0x{:08X}）。", code.0))
+                    failed(t!(ai::pipe::cant_connect(code.0)))
                 });
             }
         }
     };
     // 正式版還要核對對方的程式。測試的伺服器開在測試行程裡。
     let me = (!cfg!(debug_assertions)).then(std::env::current_exe);
-    let me = me.transpose().map_err(|_| failed(UNTRUSTED))?;
+    let me = me
+        .transpose()
+        .map_err(|_| failed(t!(ai::pipe::untrusted)))?;
     verify_server(&pipe, me.as_deref())?;
-    Channel::new(pipe, None).map_err(|_| failed("無法建立連線。"))
+    Channel::new(pipe, None).map_err(|_| failed(t!(ai::pipe::no_channel)))
 }
 
 /// 有人先用同樣的名稱開了假的管道時，不把要求交給他。
 /// `me` 有給時，對方要是跟它放在一起的 `tm.exe`。
 fn verify_server(pipe: &Handle, me: Option<&Path>) -> Result<(), Answer> {
-    let untrusted = || failed(UNTRUSTED);
+    let untrusted = || failed(t!(ai::pipe::untrusted));
     let mut server = 0;
     // SAFETY: pipe 有效；server 可寫。
     unsafe { GetNamedPipeServerProcessId(pipe.0, &mut server) }.map_err(|_| untrusted())?;
@@ -189,10 +192,13 @@ fn verify_server(pipe: &Handle, me: Option<&Path>) -> Result<(), Answer> {
         return Err(untrusted());
     }
     if let Some(me) = me {
-        let program = wire::process_path(server).map_err(|_| untrusted())?;
-        if !same_file(&program, &me.with_file_name("tm.exe")) {
-            return Err(if moved_by_update(server, &program) {
-                failed(UPDATED)
+        let program = wire::process_path(server).ok();
+        let expected = me.with_file_name("tm.exe");
+        if !program.as_deref().is_some_and(|p| same_file(p, &expected)) {
+            let listed_as_tm =
+                any_process(|id, name| id == server && name.eq_ignore_ascii_case("tm.exe"));
+            return Err(if moved_by_update(program.as_deref(), listed_as_tm) {
+                failed(t!(ai::pipe::updated))
             } else {
                 untrusted()
             });
@@ -201,13 +207,14 @@ fn verify_server(pipe: &Handle, me: Option<&Path>) -> Result<(), Answer> {
     Ok(())
 }
 
-/// 升級時開著的 `tm.exe` 會被安裝程式改名移走：行程清單裡還是啟動時的名字，
-/// 現在的檔名卻不是了。只用來換訊息，照樣不送要求。
-fn moved_by_update(server: u32, program: &Path) -> bool {
-    !program
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("tm.exe"))
-        && any_process(|id, name| id == server && name.eq_ignore_ascii_case("tm.exe"))
+/// 升級時開著的 `tm.exe` 會被安裝程式移走：行程清單裡還是啟動時的名字，檔案卻改了名；
+/// 也可能查不到行程路徑（`program` 是 `None`，實測升級後會這樣）。
+/// 只用來換訊息，照樣不送要求；呼叫前已核對過是同一個使用者。
+fn moved_by_update(program: Option<&Path>, listed_as_tm: bool) -> bool {
+    let still_named_tm = program
+        .and_then(Path::file_name)
+        .is_some_and(|name| name.eq_ignore_ascii_case("tm.exe"));
+    listed_as_tm && !still_named_tm
 }
 
 /// 兩個寫法指到同一個檔案（短檔名、大小寫、連結都算）。
@@ -280,6 +287,20 @@ mod tests {
         };
         assert!(!pipe.is_invalid());
         thread::sleep(Duration::from_secs(60));
+    }
+
+    #[test]
+    fn only_a_moved_or_deleted_tm_exe_counts_as_updated() {
+        let tm = Path::new(r"C:\Apps\TM\tm.exe");
+        let moved = Path::new(r"C:\Config.Msi\1a2b.rbf");
+        // 路徑查不到，行程清單裡是 tm.exe。
+        assert!(moved_by_update(None, true));
+        assert!(moved_by_update(Some(moved), true));
+        // 查得到而且還叫 tm.exe：別處的程式，不算升級。
+        assert!(!moved_by_update(Some(tm), true));
+        // 行程清單裡不是 tm.exe：不管路徑如何都不算。
+        assert!(!moved_by_update(None, false));
+        assert!(!moved_by_update(Some(moved), false));
     }
 
     /// 真的連上另一個行程開的管道：放在一起的 `tm.exe` 收；升級把它改名移走後講要重開；
@@ -356,8 +377,8 @@ mod tests {
 
         std::fs::remove_dir_all(base).unwrap();
         assert_eq!(running, None);
-        assert_eq!(moved.as_deref(), Some(UPDATED));
-        assert_eq!(other.as_deref(), Some(UNTRUSTED));
+        assert_eq!(moved.as_deref(), Some(t!(ai::pipe::updated)));
+        assert_eq!(other.as_deref(), Some(t!(ai::pipe::untrusted)));
     }
 
     #[test]

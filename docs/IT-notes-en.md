@@ -1,4 +1,4 @@
-# Task Manager TM 1.1.3: notes for IT
+# Task Manager TM 1.1.4: notes for IT
 
 Compiled from the program's source code and the import tables of the release executables.
 
@@ -10,22 +10,22 @@ A task manager for Windows, developed independently (Rust, UI built with GPUI), 
 
 Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
 
-The installer on the release page is named `task-manager-tm-1.1.3-x64.msi`.
+The installer on the release page is named `task-manager-tm-1.1.4-x64.msi`.
 
 ## Install location and uninstall
 
 - Per-user install only: `%LOCALAPPDATA%\Programs\TaskManagerTm\`. The MSI does not need administrator rights.
-- Contents: `tm.exe`, `tm-admin.exe`, `tm-dump.exe`, `tm-ai.exe`, `agent\` (four text documents, including install instructions in English), `docs\使用說明.html`, `docs\user-guide.html`, `docs\THIRD-PARTY-LICENSES.html` (each of the three is a single local web page that loads no external resources). Uninstalling removes them.
+- Contents: `tm.exe`, `tm-admin.exe`, `tm-dump.exe`, `tm-ai.exe`, `agent\` (six text documents: four in Traditional Chinese or for installation, including install instructions in English, and the English skill file and agent guide in `agent\en\`), `docs\使用說明.html`, `docs\user-guide.html`, `docs\THIRD-PARTY-LICENSES.html` (each of the three is a single local web page that loads no external resources). Uninstalling removes them.
 - The only other items created are one Start menu shortcut, one desktop shortcut, and `HKCU\Software\TaskManagerTm` for installation records (including `Language`, the language chosen at install time). The shortcut name follows the install language: "工作管理員 TM" for Traditional Chinese, "Task Manager TM" for English. In Installed apps the name is always "工作管理員 TM".
 - The installer UI is available in Traditional Chinese and English. It uses no custom actions.
 - No driver, no Windows service, no scheduled task, no autostart, no global keyboard or mouse hooks.
 
 | Action | Command |
 |---|---|
-| Silent install | `msiexec /i task-manager-tm-1.1.3-x64.msi /qn` |
-| Silent install with a set language | `msiexec /i task-manager-tm-1.1.3-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it follows Windows) |
-| Silent uninstall | `msiexec /x task-manager-tm-1.1.3-x64.msi /qn` |
-| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.1.3-x64.msi TARGETDIR=C:\Temp /qn` |
+| Silent install | `msiexec /i task-manager-tm-1.1.4-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.1.4-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it follows Windows) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.1.4-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.1.4-x64.msi TARGETDIR=C:\Temp /qn` |
 
 The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
 
@@ -35,7 +35,7 @@ After upgrading from 1.1.0, if a 1.1.0 window is still open, the new version sho
 
 Another case that returns 1603: a memory dump is being created **with administrator rights**. Wait for it to finish and install again. A dump created with standard rights does not affect installation.
 
-Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.1.3 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
+Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.1.4 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
 
 ## The four executables
 
@@ -129,7 +129,7 @@ Starting with 1.1.3, the installer and portable version on the release page are 
 
 ## Verifying hashes
 
-The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.1.3-x64.msi` and the portable version is `task-manager-tm-1.1.3-x64-portable.zip`.
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.1.4-x64.msi` and the portable version is `task-manager-tm-1.1.4-x64-portable.zip`.
 
 ## If antivirus or EDR blocks it
 

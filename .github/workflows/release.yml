@@ -61,18 +61,29 @@ jobs:
 
           # 免安裝版：內容跟安裝檔裝出來的一樣，多一份授權。
           $folder = New-Item -ItemType Directory -Force "target/portable/$base"
-          New-Item -ItemType Directory -Force "$folder/agent", "$folder/docs" | Out-Null
+          New-Item -ItemType Directory -Force "$folder/agent/en", "$folder/docs" | Out-Null
           foreach ($exe in 'tm.exe', 'tm-admin.exe', 'tm-dump.exe', 'tm-ai.exe') {
               Copy-Item "target/package-stage/$exe" $folder
           }
           foreach ($name in 'SKILL.md', 'AGENT-GUIDE.md', '安裝到AI工具.md', 'install-for-ai-tools.md') {
               Copy-Item -LiteralPath "agent/$name" "$folder/agent"
           }
+          foreach ($name in 'SKILL.md', 'AGENT-GUIDE.md') {
+              Copy-Item -LiteralPath "agent/en/$name" "$folder/agent/en"
+          }
           Copy-Item -LiteralPath 'docs/安裝與使用說明.html' "$folder/docs/使用說明.html"
           Copy-Item 'docs/user-guide.html' "$folder/docs"
           Copy-Item 'docs/THIRD-PARTY-LICENSES.html' "$folder/docs"
           Copy-Item 'LICENSE' "$folder/LICENSE.txt"
           Compress-Archive -LiteralPath $folder.FullName -DestinationPath "$dist/$base-x64-portable.zip"
+
+          # 英文版的兩份說明漏掉的話不發佈。
+          $zip = [IO.Compression.ZipFile]::OpenRead("$($dist.FullName)/$base-x64-portable.zip")
+          $entries = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+          $zip.Dispose()
+          foreach ($name in 'SKILL.md', 'AGENT-GUIDE.md') {
+              if ($entries -notcontains "$base/agent/en/$name") { throw "the portable zip is missing agent/en/$name" }
+          }
 
           $sums = foreach ($file in "$base-x64-portable.zip", "$base-x64.msi") {
               '{0}  {1}' -f (Get-FileHash "$dist/$file" -Algorithm SHA256).Hash, $file

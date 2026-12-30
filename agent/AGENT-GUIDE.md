@@ -70,7 +70,9 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 
 ## 回覆格式
 
-一行 UTF-8 JSON。成功 `{"data":…}`，失敗 `{"error":{"code":"…","message":"…"}}`。`message` 是繁體中文，可以直接轉述給使用者。
+一行 UTF-8 JSON。成功 `{"data":…}`，失敗 `{"error":{"code":"…","message":"…"}}`。`message` 跟著工作管理員的語言（繁體中文或英文），可以直接轉述給使用者。欄位名稱、代碼與列舉值兩種語言相同。`--lang zh|en` 只指定這一次的語言。英文版說明在 `agent\en\`。
+
+有些給人看的值也跟著語言：`name`（只有工作管理員自己取的系統列名稱、服務主機、瀏覽器轉譯器這類程序類型字尾）、`ports` 的 `state`、`startup` 的 `kind`、`disks[]` 的 `name` 與 `kind`、`process` 的 `power_estimate`、`services` 的 `events_last_30_days[].what`。不要拿固定的字去比：用代碼與識別欄位判斷（`pid`、`image`、`category`、`status`、`source`、`services` 的 `state`、`ports` 的 `listening` 參數），不然就照目前語言的字。
 
 - 單位寫在欄位名上。百分比是 0～100。時刻是 Unix 毫秒（UTC）。
 - 拿不到的值是 `null`，原因在同一個物件的 `unavailable.<欄位名>`。0 就是真的 0。

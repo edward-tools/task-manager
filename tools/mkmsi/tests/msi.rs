@@ -545,11 +545,65 @@ fn optional_english_document() {
     };
     assert!(with("other.md").is_err());
     let mut package = open(&with(OPTIONAL_DOCUMENTS[0]).unwrap());
+    assert!(
+        !rows(&mut package, "Directory")
+            .iter()
+            .any(|r| r[0] == "AGENTENFOLDER")
+    );
     let files = rows(&mut package, "File");
     assert_eq!(files.len(), 10);
     let file = row(&files, "install_for_ai_tools.md");
     assert_eq!(file[1], "agent");
     assert_eq!(file[2], "AIINST~1.MD|install-for-ai-tools.md");
+}
+
+/// 英文版技能檔與 Agent 說明裝進 `agent\en`，移除時資料夾一起收。
+#[test]
+fn english_agent_documents_go_to_their_own_folder() {
+    let with = |extra: &[&str]| {
+        let mut documents = documents();
+        documents.extend(extra.iter().map(|name| Source {
+            name: (*name).to_string(),
+            data: b"# placeholder\n".to_vec(),
+        }));
+        build(&Input {
+            version: V1,
+            files: &sources(),
+            documents: &documents,
+            manuals: &manuals(),
+            icon: b"\x00\x00\x01\x00icon",
+        })
+    };
+    // 順序要照清單。
+    assert!(with(&["en/AGENT-GUIDE.md", "en/SKILL.md"]).is_err());
+    let mut package = open(&with(&OPTIONAL_DOCUMENTS).unwrap());
+    let p = &mut package;
+    let directories = rows(p, "Directory");
+    let folder = row(&directories, "AGENTENFOLDER");
+    assert_eq!(
+        (folder[1].as_str(), folder[2].as_str()),
+        ("AGENTFOLDER", "en")
+    );
+    let files = rows(p, "File");
+    assert_eq!(files.len(), 12);
+    for (key, name) in [
+        ("en_SKILL.md", "SKILL.md"),
+        ("en_AGENT_GUIDE.md", "AGENTG~1.MD|AGENT-GUIDE.md"),
+    ] {
+        let file = row(&files, key);
+        assert_eq!(file[1], "agent_en");
+        assert_eq!(file[2], name);
+        assert_eq!((file[4].as_str(), file[5].as_str()), ("tm.exe", ""));
+    }
+    let components = rows(p, "Component");
+    assert_eq!(row(&components, "agent_en")[2], "AGENTENFOLDER");
+    assert!(
+        rows(p, "FeatureComponents")
+            .iter()
+            .any(|r| r[1] == "agent_en")
+    );
+    let removes = rows(p, "RemoveFile");
+    assert_eq!(row(&removes, "agent_en_folder")[3], "AGENTENFOLDER");
 }
 
 /// 英文手冊：有給就裝進 `docs`，沒給照舊；別的名稱不收。

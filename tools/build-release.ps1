@@ -55,6 +55,11 @@ if ($manual.Count -ne 1) { throw 'expected exactly one Chinese user manual in do
 # A release carries both languages. mkmsi alone treats the English one as optional.
 $english = Join-Path $root 'docs\user-guide.html'
 if (-not (Test-Path -LiteralPath $english)) { throw 'the English user manual docs\user-guide.html is missing' }
+foreach ($name in 'SKILL.md', 'AGENT-GUIDE.md') {
+    if (-not (Test-Path -LiteralPath (Join-Path $root "agent\en\$name"))) {
+        throw "the English agent document agent\en\$name is missing"
+    }
+}
 
 Push-Location $root
 try {

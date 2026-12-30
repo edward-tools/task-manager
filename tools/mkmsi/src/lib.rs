@@ -69,8 +69,12 @@ pub const EXECUTABLES: [&str; 4] = ["tm.exe", "tm-admin.exe", "tm-dump.exe", "tm
 /// 給 AI 工具看的說明，裝在 `agent\` 子資料夾。
 pub const DOCUMENTS: [&str; 3] = ["SKILL.md", "AGENT-GUIDE.md", "安裝到AI工具.md"];
 
-/// `agent\` 裡有才裝的說明（英文版的安裝說明），排在 [`DOCUMENTS`] 後面。
-pub const OPTIONAL_DOCUMENTS: [&str; 1] = ["install-for-ai-tools.md"];
+/// `agent\` 裡有才裝的說明（英文版），排在 [`DOCUMENTS`] 後面。`en/` 開頭的裝到 `agent\en\`。
+pub const OPTIONAL_DOCUMENTS: [&str; 3] = [
+    "install-for-ai-tools.md",
+    "en/SKILL.md",
+    "en/AGENT-GUIDE.md",
+];
 
 /// 這個 `agent` 資料夾要打包的說明檔。
 pub fn document_names(agent_dir: &std::path::Path) -> Vec<&'static str> {
@@ -117,6 +121,11 @@ impl Identity {
     /// `agent\` 資料夾的元件。
     pub fn agent_component_id(&self) -> String {
         self.guid("component:user:agent")
+    }
+
+    /// `agent\en\` 資料夾的元件。
+    pub fn agent_en_component_id(&self) -> String {
+        self.guid("component:user:agent-en")
     }
 
     /// `docs\` 資料夾的元件。
@@ -181,7 +190,7 @@ pub struct Input<'a> {
     pub version: Version,
     /// 順序與名稱要等於 [`EXECUTABLES`]。
     pub files: &'a [Source],
-    /// 順序與名稱要等於 [`DOCUMENTS`]，後面可以接 [`OPTIONAL_DOCUMENTS`]。
+    /// 順序與名稱要等於 [`DOCUMENTS`]，後面可以照順序接 [`OPTIONAL_DOCUMENTS`] 裡的幾個。
     pub documents: &'a [Source],
     /// 順序與名稱要等於 [`MANUALS`]。
     pub manuals: &'a [Source],
@@ -204,13 +213,14 @@ fn file_key(name: &str) -> String {
     match name {
         "安裝到AI工具.md" => "agent_install.md".to_string(),
         "使用說明.html" => "manual.html".to_string(),
-        other => other.replace('-', "_"),
+        other => other.replace(['-', '/'], "_"),
     }
 }
 
 /// `短檔名|長檔名`。
 fn file_name_column(name: &str) -> String {
-    match name {
+    // 子資料夾由元件決定，這一欄只有檔名。
+    match name.strip_prefix("en/").unwrap_or(name) {
         "tm.exe" => name.to_string(),
         "tm-admin.exe" => "TM-ADMIN.EXE|tm-admin.exe".to_string(),
         "tm-dump.exe" => "TM-DUMP.EXE|tm-dump.exe".to_string(),
@@ -245,7 +255,8 @@ pub fn build_as(input: &Input, identity: &Identity) -> io::Result<Vec<u8>> {
     }
     let names: Vec<&str> = input.documents.iter().map(|f| f.name.as_str()).collect();
     let (required, optional) = names.split_at(names.len().min(DOCUMENTS.len()));
-    if required != DOCUMENTS || !(optional.is_empty() || optional == OPTIONAL_DOCUMENTS) {
+    let mut allowed = OPTIONAL_DOCUMENTS.iter();
+    if required != DOCUMENTS || !optional.iter().all(|name| allowed.any(|a| a == name)) {
         return Err(io::Error::other(format!(
             "要的說明檔是 {DOCUMENTS:?}，給的是 {names:?}"
         )));
@@ -514,7 +525,9 @@ fn write_tables(package: &mut Msi, input: &Input, identity: &Identity) -> io::Re
             .collect(),
     )?;
 
-    let directories = [
+    // 有英文版說明才有 `agent\en\`。
+    let english = input.documents.iter().any(|f| f.name.starts_with("en/"));
+    let mut directories = vec![
         ("TARGETDIR", None, "SourceDir"),
         ("DesktopFolder", Some("TARGETDIR"), "."),
         ("LocalAppDataFolder", Some("TARGETDIR"), "."),
@@ -524,6 +537,9 @@ fn write_tables(package: &mut Msi, input: &Input, identity: &Identity) -> io::Re
         ("DOCSFOLDER", Some("INSTALLFOLDER"), "docs"),
         ("ProgramMenuFolder", Some("TARGETDIR"), "."),
     ];
+    if english {
+        directories.push(("AGENTENFOLDER", Some("AGENTFOLDER"), "en"));
+    }
     table(
         package,
         "Directory",
@@ -571,6 +587,16 @@ fn write_tables(package: &mut Msi, input: &Input, identity: &Identity) -> io::Re
             s("docs_installed"),
         ],
     ];
+    if english {
+        components.push(vec![
+            s("agent_en"),
+            s(identity.agent_en_component_id()),
+            s("AGENTENFOLDER"),
+            n(260),
+            NULL,
+            s("agent_en_installed"),
+        ]);
+    }
     // 260 之外的 64（transitive）：重裝、修復時重新判斷條件，換語言才換得掉。
     let chinese = ui::chinese();
     for (language, condition) in [("zh", chinese.clone()), ("en", format!("NOT ({chinese})"))] {
@@ -584,8 +610,10 @@ fn write_tables(package: &mut Msi, input: &Input, identity: &Identity) -> io::Re
         ]);
     }
     let feature_components = ["main", "agent", "docs", "lang_zh", "lang_en"]
+        .into_iter()
+        .chain(english.then_some("agent_en"))
         .map(|component| vec![s("Main"), s(component)])
-        .to_vec();
+        .collect();
     table(
         package,
         "Component",
@@ -679,7 +707,10 @@ fn write_tables(package: &mut Msi, input: &Input, identity: &Identity) -> io::Re
     }
     // 說明檔沒有版本號。用「伴隨檔」（版本欄填 `tm.exe` 的檔案鍵）讓它們跟著 `tm.exe`
     // 一起換新；否則照無版本檔的規則，改過的檔會先判定不複製、再隨舊版移除而不見。
-    let documents = input.documents.iter().map(|file| ("agent", file));
+    let documents = input.documents.iter().map(|file| {
+        let english = file.name.starts_with("en/");
+        (if english { "agent_en" } else { "agent" }, file)
+    });
     let manuals = input.manuals.iter().map(|file| ("docs", file));
     for (sequence, (component, file)) in (files.len() as i32 + 1..).zip(documents.chain(manuals)) {
         let size = i32::try_from(file.data.len()).map_err(io::Error::other)?;
@@ -788,6 +819,16 @@ fn write_tables(package: &mut Msi, input: &Input, identity: &Identity) -> io::Re
                     s("docs"),
                 ],
             ];
+            if english {
+                rows.push(vec![
+                    s("agent_en_installed"),
+                    n(1),
+                    s(identity.registry_key),
+                    s("AgentEnInstalled"),
+                    s("#1"),
+                    s("agent_en"),
+                ]);
+            }
             for language in ["zh", "en"] {
                 rows.push(vec![
                     s(format!("language_{language}")),
@@ -814,6 +855,15 @@ fn write_tables(package: &mut Msi, input: &Input, identity: &Identity) -> io::Re
             n(2),
         ],
     ];
+    if english {
+        removes.push(vec![
+            s("agent_en_folder"),
+            s("agent_en"),
+            NULL,
+            s("AGENTENFOLDER"),
+            n(2),
+        ]);
+    }
     // 安裝時（1）先把舊的執行檔移走再複製：開著的 exe 安裝程式移得走（失敗會搬回來），
     // 直接覆寫卻會失敗（錯誤 1310）。
     removes.extend(input.files.iter().map(|file| {

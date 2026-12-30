@@ -56,7 +56,7 @@ Everything is allowed by default.
 
 It can't read other programs' memory, create dump files, start programs for you or change other Windows settings.
 
-Looked-up data goes to the AI tool you connect, and with a cloud model possibly to its service. It includes program names, paths, command lines, window titles, your Windows user name and connection addresses. Values in command lines that look like passwords or keys are replaced with `***`, but not all of them may be recognized. Messages returned to AI tools are in Traditional Chinese.
+Looked-up data goes to the AI tool you connect, and with a cloud model possibly to its service. It includes program names, paths, command lines, window titles, your Windows user name and connection addresses. Values in command lines that look like passwords or keys are replaced with `***`, but not all of them may be recognized. Tool descriptions and messages returned to AI tools follow the display language.
 
 Setup for Claude Code, Codex and Antigravity: [agent/install-for-ai-tools.md](agent/install-for-ai-tools.md). For example, in PowerShell:
 
@@ -64,7 +64,7 @@ Setup for Claude Code, Codex and Antigravity: [agent/install-for-ai-tools.md](ag
 claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
 ```
 
-The skill file and the full agent guide ([agent/SKILL.md](agent/SKILL.md), [agent/AGENT-GUIDE.md](agent/AGENT-GUIDE.md)) are written in Chinese.
+The skill file and the full agent guide are in English in [agent/en/SKILL.md](agent/en/SKILL.md) and [agent/en/AGENT-GUIDE.md](agent/en/AGENT-GUIDE.md); the Traditional Chinese versions are directly in `agent/`.
 
 ## Install
 

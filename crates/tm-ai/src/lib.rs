@@ -4,6 +4,7 @@
 //! - `service`：主程式端處理要求（資料來源與動作由外面給，可以全用假的測）。
 //! - `server`、`client`、`wire`：管道兩端。
 //! - `mcp`、`docs`：給 AI 工具的兩個面。
+//! - `language`：`tm-ai` 用哪個語言（跟工作管理員的畫面同一套順序）。
 //!
 //! 這支程式本身沒有任何權限：所有事都是工作管理員做，「AI 連線」沒開就什麼都不能做。
 
@@ -15,6 +16,12 @@ pub mod tools;
 
 #[cfg(windows)]
 pub mod client;
+#[cfg(windows)]
+pub mod language;
+/// Windows 顯示語言與安裝時選的語言：跟畫面用同一份程式。
+#[cfg(windows)]
+#[path = "../../tm-win/src/locale.rs"]
+mod locale;
 #[cfg(windows)]
 pub mod server;
 #[cfg(windows)]

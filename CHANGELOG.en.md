@@ -2,6 +2,22 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.1.4 (2026-12-30)
+
+**New**
+
+- **Replies to AI tools follow the language**: with the English interface, tool descriptions, replies, error messages and `tm-ai` help are in English. After you switch, the next call uses the new language; the tool list updates when the AI tool reconnects. Tool names, field names and codes are unchanged. Add `--lang zh` or `--lang en` to set the language of a single call.
+- **English skill file and agent guide**: in `agent\en\` in the program folder.
+
+**Fixed**
+
+- If the old Task Manager TM window is still open after an upgrade, AI tools that reconnect are now told that it has been updated and to close it and open it again. Before, they could be told that the other end of the pipe wasn't the current user's Task Manager TM.
+
+**Upgrading**
+
+- With the Chinese interface everything reads as before, and your AI tool settings don't change.
+- If you use the English interface and copied the skill file before, copy `agent\en\SKILL.md` over it.
+
 ## 1.1.3 (2026-12-30)
 
 **New**

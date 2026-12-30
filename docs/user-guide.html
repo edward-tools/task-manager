@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Task Manager TM 1.1.3 user guide</title>
+<title>Task Manager TM 1.1.4 user guide</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 12h4l3 8 5-16 3 8h5' fill='none' stroke='%231f66d8' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;--bg:#fdfeff;--side:#f3f6fa;--card:#f7f9fc;--fg:#1b2430;--dim:#56627a;--line:#dfe4ec;--accent:#1f66d8;--soft:#dbe9ff;--warn:#fdf3dd;--warnline:#b36b00;--mark:#d6336c}
@@ -97,7 +97,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <div class="layout">
 <nav aria-label="Contents">
 <p class="brand">Task Manager TM</p>
-<small>User guide, version 1.1.3</small>
+<small>User guide, version 1.1.4</small>
 <ol>
 <li><a href="#new">What's new</a></li>
 <li><a href="#install">1&ensp;Install, upgrade, remove</a></li>
@@ -140,16 +140,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </nav>
 <main>
 <h1>Task Manager TM user guide</h1>
-<p class="lead">Version 1.1.3. A task manager for Windows: see what your PC is doing now and what it did over the past 30 days, and end programs. Click a picture to enlarge it. Programs, numbers and paths in the pictures are sample data.</p>
+<p class="lead">Version 1.1.4. A task manager for Windows: see what your PC is doing now and what it did over the past 30 days, and end programs. Click a picture to enlarge it. Programs, numbers and paths in the pictures are sample data.</p>
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>English interface</b>: pick a language during setup and change it later in Settings. The portable version asks on first start. (<a href="#language">1.1</a>)</li>
-<li><b>Separate switches for what AI tools may do</b>: end programs, control services, change startup items, and see command lines and window titles. (<a href="#ai">11</a>)</li>
-<li><b>Ask me before AI changes anything</b>: on for new installations. If you upgrade, your setting stays as it was. (<a href="#ai">11</a>)</li>
-<li><b>Administrator permission is given back</b>: the helper that does administrator tasks closes after 5 minutes with nothing to do. (<a href="#services">6.5</a>)</li>
-<li><b>Memory use</b>: after a long run with a lot of history, about 8 MB less than 1.1.2.</li>
-<li><b>Project address</b>: a button under Help and about copies it. (<a href="#about">10</a>)</li>
+<li><b>Replies to AI tools follow the language</b>: with the English interface, the descriptions and messages your AI tool sees are in English too. (<a href="#ai">11</a>)</li>
+<li><b>English skill file and agent guide</b>: in <code>agent\en\</code> in the program folder. (<a href="#ai">11</a>)</li>
 </ul>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
@@ -160,8 +156,8 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ul>
 <div class="box warn">
 <p><b>Check the file before you open it.</b> The program has no code signature, so Windows can't tell who made it. Open PowerShell in your download folder and run the line with your file name:</p>
-<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.1.3-x64.msi</pre></div>
-<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.1.3-x64-portable.zip</pre></div>
+<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.1.4-x64.msi</pre></div>
+<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.1.4-x64-portable.zip</pre></div>
 <p>The result must match the value in <code>SHA256SUMS.txt</code> on the release page. If it doesn't, don't open the file. On a company PC, if you see a warning or the file is blocked, ask your IT team. The README on the project page also explains how to verify where a release file was built.</p>
 </div>
 <h3 id="msi">With the installer</h3>
@@ -626,7 +622,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>If AI asks for something you turned off, nothing is done and it is told where to turn it on. The same if you turn it off while AI is waiting for your confirmation.</li>
 <li><b class="ui">Ask me before AI changes anything</b>: when on, you confirm every end, priority, service or startup change in the program. If you don't, nothing happens. <b>On for new installations; upgrades keep your setting.</b> When off, changes are made directly, except that system-critical processes and realtime priority always ask.</li>
 <li>Keep Task Manager TM open while using AI tools (minimized or in the tray is fine). The bottom left shows <b class="ui">AI connected</b>, meaning it is waiting for tools, not that one has connected.</li>
-<li>Replies to AI tools are in Traditional Chinese even with the English interface; your AI tool can translate them. Confirmation windows follow the display language.</li>
+<li>Replies to AI tools and confirmation windows follow the display language. After you switch, the next call uses the new language; the tool list updates when the AI tool reconnects.</li>
 </ul>
 <div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, or the helper is still running after you approved a prompt, actions AI asks for don't show the Windows prompt. Turn the switch off when you aren't using AI.</p></div>
 

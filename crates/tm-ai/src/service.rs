@@ -25,6 +25,7 @@ use tm_core::redact::redact;
 use tm_core::search::Query;
 use tm_core::settings::AiAllow;
 use tm_core::source::Readings;
+use tm_core::t;
 use tm_core::timeline::live_record;
 use tm_core::*;
 
@@ -59,16 +60,16 @@ impl Answer {
 type Reply = Result<Value, Answer>;
 
 thread_local! {
-    /// 這個要求最近一次失敗的兩種語言版本：AI 拿中文，畫面照使用者的語言。
+    /// 這個要求最近一次失敗的兩種語言版本：AI 拿它那一邊的語言，畫面照使用者的語言。
     static SHOWN: RefCell<Option<Localized>> = const { RefCell::new(None) };
 }
 
 /// 畫面也會看到的失敗（改東西的要求沒做成）。
 fn refuse(code: Code, message: impl Fn() -> String) -> Answer {
     let message = Localized::new(message);
-    let zh = message.zh.clone();
+    let said = message.to_string();
     SHOWN.set(Some(message));
-    fail(code, zh)
+    fail(code, said)
 }
 
 /// 接下來組的字是給畫面看的。
@@ -143,8 +144,6 @@ const ACTION_WAIT: Duration = Duration::from_secs(8);
 /// 背景才查得到的清單最多等這麼久。
 const LIST_WAIT: Duration = Duration::from_secs(8);
 const FILE_WAIT: Duration = Duration::from_secs(10);
-const IMPACT_NOT_READ: &str =
-    "還沒讀取。請使用者在「啟動應用程式」頁按「讀取啟動影響」（需要系統管理員權限）。";
 /// 畫面上的確認框最多等這麼久。
 const CONFIRM_WAIT: Duration = Duration::from_secs(300);
 /// 記住幾個工作。
@@ -160,7 +159,7 @@ struct Backend {
 }
 
 fn not_ready() -> Answer {
-    refuse(Code::Busy, || tm_core::t!(win::ai::not_ready).to_owned())
+    refuse(Code::Busy, || t!(win::ai::not_ready).to_owned())
 }
 
 /// 等待時多久看一次「AI 連線」是不是關了。
@@ -215,7 +214,7 @@ impl Backend {
             shot = feed.sample(shot.snapshot.at_ms + 1).ok_or_else(not_ready)?;
         }
         self.warmed = true;
-        Ok(in_chinese(shot.snapshot))
+        Ok(in_reply_language(shot.snapshot))
     }
 
     /// 顯示卡是背景查的、晚一拍，所以重新起算後要取到第三次；第一次還沒查到顯示卡就多等幾次
@@ -226,12 +225,11 @@ impl Backend {
     }
 }
 
-/// 取樣是照畫面語言取的；TM 自己取的名稱換回中文再給 AI（篩選、排序也照中文）。
-fn in_chinese(snapshot: Arc<Snapshot>) -> Arc<Snapshot> {
-    if i18n::screen() == Lang::Zh {
+/// 取樣是照畫面語言取的；回覆用別的語言時，TM 自己取的名稱先換過去（篩選、排序也照它）。
+fn in_reply_language(snapshot: Arc<Snapshot>) -> Arc<Snapshot> {
+    if i18n::screen() == i18n::lang() {
         return snapshot;
     }
-    let _zh = i18n::pin(Lang::Zh);
     let mut out = (*snapshot).clone();
     for process in &mut out.processes {
         let name = i18n::relabel_program(&process.info.name);
@@ -253,7 +251,6 @@ fn in_chinese(snapshot: Arc<Snapshot>) -> Arc<Snapshot> {
 /// 在資料來源上做一件事，等結果。
 /// AI 當下查溫度與剩餘空間最多等多久。
 const HARDWARE_WAIT: Duration = Duration::from_secs(2);
-const LATE: &str = "這次讀不到";
 
 fn ask_source<T: Send + 'static>(
     feed: &dyn Feed,
@@ -330,14 +327,14 @@ fn describe(tool: &str, args: &Map<String, Value>) -> String {
         .collect();
     let _screen = on_screen();
     match tool {
-        "end_process" => tm_core::t!(win::ai::end_pid(pid)),
-        "set_priority" => tm_core::t!(win::ai::priority_pid(pid)),
+        "end_process" => t!(win::ai::end_pid(pid)),
+        "set_priority" => t!(win::ai::priority_pid(pid)),
         "service_control" => match word(args, "op") {
-            Some("start") => tm_core::t!(win::ai::start_service(&name)),
-            Some("stop") => tm_core::t!(win::ai::stop_service(&name)),
-            _ => tm_core::t!(win::ai::restart_service(&name)),
+            Some("start") => t!(win::ai::start_service(&name)),
+            Some("stop") => t!(win::ai::stop_service(&name)),
+            _ => t!(win::ai::restart_service(&name)),
         },
-        _ => tm_core::t!(win::ai::change_startup(&name)),
+        _ => t!(win::ai::change_startup(&name)),
     }
 }
 
@@ -371,7 +368,7 @@ impl Row {
         match value {
             Reading::Value(value) => self.set(name, value.clone()),
             other => {
-                let why = other.reason().unwrap_or("拿不到");
+                let why = other.reason().unwrap_or(t!(ai::reply::unavailable));
                 self.unavailable.insert(name.to_owned(), why.into());
                 self.set(name, Value::Null)
             }
@@ -541,13 +538,13 @@ fn find_process<'a>(
         .iter()
         .find(|p| real(p) && u64::from(p.key.pid) == pid);
     let Some(process) = found else {
-        return Err(refuse(Code::Gone, || tm_core::t!(win::ai::gone(pid))));
+        return Err(refuse(Code::Gone, || t!(win::ai::gone(pid))));
     };
     if let Some(created) = created
         && created.parse() != Ok(process.key.created)
     {
         return Err(refuse(Code::Replaced, || {
-            tm_core::t!(win::ai::replaced(
+            t!(win::ai::replaced(
                 pid,
                 &i18n::relabel_program(&process.info.display_name())
             ))
@@ -567,7 +564,7 @@ fn action_failure(error: &ActionError) -> (Code, String) {
         ActionError::Failed(_) => Code::Failed,
     };
     let message = match error {
-        ActionError::Cancelled => tm_core::t!(win::ai::declined).to_owned(),
+        ActionError::Cancelled => t!(win::ai::declined).to_owned(),
         other => other.message(),
     };
     (code, message)
@@ -578,7 +575,7 @@ fn done_value(done: &Done) -> Value {
         Done::Priority(priority) => json!({"changed": true, "priority": priority_name(*priority)}),
         Done::OpenedSettings => json!({
             "changed": false,
-            "note": "這個項目要在 Windows 的設定頁改，已經替使用者打開，請使用者在那裡改。",
+            "note": t!(ai::reply::opened_settings),
         }),
         _ => json!({"changed": true}),
     }
@@ -586,27 +583,20 @@ fn done_value(done: &Done) -> Value {
 
 impl Job {
     fn value(&self) -> Value {
-        let mut out = json!({"id": self.id, "tool": self.tool, "target": self.what.zh});
+        let mut out = json!({"id": self.id, "tool": self.tool, "target": self.what.to_string()});
         let (status, message) = match &self.state {
-            JobState::Confirm(_) => (
-                "waiting_user",
-                "等使用者在工作管理員 TM 的視窗按確認。用 job 查結果，不要重做。".to_owned(),
-            ),
-            JobState::Running(_) => (
-                "waiting_user",
-                "還沒做完，通常是在等使用者按 Windows 的確認視窗（服務停得慢也會這樣）。用 job 查結果，不要重做。"
-                    .to_owned(),
-            ),
+            JobState::Confirm(_) => ("waiting_user", t!(ai::reply::waiting_confirm).to_owned()),
+            JobState::Running(_) => ("waiting_user", t!(ai::reply::still_running).to_owned()),
             JobState::Finished(Ok(done)) => {
                 out["result"] = done_value(done);
-                ("done", "完成。".to_owned())
+                ("done", t!(ai::reply::done).to_owned())
             }
             JobState::Finished(Err(error)) => {
                 let (code, message) = action_failure(error);
                 out["error"] = json!({"code": code, "message": message});
                 ("failed", message)
             }
-            JobState::NotAllowed(why) => (NOT_ALLOWED, why.zh.clone()),
+            JobState::NotAllowed(why) => (NOT_ALLOWED, why.to_string()),
         };
         out["status"] = status.into();
         out["message"] = message.into();
@@ -676,14 +666,12 @@ impl Service {
         type Name = fn() -> &'static str;
         let allow = self.allowed();
         let (open, name): (bool, Name) = match tool {
-            "end_process" | "set_priority" => {
-                (allow.processes, || tm_core::t!(win::ai::allow_processes))
-            }
-            "service_control" => (allow.services, || tm_core::t!(win::ai::allow_services)),
-            "startup_set" => (allow.startup, || tm_core::t!(win::ai::allow_startup)),
+            "end_process" | "set_priority" => (allow.processes, || t!(win::ai::allow_processes)),
+            "service_control" => (allow.services, || t!(win::ai::allow_services)),
+            "startup_set" => (allow.startup, || t!(win::ai::allow_startup)),
             _ => return None,
         };
-        (!open).then(|| Localized::new(|| tm_core::t!(win::ai::not_allowed(name()))))
+        (!open).then(|| Localized::new(|| t!(win::ai::not_allowed(name()))))
     }
 
     fn asks_first(&self) -> bool {
@@ -733,7 +721,7 @@ impl Service {
         } else {
             (
                 JobState::Finished(Err(ActionError::Cancelled)),
-                ActionState::Failed(tm_core::t!(win::ai::declined).to_owned()),
+                ActionState::Failed(t!(win::ai::declined).to_owned()),
             )
         };
         job.state = state;
@@ -756,15 +744,14 @@ impl Service {
     }
 
     pub fn handle(&self, ask: &Ask) -> Answer {
-        // 給 AI 的一律中文，不管畫面是什麼語言（這個服務也在 tm.exe 裡跑）。
-        let _zh = i18n::pin(Lang::Zh);
+        // 回覆用這條執行緒的語言（管道伺服器照 `tm-ai` 說的固定；沒固定就是畫面語言）。
         SHOWN.set(None);
-        let off = || refuse(Code::AiOff, || tm_core::t!(win::ai::off).to_owned());
+        let off = || refuse(Code::AiOff, || t!(win::ai::off).to_owned());
         if self.stopped() {
             return off();
         }
         let checked = tools::find(&ask.tool)
-            .ok_or_else(|| format!("沒有 {} 這個工具。", ask.tool))
+            .ok_or_else(|| t!(ai::cli::no_such_tool(&ask.tool)))
             .and_then(|tool| Ok((tool, tools::check(tool, ask.args.clone())?)));
         let (tool, args) = match checked {
             Ok(found) => found,
@@ -773,7 +760,9 @@ impl Service {
         // 沒開放的動作連查都不查。回的是一般回覆，不是錯誤。
         let blocked = self.blocked(tool.name);
         let reply = match tool.name {
-            _ if let Some(why) = &blocked => Ok(json!({"status": NOT_ALLOWED, "message": why.zh})),
+            _ if let Some(why) = &blocked => {
+                Ok(json!({"status": NOT_ALLOWED, "message": why.to_string()}))
+            }
             "processes" => self.processes(&args),
             "process" => self.process(&args),
             "performance" => self.performance(),
@@ -786,7 +775,7 @@ impl Service {
             "service_control" => self.service_control(&args),
             "startup_set" => self.startup_set(&args),
             "job" => self.job(&args),
-            other => Err(fail(Code::BadRequest, format!("{other} 還沒有做。"))),
+            other => Err(fail(Code::BadRequest, t!(ai::reply::not_made(other)))),
         };
         if self.stopped() {
             return off();
@@ -795,16 +784,16 @@ impl Service {
         let refused = match &answer {
             Answer::Error { message, .. } => Some(message.clone()),
             Answer::Data(_) => blocked.map(|why| {
-                let zh = why.zh.clone();
+                let said = why.to_string();
                 SHOWN.set(Some(why));
-                zh
+                said
             }),
         };
         // 畫面上的原因照使用者的語言。
         let refused = refused.map(|why| {
             SHOWN
                 .take()
-                .filter(|shown| shown.zh == why)
+                .filter(|shown| **shown == *why)
                 .map_or(why, |shown| shown.pick(i18n::screen()).to_owned())
         });
         if let Some(why) = &refused
@@ -921,8 +910,8 @@ impl Service {
         // 查啟動來源要等幾秒：有沒有開放等查完、送出前才看。
         let origin = self.origin(&snapshot, p);
         if !self.allowed().commands {
-            row.missing("command_line", tm_core::t!(win::ai::not_shared))
-                .missing("window_titles", tm_core::t!(win::ai::not_shared));
+            row.missing("command_line", t!(win::ai::not_shared))
+                .missing("window_titles", t!(win::ai::not_shared));
         }
         let mut out = json!({"process": row.done(), "at_unix_ms": snapshot.at_ms});
         out["origin"] = origin;
@@ -1067,10 +1056,10 @@ impl Service {
                 row.read("temperature_celsius", &temperature.map(f64::from))
                     .set("sleeping", now.map_or(d.asleep, |n| n.asleep));
                 if late && temperature.get().is_none() {
-                    row.missing("temperature_celsius", LATE);
+                    row.missing("temperature_celsius", t!(ai::reply::late));
                 }
                 if late && volumes.is_empty() {
-                    row.missing("volumes", LATE);
+                    row.missing("volumes", t!(ai::reply::late));
                 } else {
                     row.set(
                         "volumes",
@@ -1123,9 +1112,9 @@ impl Service {
                 .set("sleeping", asleep);
             if temperature.get().is_none() {
                 if asleep {
-                    row.missing("temperature_celsius", "顯示卡休眠中，沒有叫醒它");
+                    row.missing("temperature_celsius", t!(ai::reply::card_asleep));
                 } else if late {
-                    row.missing("temperature_celsius", LATE);
+                    row.missing("temperature_celsius", t!(ai::reply::late));
                 }
             }
             row.done()
@@ -1160,7 +1149,7 @@ impl Service {
         let from = number(args, "from_unix_ms")
             .unwrap_or_else(|| to.saturating_sub(minutes * daylog::MINUTE_MS));
         if from >= to {
-            return Err(fail(Code::BadRequest, "from_unix_ms 要比 to_unix_ms 早。"));
+            return Err(fail(Code::BadRequest, t!(ai::reply::bad_range)));
         }
         let limit = number(args, "limit").unwrap_or(60).clamp(1, 500);
         // 每一分鐘秒級紀錄涵蓋多久（看整個記憶體裡的，不受要求的範圍限制）。
@@ -1220,8 +1209,7 @@ impl Service {
             "includes_minute_records": older,
         });
         if total == 0 {
-            out["reason"] =
-                "這段時間沒有紀錄（工作管理員沒開、睡眠、關機，或超過保留期限）。".into();
+            out["reason"] = t!(ai::reply::no_records).into();
         }
         // 這段時間提醒過的事；太多只給最新的。
         if let Some(folder) = folder {
@@ -1232,13 +1220,14 @@ impl Service {
                     past.drain(..total.saturating_sub(MAX_ALERTS));
                     out["alerts"] = past
                         .iter()
-                        .map(|p| json!({"at_unix_ms": p.at_ms, "text": p.text}))
+                        .map(|p| json!({"at_unix_ms": p.at_ms, "text": alert_text(p)}))
                         .collect();
                     out["alerts_total"] = total.into();
                 }
                 Err(error) => {
                     out["alerts"] = Value::Null;
-                    out["unavailable"]["alerts"] = format!("讀不到：{error}").into();
+                    let why = t!(ai::reply::alerts_unreadable(&error.to_string()));
+                    out["unavailable"]["alerts"] = why.into();
                 }
             }
         }
@@ -1252,15 +1241,14 @@ impl Service {
         let (_backend, snapshot) = self.backend()?;
         match ask_source(&*self.source, &self.stopped, |s| s.connections_sample())? {
             Reading::Value(sample) => match sample.table_error {
-                Some(code) => Err(fail(
-                    Code::Failed,
-                    format!("Windows 查不到連線清單（錯誤 {code}）。"),
-                )),
+                Some(code) => Err(fail(Code::Failed, t!(ai::reply::connections_error(code)))),
                 None => Ok((snapshot, sample)),
             },
             other => Err(fail(
                 Code::Failed,
-                format!("查不到連線清單：{}", other.reason().unwrap_or("拿不到")),
+                t!(ai::reply::connections_unreadable(
+                    other.reason().unwrap_or(t!(ai::reply::unavailable))
+                )),
             )),
         }
     }
@@ -1301,7 +1289,7 @@ impl Service {
                     .set("created_filetime", p.key.created.to_string())
                     .set("name", p.info.display_name().into_owned()),
                 None => {
-                    let why = Value::from("擁有者已經結束或查不到");
+                    let why = Value::from(t!(ai::reply::owner_gone));
                     row.unavailable.insert("name".into(), why.clone());
                     row.unavailable.insert("created_filetime".into(), why);
                     row.set("created_filetime", Value::Null)
@@ -1317,10 +1305,10 @@ impl Service {
     fn who_locks(&self, args: &Map<String, Value>) -> Reply {
         let path = word(args, "path").unwrap_or_default().to_owned();
         if !Path::new(&path).is_absolute() {
-            return Err(fail(Code::BadRequest, "path 要給完整路徑。"));
+            return Err(fail(Code::BadRequest, t!(ai::reply::path_not_full)));
         }
         if !Path::new(&path).exists() {
-            return Err(fail(Code::NotFound, "找不到這個檔案（或沒有權限看它）。"));
+            return Err(fail(Code::NotFound, t!(ai::reply::no_file)));
         }
         let (mut query, snapshot) = {
             let (_backend, snapshot) = self.backend()?;
@@ -1329,14 +1317,15 @@ impl Service {
         };
         let (send, done) = mpsc::sync_channel(1);
         let asked = path.clone();
+        let lang = i18n::lang();
         thread::spawn(move || {
-            let _zh = i18n::pin(Lang::Zh);
+            let _lang = i18n::pin(lang);
             let _ = send.send(query(&asked));
         });
         let users = match receive(&self.stopped, &done, FILE_WAIT) {
             Some(Ok(users)) => users,
-            Some(Err(why)) => return Err(fail(Code::Failed, format!("查不到：{why}"))),
-            None => return Err(fail(Code::Busy, "查不到：Windows 查詢超過時間。")),
+            Some(Err(why)) => return Err(fail(Code::Failed, t!(ai::reply::lookup_failed(&why)))),
+            None => return Err(fail(Code::Busy, t!(ai::reply::lookup_timed_out))),
         };
         let rows: Vec<Value> = users
             .iter()
@@ -1380,14 +1369,12 @@ impl Service {
                     nap(&self.stopped, Duration::from_millis(100))?;
                 }
                 Reading::Loading => {
-                    return Err(refuse(Code::Busy, || {
-                        tm_core::t!(win::ai::still_reading(what()))
-                    }));
+                    return Err(refuse(Code::Busy, || t!(win::ai::still_reading(what()))));
                 }
                 other => {
                     return Err(refuse(Code::Failed, || {
-                        let why = other.reason().unwrap_or(tm_core::t!(win::ai::unavailable));
-                        tm_core::t!(win::ai::cant_read(what(), why))
+                        let why = other.reason().unwrap_or(t!(win::ai::unavailable));
+                        t!(win::ai::cant_read(what(), why))
                     }));
                 }
             }
@@ -1395,7 +1382,7 @@ impl Service {
     }
 
     fn services(&self, args: &Map<String, Value>) -> Reply {
-        let list = self.wait_list(|| tm_core::t!(win::ai::service_list), |s| s.services())?;
+        let list = self.wait_list(|| t!(win::ai::service_list), |s| s.services())?;
         let query = Query::new(word(args, "filter").unwrap_or(""));
         let state = word(args, "state");
         let found: Vec<_> = list
@@ -1429,10 +1416,7 @@ impl Service {
     }
 
     fn startup_items(&self) -> Result<Vec<StartupItem>, Answer> {
-        let sample = self.wait_list(
-            || tm_core::t!(win::ai::startup_list),
-            |s| s.startup_sample(),
-        )?;
+        let sample = self.wait_list(|| t!(win::ai::startup_list), |s| s.startup_sample())?;
         Ok(sample.items)
     }
 
@@ -1465,7 +1449,7 @@ impl Service {
             if shared {
                 row.text("command_line", &redacted(&item.command_line));
             } else {
-                row.missing("command_line", tm_core::t!(win::ai::not_shared));
+                row.missing("command_line", t!(win::ai::not_shared));
             }
             row.read(
                 "impact",
@@ -1492,7 +1476,8 @@ impl Service {
                 ("startup_cpu_ms", matches!(item.cpu_ms, Reading::NeedsAdmin)),
             ] {
                 if unread {
-                    row.unavailable.insert(name.into(), IMPACT_NOT_READ.into());
+                    let why = t!(ai::reply::impact_not_read);
+                    row.unavailable.insert(name.into(), why.into());
                 }
             }
             row.done()
@@ -1507,22 +1492,19 @@ impl Service {
         let process = find_process(&snapshot, pid, Some(created))?;
         let key = process.key;
         // 角色名稱照「組這句話當下」的語言，不能先在這裡（中文）組好。
-        let name = || process.info.display_name().into_owned();
+        let name = || i18n::relabel_program(&process.info.display_name()).into_owned();
         let (action, what) = if tool == "end_process" {
             (
                 Action::EndProcess { key },
-                Localized::new(|| tm_core::t!(win::ai::end(&name(), pid))),
+                Localized::new(|| t!(win::ai::end(&name(), pid))),
             )
         } else {
             let wanted = word(args, "priority").unwrap_or_default();
-            let priority = priority_from(wanted).ok_or_else(|| {
-                refuse(Code::BadRequest, || {
-                    tm_core::t!(win::ai::bad_priority).to_owned()
-                })
-            })?;
+            let priority = priority_from(wanted)
+                .ok_or_else(|| refuse(Code::BadRequest, || t!(win::ai::bad_priority).to_owned()))?;
             (
                 Action::SetPriority { key, priority },
-                Localized::new(|| tm_core::t!(win::ai::priority(&name(), pid, priority.label()))),
+                Localized::new(|| t!(win::ai::priority(&name(), pid, priority.label()))),
             )
         };
         // 確認窗是給使用者看的。
@@ -1535,11 +1517,9 @@ impl Service {
 
     fn service_control(&self, args: &Map<String, Value>) -> Reply {
         let wanted = word(args, "name").unwrap_or_default();
-        let list = self.wait_list(|| tm_core::t!(win::ai::service_list), |s| s.services())?;
+        let list = self.wait_list(|| t!(win::ai::service_list), |s| s.services())?;
         let Some(service) = list.iter().find(|s| s.name.eq_ignore_ascii_case(wanted)) else {
-            return Err(refuse(Code::NotFound, || {
-                tm_core::t!(win::ai::no_service(wanted))
-            }));
+            return Err(refuse(Code::NotFound, || t!(win::ai::no_service(wanted))));
         };
         let op = match word(args, "op") {
             Some("start") => ServiceOp::Start,
@@ -1548,9 +1528,9 @@ impl Service {
         };
         let name = service.name.to_string();
         let what = Localized::new(|| match op {
-            ServiceOp::Start => tm_core::t!(win::ai::start_service(&name)),
-            ServiceOp::Stop => tm_core::t!(win::ai::stop_service(&name)),
-            ServiceOp::Restart => tm_core::t!(win::ai::restart_service(&name)),
+            ServiceOp::Start => t!(win::ai::start_service(&name)),
+            ServiceOp::Stop => t!(win::ai::stop_service(&name)),
+            ServiceOp::Restart => t!(win::ai::restart_service(&name)),
         });
         Ok(self.run("service_control", what, Action::Service { name, op }, None))
     }
@@ -1563,14 +1543,14 @@ impl Service {
         let found = items.iter().find(|i| &*i.source.key() == source);
         let Some(item) = found.filter(|i| &*i.name == name) else {
             return Err(refuse(Code::NotFound, || {
-                tm_core::t!(win::ai::no_startup_item).to_owned()
+                t!(win::ai::no_startup_item).to_owned()
             }));
         };
         let what = Localized::new(|| {
             if enable {
-                tm_core::t!(win::ai::enable_startup(name))
+                t!(win::ai::enable_startup(name))
             } else {
-                tm_core::t!(win::ai::disable_startup(name))
+                t!(win::ai::disable_startup(name))
             }
         });
         let action = Action::Startup {
@@ -1605,7 +1585,7 @@ impl Service {
         let id = jobs.next;
         // 查清單可能花了幾秒：動手前再看一次有沒有被關掉。
         if let Some(why) = self.blocked(tool) {
-            return json!({"status": NOT_ALLOWED, "message": why.zh});
+            return json!({"status": NOT_ALLOWED, "message": why.to_string()});
         }
         // 本來就要確認的照原本的問法，不問第二次。
         let shown = what.pick(i18n::screen()).to_owned();
@@ -1614,9 +1594,9 @@ impl Service {
             self.asks_first().then(|| {
                 let _screen = on_screen();
                 tm_core::action::Warning {
-                    title: tm_core::t!(win::ai::request_title(&shown)),
-                    body: tm_core::t!(win::ai::ask_body).into(),
-                    confirm: tm_core::t!(win::ai::allow),
+                    title: t!(win::ai::request_title(&shown)),
+                    body: t!(win::ai::ask_body).into(),
+                    confirm: t!(win::ai::allow),
                     default_cancel: true,
                 }
             })
@@ -1730,7 +1710,7 @@ impl Service {
                 JobState::Confirm(since) if since.elapsed() >= self.confirm_wait => {
                     job.state = JobState::Finished(Err(ActionError::Cancelled));
                     let _screen = on_screen();
-                    let why = tm_core::t!(win::ai::no_reply).to_owned();
+                    let why = t!(win::ai::no_reply).to_owned();
                     emit_state(
                         &self.events,
                         Some(job.id),
@@ -1756,12 +1736,15 @@ impl Service {
             .iter()
             .find(|j| j.id == id)
             .map(Job::value)
-            .ok_or_else(|| {
-                fail(
-                    Code::NotFound,
-                    format!("沒有工作 {id}（「AI 連線」關過就清掉了）。"),
-                )
-            })
+            .ok_or_else(|| fail(Code::NotFound, t!(ai::reply::no_job(id))))
+    }
+}
+
+/// 中文照紀錄裡寫下的句子；其他語言照紀錄的種類與數值重組（舊版寫的只有中文句子）。
+fn alert_text(past: &tm_core::alert::Past) -> String {
+    match i18n::lang() {
+        Lang::Zh => past.text.clone(),
+        Lang::En => past.line(),
     }
 }
 
@@ -1790,7 +1773,10 @@ fn service_value(s: &tm_core::Service) -> Value {
 }
 
 fn read_failed(error: std::io::Error) -> Answer {
-    fail(Code::Failed, format!("讀不到跨日歷史：{error}"))
+    fail(
+        Code::Failed,
+        t!(ai::reply::history_unreadable(&error.to_string())),
+    )
 }
 
 /// 秒級的一點轉成跟每分鐘紀錄一樣的形狀。
@@ -1824,7 +1810,7 @@ fn point_value(record: &Minute) -> Value {
         row.read(name, &value.map_or(Reading::Unsupported, Reading::Value));
         if value.is_none() {
             row.unavailable
-                .insert(name.to_owned(), "那時沒有讀到".into());
+                .insert(name.to_owned(), t!(ai::reply::not_read_then).into());
         }
     }
     let programs = |list: &[Program], key: &str| -> Vec<Value> {
@@ -1844,7 +1830,7 @@ fn point_value(record: &Minute) -> Value {
     ] {
         match list {
             Some(list) => row.set(name, programs(list, key)),
-            None => row.missing(name, "當時沒記"),
+            None => row.missing(name, t!(ai::reply::not_recorded_then)),
         };
     }
     row.done()
@@ -1866,7 +1852,7 @@ fn history_at(near: Option<Minute>, folder: Option<&Path>, at: u64) -> Reply {
         Some(record) => json!({"point": point_value(&record)}),
         None => json!({
             "point": null,
-            "reason": "那一刻沒有紀錄（工作管理員沒開、睡眠、關機，或超過保留期限）。",
+            "reason": t!(ai::reply::no_record_then),
         }),
     };
     if let Some(warning) = warning {

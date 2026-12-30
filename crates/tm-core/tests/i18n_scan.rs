@@ -7,90 +7,15 @@ use std::path::{Path, PathBuf};
 /// 整個檔不掃：示範與假資料。
 const DEMO_FILES: [&str; 2] = ["demo.rs", "fake.rs"];
 
-/// 整個檔不掃：(檔, 理由)。
-const WHOLE_FILES: [(&str, &str); 3] = [
-    ("tm-ai/src/tools.rs", "給 AI 的工具說明與欄位，先維持中文"),
-    ("tm-ai/src/docs.rs", "給 AI 的說明文件"),
-    ("tm-ai/src/mcp.rs", "給 AI 的 MCP 回覆"),
-];
-
 /// 一行一行放行：(檔, 字面值裡的一段, 理由)。
-const LINES: [(&str, &str, &str); 62] = [
-    // 給 AI（或跑 tm-ai 的工具）的回覆，固定中文。
-    (
-        "tm-ai/src/client.rs",
-        "工作管理員 TM 沒有開",
-        "給 AI 的回覆",
-    ),
-    (
-        "tm-ai/src/client.rs",
-        "但「AI 連線」沒有打開",
-        "給 AI 的回覆",
-    ),
-    (
-        "tm-ai/src/client.rs",
-        "管道另一端不是目前使用者",
-        "給 AI 的回覆",
-    ),
-    ("tm-ai/src/client.rs", "工作管理員已經更新", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "工作管理員沒有回覆", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "不是本機管道名稱", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "查不到目前使用者", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "要求無法編碼", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "要求太大", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "超過時間沒有回應", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "連線中斷了", "給 AI 的回覆"),
-    (
-        "tm-ai/src/client.rs",
-        "看不懂工作管理員的回覆",
-        "給 AI 的回覆",
-    ),
-    ("tm-ai/src/client.rs", "同時連線已達上限", "給 AI 的回覆"),
-    (
-        "tm-ai/src/client.rs",
-        "沒有權限連到工作管理員",
-        "給 AI 的回覆",
-    ),
-    ("tm-ai/src/client.rs", "連不上工作管理員", "給 AI 的回覆"),
-    ("tm-ai/src/client.rs", "無法建立連線", "給 AI 的回覆"),
+const LINES: [(&str, &str, &str); 15] = [
     (
         "tm-ai/src/feed.rs",
         "來源只建一次",
         "程式出錯時的 panic 訊息",
     ),
     ("tm-ai/src/feed.rs", "剛建好", "程式出錯時的 panic 訊息"),
-    ("tm-ai/src/main.rs", "沒有給指令", "tm-ai 給 AI 的回覆"),
-    ("tm-ai/src/main.rs", "這個指令", "tm-ai 給 AI 的回覆"),
-    (
-        "tm-ai/src/main.rs",
-        "詳細說明：tm-ai help",
-        "tm-ai 給 AI 的回覆",
-    ),
-    ("tm-ai/src/server.rs", "看不懂這個要求", "給 AI 的回覆"),
-    ("tm-ai/src/server.rs", "要求太大", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "讀取啟動影響", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "這次讀不到", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "拿不到", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "請使用者在那裡改", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "視窗按確認", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "確認視窗", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "完成。", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "這個工具", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "還沒有做", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "顯示卡休眠中", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "from_unix_ms", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "這段時間沒有紀錄", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "讀不到：", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "查不到連線清單", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "擁有者已經結束", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "path 要給完整路徑", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "找不到這個檔案", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "查不到：", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "沒有工作 {id}", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "讀不到跨日歷史", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "那時沒有讀到", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "當時沒記", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "那一刻沒有紀錄", "給 AI 的回覆"),
+    ("tm-ai/src/docs.rs", "安裝到AI工具.md", "說明檔名"),
     // 檔名（磁碟上就叫這樣）。
     ("tm-app/src/views/about.rs", "使用說明.html", "手冊檔名"),
     ("tm-app/src/views/ai.rs", "安裝到AI工具.md", "說明檔名"),
@@ -107,18 +32,6 @@ const LINES: [(&str, &str, &str); 62] = [
     ("tm-win/src/lib.rs", "組裝", "量測代號"),
     // 比對 Windows 事件記錄的原文。
     ("tm-win/src/origin.rs", "停止", "比對 Windows 事件的字"),
-    (
-        "tm-ai/src/service.rs",
-        "Windows 查詢超過時間",
-        "給 AI 的回覆",
-    ),
-    (
-        "tm-ai/src/service.rs",
-        "Windows 查不到連線清單",
-        "給 AI 的回覆",
-    ),
-    ("tm-ai/src/service.rs", "不要重做", "給 AI 的回覆"),
-    ("tm-ai/src/service.rs", "AI 連線", "給 AI 的回覆"),
 ];
 
 fn crates() -> PathBuf {
@@ -324,7 +237,6 @@ fn no_chinese_outside_the_language_files() {
             || path
                 .file_name()
                 .is_some_and(|f| DEMO_FILES.iter().any(|d| f == *d))
-            || WHOLE_FILES.iter().any(|(file, _)| *file == name)
         {
             continue;
         }

@@ -12,7 +12,7 @@ After you approve a Windows administrator prompt, the helper `tm-admin.exe` stay
 
 Note: program names, paths, command lines and window titles are sent to the AI tool. What it looks up is given to the AI tool you connect; if the tool uses a cloud model, it is sent to that service. Values in command lines that look like passwords or keys are replaced with `***`, but not all of them may be recognized.
 
-Messages that `tm-ai` returns to the AI tool are in Traditional Chinese, whatever the display language. Your AI tool can translate them.
+What `tm-ai` returns to the AI tool (tool descriptions, messages and errors) follows the language of Task Manager TM: English or Traditional Chinese. Tool names, field names and codes are the same in both. After you switch languages, the next call already replies in the new language; the tool list changes when the AI tool reconnects. An English skill file and agent guide are in `agent\en\`; the skill file and guide directly in `agent\` are in Traditional Chinese.
 
 ## Turn it on first
 
@@ -21,7 +21,7 @@ Open Task Manager TM, go to Settings and turn on "Let AI tools use Task Manager 
 ## Two ways to connect
 
 - **MCP**: recommended. The AI sees all the tools directly.
-- **Skill file** (`SKILL.md`, written in Chinese): tells the AI when to use the program, and to use the command line when MCP isn't connected. You can install it along with MCP.
+- **Skill file** (`agent\en\SKILL.md`): tells the AI when to use the program, and to use the command line when MCP isn't connected. You can install it along with MCP.
 
 You change the configuration files yourself; Task Manager TM and `tm-ai` never change them. The program is installed in `%LOCALAPPDATA%\Programs\TaskManagerTm\`, with these notes in its `agent\` folder. Run the commands in PowerShell.
 
@@ -47,7 +47,7 @@ Skill file:
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills\task-manager-tm"
-Copy-Item "$env:LOCALAPPDATA\Programs\TaskManagerTm\agent\SKILL.md" "$env:USERPROFILE\.claude\skills\task-manager-tm\"
+Copy-Item "$env:LOCALAPPDATA\Programs\TaskManagerTm\agent\en\SKILL.md" "$env:USERPROFILE\.claude\skills\task-manager-tm\"
 ```
 
 ## Codex
@@ -64,7 +64,7 @@ Skill file:
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.agents\skills\task-manager-tm"
-Copy-Item "$env:LOCALAPPDATA\Programs\TaskManagerTm\agent\SKILL.md" "$env:USERPROFILE\.agents\skills\task-manager-tm\"
+Copy-Item "$env:LOCALAPPDATA\Programs\TaskManagerTm\agent\en\SKILL.md" "$env:USERPROFILE\.agents\skills\task-manager-tm\"
 ```
 
 Since Codex CLI 0.176.0 the skill list gives only names by default. To let it pick the skill by its description, add the following to `%USERPROFILE%\.codex\config.toml` (if `[features]` already exists, add only the second line). Or just say "use the task-manager-tm skill".
@@ -92,7 +92,7 @@ For non-interactive runs such as `agy -p`, add `mcp(tm/*)` to `permissions.allow
 
 ## Other tools that support MCP
 
-Add a standard input/output (stdio) MCP server: name `tm`, command the full path of `tm-ai.exe`, argument `mcp`. For a tool that can run commands but not MCP, give it the text printed by `tm-ai.exe guide`.
+Add a standard input/output (stdio) MCP server: name `tm`, command the full path of `tm-ai.exe`, argument `mcp`. For a tool that can run commands but not MCP, give it the text printed by `tm-ai.exe guide --lang en` (the same as `agent\en\AGENT-GUIDE.md`).
 
 ## What it can do
 
@@ -116,6 +116,7 @@ Add a standard input/output (stdio) MCP server: name `tm`, command the full path
 
 ## Error codes
 
+<!-- errors -->
 | Code | Meaning and next step |
 |---|---|
 | `not_running` | Task Manager TM isn't open. Ask the user to open it. |
@@ -130,6 +131,7 @@ Add a standard input/output (stdio) MCP server: name `tm`, command the full path
 | `denied` | Windows didn't allow it (protected process or blocked by the system). |
 | `unsupported` | This item or this PC doesn't support it. |
 | `failed` | Another failure; see the message. |
+<!-- /errors -->
 
 If the user hasn't allowed a kind of action, the reply is not an error: the job `status` is `not_allowed` and the message says where to turn it on.
 

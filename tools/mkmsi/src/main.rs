@@ -161,7 +161,7 @@ fn write_list(args: &Args) -> Result<(), Box<dyn Error>> {
     }
     text.push_str("\r\n安裝包裡的 AI 工具說明（agent 資料夾）\r\n");
     for name in document_names(&agent_dir) {
-        let listed = format!("agent\\{name}");
+        let listed = format!("agent\\{}", name.replace('/', "\\"));
         entry(&mut text, &listed, None, &read(&agent_dir.join(name))?);
     }
     text.push_str("\r\n安裝包裡的使用者說明（docs 資料夾）\r\n");

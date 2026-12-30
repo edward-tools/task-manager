@@ -2,7 +2,7 @@
 //! 用 `t!(區::名稱(參數…))` 取字，少寫任何一邊就編譯不過。
 //! 加語言：多一個資料夾、[`Lang`] 多一項、`t!` 多一行。
 //!
-//! 預設是繁體中文：沒呼叫過 [`set`] 的行程（例如 `tm-ai.exe`）照原本的中文。
+//! 預設是繁體中文：沒呼叫過 [`set`] 的行程照中文。
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -15,7 +15,8 @@ pub mod en;
 pub mod zh;
 
 /// 實際顯示的語言。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Lang {
     #[default]
     Zh,
@@ -86,7 +87,7 @@ pub fn pin_opt(lang: Option<Lang>) -> Pin {
     Pin(PINNED.replace(lang))
 }
 
-/// 只讓目前這個執行緒用某個語言，放掉就還原。給 AI 的回覆固定中文、測試用。
+/// 只讓目前這個執行緒用某個語言，放掉就還原。回某一個 AI 要求、測試用。
 #[must_use]
 pub fn pin(lang: Lang) -> Pin {
     Pin(PINNED.replace(Some(lang)))
