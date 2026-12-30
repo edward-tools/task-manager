@@ -7,17 +7,20 @@ pub mod admin;
 mod app_history;
 pub mod appearance;
 mod background;
+mod battery;
 mod classify;
 mod clock;
 mod cpu_history;
 mod device_sample;
 mod disk;
+pub mod eco_keeper;
 mod files;
 mod gpu;
 mod icons;
 mod net;
 mod nt;
 mod occupancy;
+mod origin;
 mod pdh;
 mod ports;
 pub mod power_log;
@@ -54,6 +57,11 @@ use crate::track::{Totals, Track, reading};
 const SERVICES_MS: u64 = 5_000;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 查過簽章的結果。
+type Signed = (Signature, Option<Text>);
+/// 路徑、大小、修改時間：檔案換掉就重驗。
+type SignedFile = (String, u64, u64);
+
 /// 一個程式查過一次的東西與差值狀態。
 struct Tracked {
     info: Arc<ProcessInfo>,
@@ -65,7 +73,8 @@ struct Tracked {
     metadata_ready: bool,
     denied: bool,
     file_ready: bool,
-    signer_ready: bool,
+    signature_ready: bool,
+    signed_file: Option<SignedFile>,
     sid: Option<String>,
     remote: bool,
     /// 圖示從哪裡拿。
@@ -90,8 +99,9 @@ pub struct WinSource {
     tracked: HashMap<ProcessKey, Tracked>,
     properties: Worker<(ProcessKey, Arc<ProcessInfo>), (ProcessKey, process::Properties)>,
     files: Cache<String, files::FileInfo>,
-    signers: Cache<String, Option<Text>>,
+    signatures: Cache<SignedFile, Signed>,
     icons: icons::Icons,
+    battery: battery::Battery,
     accounts: Cache<String, Text>,
     devices: query::Devices,
     /// 效能計數器；第一次載入要半秒，在背景做。
@@ -242,8 +252,14 @@ impl WinSource {
                 move |(key, info)| (key, process::properties(key, info, &mut devices))
             }),
             files: Cache::new(|| |path: &String| files::properties(path)),
-            signers: Cache::new(|| |path: &String| files::signer(path).map(Text::from)),
+            signatures: Cache::new(|| {
+                |(path, ..): &SignedFile| {
+                    let (state, name) = files::signature(path);
+                    (state, name.map(Text::from))
+                }
+            }),
             icons: icons::Icons::new(),
+            battery: Default::default(),
             accounts: Cache::new(|| |sid: &String| query::account_name(sid)),
             devices: query::Devices::load(),
             perf: None,
@@ -315,7 +331,7 @@ impl WinSource {
             }
         }
         self.files.poll();
-        self.signers.poll();
+        self.signatures.poll();
         self.icons.poll();
         self.accounts.poll();
         for raw in self.list.raw.iter().rev().filter(|r| r.pid != 0) {
@@ -333,7 +349,8 @@ impl WinSource {
                 metadata_ready: false,
                 denied: false,
                 file_ready: false,
-                signer_ready: false,
+                signature_ready: false,
+                signed_file: None,
                 sid: None,
                 remote: false,
                 icon: icons::Source::default(),
@@ -353,7 +370,12 @@ impl WinSource {
             .filter_map(|t| t.icon.path.clone())
             .collect();
         self.files.retain(&used);
-        self.signers.retain(&used);
+        let signed = self
+            .tracked
+            .values()
+            .filter_map(|t| t.signed_file.clone())
+            .collect();
+        self.signatures.retain(&signed);
         let sids = self
             .tracked
             .values()
@@ -614,15 +636,33 @@ impl WinSource {
                     info.publisher = reading(file.company.as_deref().map(Text::from));
                     info.traits.os_context = reading(file.os_context.map(Text::from));
                     tracked.file_ready = true;
-                    tracked.signer_ready = file.company.is_some();
                 }
-                if tracked.file_ready
-                    && !tracked.signer_ready
-                    && let Some(path) = &tracked.icon.path
-                    && let Some(signer) = self.signers.get(path, tracked.remote)
-                {
-                    Arc::make_mut(&mut tracked.info).publisher = reading(signer.clone());
-                    tracked.signer_ready = true;
+                if tracked.file_ready && !tracked.signature_ready {
+                    if tracked.signed_file.is_none()
+                        && let Some(path) = &tracked.icon.path
+                    {
+                        // 網路上的不問大小時間（可能卡住），反正也不檢查。
+                        let (size, modified) = if tracked.remote {
+                            (0, 0)
+                        } else {
+                            files::stamp(path)
+                        };
+                        tracked.signed_file = Some((path.clone(), size, modified));
+                    }
+                    if let Some(file) = &tracked.signed_file
+                        && let Some((state, signer)) = self.signatures.get(file, tracked.remote)
+                    {
+                        let info = Arc::make_mut(&mut tracked.info);
+                        info.signature = Reading::Value(*state);
+                        // 驗證過的簽署者比版本資訊自己寫的可信。
+                        if let Some(signer) = signer {
+                            info.publisher = Reading::Value(signer.clone());
+                        }
+                        tracked.signature_ready = true;
+                    }
+                }
+                if tracked.icon.path.is_none() && tracked.info.signature.get().is_none() {
+                    Arc::make_mut(&mut tracked.info).signature = Reading::Unsupported;
                 }
                 if let Some(sid) = &tracked.sid
                     && let Some(name) = self.accounts.get(sid, false)
@@ -804,6 +844,7 @@ impl WinSource {
                 networks,
                 gpus: graphics.gpus.clone(),
                 npus: graphics.npus.clone(),
+                battery: self.battery.sample(),
             }),
             hardware: self.hardware.clone(),
             restarted,

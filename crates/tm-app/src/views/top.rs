@@ -62,6 +62,8 @@ pub(super) fn ranked_by(device: Device) -> Field {
         Device::Network(_) => Field::Network,
         Device::Gpu(_) => Field::Gpu,
         Device::Npu(_) => Field::Npu,
+        // 沒有「每個程式耗多少電」的即時數字，用 CPU 排。
+        Device::Battery => Field::Cpu,
     }
 }
 

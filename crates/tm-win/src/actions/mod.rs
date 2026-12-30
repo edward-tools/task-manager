@@ -21,10 +21,12 @@ use std::time::{Duration, Instant};
 
 use tm_core::action::*;
 use tm_core::admin::*;
+use tm_core::origin::{OriginFacts, OriginQuery, ServiceEvent};
 use tm_core::{Priority, ProcessKey};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY};
 
 use crate::admin::AdminClient;
+use crate::eco_keeper::EcoKeeper;
 use platform::{Open, Platform, WindowsPlatform};
 use proc::Result;
 use state::SharedState;
@@ -37,6 +39,8 @@ struct Inner {
     /// 套用效率模式前的優先順序。
     original: Mutex<HashMap<ProcessKey, Priority>>,
     elevated: bool,
+    /// 背景效率模式；清單第一次有東西才開執行緒。
+    keeper: Mutex<Option<EcoKeeper>>,
 }
 
 /// 自己啟動 `tm-dump.exe` 的方式。
@@ -116,6 +120,7 @@ impl WinActions {
             state,
             dumper: LocalDumper::new(dumper, elevated),
             original: Mutex::new(HashMap::new()),
+            keeper: Mutex::new(None),
             elevated,
         }))
     }
@@ -192,6 +197,13 @@ impl Inner {
         }
     }
 
+    /// 使用者（或 AI 經使用者的連線）自己改了：背景效率模式不要改回去。
+    fn leave_alone(&self, key: ProcessKey) {
+        if let Some(keeper) = &*self.keeper.lock().unwrap_or_else(PoisonError::into_inner) {
+            keeper.leave(key);
+        }
+    }
+
     fn efficiency(&self, key: ProcessKey, on: bool, submitted: Instant) -> Result<Done> {
         let original = || self.original.lock().unwrap_or_else(PoisonError::into_inner);
         let restore = if on {
@@ -259,6 +271,7 @@ impl Inner {
             Action::Restart { key } => self.restart(key, submitted),
             Action::Window { key, op } => self.process(key, ProcessOp::Window(op), submitted),
             Action::SetPriority { key, priority } => {
+                self.leave_alone(key);
                 let done = self.process(key, ProcessOp::Priority(priority), submitted)?;
                 // 手動改過優先順序，之後關效率模式不要蓋掉它。
                 self.original
@@ -270,7 +283,10 @@ impl Inner {
             Action::SetAffinity { key, affinity } => {
                 self.process(key, ProcessOp::Affinity(affinity), submitted)
             }
-            Action::SetEfficiency { key, on } => self.efficiency(key, on, submitted),
+            Action::SetEfficiency { key, on } => {
+                self.leave_alone(key);
+                self.efficiency(key, on, submitted)
+            }
             Action::SetUacVirtualization { key, on } => {
                 self.process(key, ProcessOp::UacVirtualization(on), submitted)
             }
@@ -497,6 +513,36 @@ impl Actions for WinActions {
                 _ => Err(ActionError::Failed("回應不對".to_owned())),
             }
         })
+    }
+
+    fn origin(&self, query: OriginQuery) -> Pending<OriginFacts> {
+        self.spawn(move |_, _| Ok(crate::origin::facts(&query)))
+    }
+
+    fn service_events(&self, name: &str, display: &str) -> Pending<Option<Vec<ServiceEvent>>> {
+        let (name, display) = (name.to_owned(), display.to_owned());
+        self.spawn(move |_, _| Ok(crate::origin::service_events(&name, &display)))
+    }
+
+    fn keep_efficient(&self, programs: &[String], battery_only: bool) {
+        let mut keeper = self.0.keeper.lock().unwrap_or_else(PoisonError::into_inner);
+        if keeper.is_none() && programs.is_empty() {
+            return;
+        }
+        keeper
+            .get_or_insert_with(EcoKeeper::start)
+            .set(programs, battery_only);
+    }
+
+    fn release_efficient(&self) {
+        // 拿出來再停：停的時候要等執行緒。
+        let keeper = self
+            .0
+            .keeper
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(keeper);
     }
 
     fn elevated_status(&self) -> ElevatedStatus {

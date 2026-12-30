@@ -531,6 +531,12 @@ pub fn set_efficiency(key: ProcessKey, on: bool, restore: Priority) -> Result<Do
     Ok(Done::Ok)
 }
 
+/// EcoQoS 開著（不管優先順序）。
+pub fn eco_on(key: ProcessKey) -> Result<bool> {
+    let handle = open_checked(key, PROCESS_ACCESS_RIGHTS(0))?;
+    Ok(eco(handle.0))
+}
+
 pub fn efficiency_on(key: ProcessKey) -> Result<bool> {
     let handle = open_checked(key, PROCESS_ACCESS_RIGHTS(0))?;
     Ok(eco(handle.0) && read_priority(handle.0)? == Priority::Low)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "target" / "tmp" / "patched-src"
-MANUAL_VERSION = "1.1.1"
+MANUAL_VERSION = "1.1.2"
 
 
 def patch(path, old, new):
@@ -54,6 +54,15 @@ def main():
           "let memory_percent = self.memory.next(&mut self.random);\n"
           "        let memory_percent = if std::env::var_os(\"TM_SHOT_FULL_MEMORY\").is_some() {\n"
           "            94.0\n        } else {\n            memory_percent\n        };")
+    # 電池：示範資料只有放電。最後一分鐘裡放一段充電，圖上兩種顏色都看得到；拍的時候是放電。
+    patch(demo, "let left = 72.0 - (self.ticks % 600) as f32 / 60.0;",
+          "let charging = (1755..1785).contains(&self.ticks);\n"
+          "        let left = 71.5 - self.ticks.saturating_sub(1785) as f32 / 60.0;")
+    patch(demo, "flag: 1,", "flag: if charging { 9 } else { 1 },")
+    patch(demo, "ac_line: 0,", "ac_line: u8::from(charging),")
+    patch(demo, "rate: -(drain as i32),",
+          "rate: if charging {\n                    drain as i32 * 2\n                } else {\n"
+          "                    -(drain as i32)\n                },")
     views = SRC / "crates" / "tm-app" / "src" / "views"
     patch(views / "mod.rs",
           """program_dir: std::env::current_exe()

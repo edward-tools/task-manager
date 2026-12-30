@@ -19,6 +19,7 @@ use tm_core::curves::{Curves, Who};
 use tm_core::daylog::{self, Minute, Program};
 use tm_core::history::History;
 use tm_core::rate::MAX_GAP_MS;
+use tm_core::redact::redact;
 use tm_core::search::Query;
 use tm_core::source::Readings;
 use tm_core::timeline::live_record;
@@ -254,6 +255,10 @@ pub struct Service {
     stopped: AtomicBool,
     action_wait: Duration,
     confirm_wait: Duration,
+    /// 「AI 要改東西時先問我」。
+    ask_first: AtomicBool,
+    /// 開關的另一個來源（共用的設定檔）；每個改東西的要求當下問一次。
+    ask_first_also: Mutex<Option<Box<dyn Fn() -> bool + Send>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -420,6 +425,22 @@ fn process_row(p: &Process) -> Row {
     row
 }
 
+fn signature_name(signature: tm_core::Signature) -> String {
+    match signature {
+        tm_core::Signature::Verified => "verified",
+        tm_core::Signature::Unsigned => "unsigned",
+        tm_core::Signature::Invalid => "invalid",
+        tm_core::Signature::Unreadable => "unreadable",
+        tm_core::Signature::NotCheckedNetwork => "not_checked_network_location",
+    }
+    .to_owned()
+}
+
+/// 命令列給 AI 之前遮掉看得出是密碼的值。
+fn redacted(command: &Reading<tm_core::Text>) -> Reading<tm_core::Text> {
+    command.clone().map(|c| redact(&c).into())
+}
+
 /// 排序：拿不到的排最後。
 fn sort(list: &mut [&Process], by: &str) {
     let value = |p: &Process| -> Option<f64> {
@@ -557,7 +578,24 @@ impl Service {
             stopped: AtomicBool::new(false),
             action_wait,
             confirm_wait,
+            ask_first: AtomicBool::new(false),
+            ask_first_also: Mutex::default(),
         }
+    }
+
+    /// 打開後每個會改東西的要求都要使用者在視窗按確認。
+    pub fn set_ask_first(&self, ask: bool) {
+        self.ask_first.store(ask, Ordering::SeqCst);
+    }
+
+    /// 另一個視窗剛打開開關時，這個視窗還沒跟上：動手前直接問設定檔，任一邊開著就問。
+    pub fn also_ask_first(&self, check: impl Fn() -> bool + Send + 'static) {
+        *lock(&self.ask_first_also) = Some(Box::new(check));
+    }
+
+    fn asks_first(&self) -> bool {
+        self.ask_first.load(Ordering::SeqCst)
+            || lock(&self.ask_first_also).as_ref().is_some_and(|f| f())
     }
 
     /// 主程式開管道時與每次取樣叫一次：給它手上最近 30 分鐘的紀錄。
@@ -696,7 +734,17 @@ impl Service {
         let mut list: Vec<&Process> = snapshot
             .processes
             .iter()
-            .filter(|p| real(p) && query.matches(p))
+            .filter(|p| {
+                if !real(p) {
+                    return false;
+                }
+                // 只有真的在找東西時才需要遮命令列。
+                if query.is_empty() {
+                    return true;
+                }
+                let command = p.info.command_line.get().map(|c| redact(c));
+                query.matches_with(p, command.as_deref())
+            })
             .collect();
         sort(&mut list, word(args, "sort").unwrap_or("cpu"));
         let mut out = page("processes", &list, args, 30, 200, |p| process_row(p).done());
@@ -715,10 +763,11 @@ impl Service {
             Some(parent) => row.set("parent_pid", parent),
             None => row.set("parent_pid", Value::Null),
         };
-        row.text("publisher", &info.publisher)
+        row.read("signature", &info.signature.map(signature_name))
+            .text("publisher", &info.publisher)
             .text("description", &info.description)
             .text("path", &info.path)
-            .text("command_line", &info.command_line)
+            .text("command_line", &redacted(&info.command_line))
             .text("user", &info.user)
             .text("architecture", &info.architecture)
             .read("elevated", &info.traits.elevated)
@@ -750,6 +799,7 @@ impl Service {
                     .collect::<Vec<_>>(),
             );
         let mut out = json!({"process": row.done(), "at_unix_ms": snapshot.at_ms});
+        out["origin"] = self.origin(&snapshot, p);
         let shared = lock(&self.curves).clone();
         let since = snapshot.at_ms.saturating_sub(tm_core::history::SPAN_MS);
         let curve = lock(&shared).thinned(&Who::of(p), since, CURVE_POINTS);
@@ -773,6 +823,41 @@ impl Service {
             out["curve"] = points.into();
         }
         Ok(out)
+    }
+
+    /// 「這是怎麼啟動的」：上層程式，和比對路徑找到的啟動項目、排程工作、當掉紀錄。
+    fn origin(&self, snapshot: &Snapshot, p: &Process) -> Value {
+        let mut pending = self.actions.origin(tm_core::origin::OriginQuery {
+            image: p.info.image.to_string(),
+            path: p.info.path.get().map(ToString::to_string),
+            // 留一點時間讓結果回得來。
+            limit: Some(HARDWARE_WAIT * 3 / 4),
+        });
+        let facts = pending
+            .wait_timeout(HARDWARE_WAIT)
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        json!({
+            "parents": tm_core::origin::parents(&snapshot.processes, p.key),
+            "startup_matched_by_path": facts.startup,
+            "scheduled_tasks_matched_by_path": facts.tasks,
+            "crashes_last_30_days": facts.crashes,
+            "may_be_incomplete_no_permission": facts.partial,
+            "not_finished_in_time": facts.late,
+        })
+    }
+
+    fn battery(battery: &tm_core::battery::BatterySample) -> Value {
+        let mut row = Row::default();
+        row.read("percent", &battery.percent)
+            .read("plugged_in", &battery.plugged)
+            .set("charging", battery.charging)
+            .read("watts", &battery.watts)
+            .read("remaining_seconds", &battery.remaining_seconds)
+            .read("designed_capacity_mwh", &battery.designed_mwh)
+            .read("full_charge_capacity_mwh", &battery.full_mwh)
+            .read("cycle_count", &battery.cycles);
+        row.done()
     }
 
     fn performance(&self) -> Reply {
@@ -923,6 +1008,7 @@ impl Service {
             "networks": networks,
             "gpus": perf.gpus.iter().map(accelerator).collect::<Vec<_>>(),
             "npus": perf.npus.iter().map(accelerator).collect::<Vec<_>>(),
+            "battery": perf.battery.as_ref().map(Self::battery),
         }))
     }
 
@@ -1186,7 +1272,25 @@ impl Service {
                 _ => true,
             })
             .collect();
-        Ok(page("services", &found, args, 50, 500, |s| service_value(s)).into())
+        // 只找到一個時附上它最近的停止與當掉。
+        let events = match found[..] {
+            [only] => self
+                .actions
+                .service_events(&only.name, &only.description)
+                .wait_timeout(HARDWARE_WAIT)
+                .and_then(Result::ok)
+                .flatten(),
+            _ => None,
+        };
+        let mut out: Value = page("services", &found, args, 50, 500, |s| service_value(s)).into();
+        if let Some(events) = events {
+            out["events_last_30_days"] = events
+                .iter()
+                .map(|e| json!({"at": e.at, "what": e.what}))
+                .collect::<Vec<_>>()
+                .into();
+        }
+        Ok(out)
     }
 
     fn startup_items(&self) -> Result<Vec<StartupItem>, Answer> {
@@ -1201,9 +1305,12 @@ impl Service {
             .iter()
             .filter(|item| {
                 let publisher = item.publisher.get().map_or("", |p| p);
-                let command = item.command_line.get().map_or("", |c| c);
+                let command = item
+                    .command_line
+                    .get()
+                    .map_or_else(String::new, |c| redact(c));
                 let entry = item.source.entry_name();
-                query.matches_texts(&[&item.name, publisher, command, entry])
+                query.matches_texts(&[&item.name, publisher, &command, entry])
             })
             .collect();
         Ok(page("items", &found, args, 50, 500, |item| {
@@ -1213,8 +1320,9 @@ impl Service {
                 .set("enabled", item.enabled)
                 .set("kind", item.kind.to_string())
                 .set("running", item.running)
+                .read("signature", &item.signature.map(signature_name))
                 .text("publisher", &item.publisher)
-                .text("command_line", &item.command_line)
+                .text("command_line", &redacted(&item.command_line))
                 .read(
                     "impact",
                     &item.impact.map(|i| {
@@ -1340,6 +1448,15 @@ impl Service {
         }
         jobs.next += 1;
         let id = jobs.next;
+        // 本來就要確認的照原本的問法，不問第二次。
+        let confirm = confirm.or_else(|| {
+            self.asks_first().then(|| tm_core::action::Warning {
+                title: format!("AI 要求：{what}？"),
+                body: "設定裡打開了「AI 要改東西時先問我」。按取消就什麼都不做。".into(),
+                confirm: "允許",
+                default_cancel: true,
+            })
+        });
         let state = match &confirm {
             Some(_) => JobState::Confirm(Instant::now()),
             None => JobState::Running(self.actions.perform(action.clone())),

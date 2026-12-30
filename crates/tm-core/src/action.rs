@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Priority, ProcessInfo, ProcessKey, StartupSource};
+use crate::origin::{OriginFacts, OriginQuery, ServiceEvent};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionError {
@@ -439,8 +440,20 @@ pub trait Actions: Send + Sync {
     fn tree(&self, key: ProcessKey) -> Pending<Vec<TreeMember>>;
     fn affinity(&self, key: ProcessKey) -> Pending<AffinityInfo>;
     fn wait_chain(&self, key: ProcessKey) -> Pending<Vec<WaitThread>>;
+    /// 「這是怎麼啟動的」要系統查的部分（只讀）。
+    fn origin(&self, _: OriginQuery) -> Pending<OriginFacts> {
+        Pending::ready(Err(ActionError::Failed("不支援".to_owned())))
+    }
+    /// 這個服務最近的停止與當掉；`None`＝事件記錄讀不到。
+    fn service_events(&self, _name: &str, _display: &str) -> Pending<Option<Vec<ServiceEvent>>> {
+        Pending::ready(Err(ActionError::Failed("不支援".to_owned())))
+    }
     /// 誰讓電腦不能睡眠：`powercfg /requests` 的輸出（需要系統管理員）。
     fn power_requests(&self) -> Pending<String>;
+    /// 「在背景時一律使用效率模式」的清單（執行檔完整路徑）。開著 TM 才有效。
+    fn keep_efficient(&self, _programs: &[String], _battery_only: bool) {}
+    /// TM 要結束了：背景效率模式自己開過的全部還原。
+    fn release_efficient(&self) {}
     fn elevated_status(&self) -> ElevatedStatus;
     /// 有沒有登記偵錯工具（沒有就停用「偵錯」）。
     fn debugger_available(&self) -> bool;
@@ -475,7 +488,11 @@ const CRITICAL: [&str; 12] = [
 
 /// 系統關鍵程式（結束它可能讓系統不穩或關機）。
 pub fn is_system_critical(info: &ProcessInfo) -> bool {
-    let image = info.image.to_ascii_lowercase();
+    is_critical_image(&info.image)
+}
+
+pub fn is_critical_image(image: &str) -> bool {
+    let image = image.to_ascii_lowercase();
     CRITICAL.contains(&image.as_str())
 }
 
@@ -594,6 +611,7 @@ mod tests {
             category: crate::Category::Background,
             parent_pid: None,
             publisher: Reading::Unsupported,
+            signature: Reading::Unsupported,
             description: Reading::Unsupported,
             path: Reading::Unsupported,
             command_line: Reading::Unsupported,

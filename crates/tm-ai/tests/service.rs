@@ -356,6 +356,86 @@ fn switched_off_means_nothing_works() {
 }
 
 #[test]
+fn ask_first_holds_every_change_until_the_user_agrees_once() {
+    let (_, fake, events, service) = setup();
+    service.set_ask_first(true);
+    let changes = [
+        ("end_process", json!({"pid": 100, "created_filetime": "11"})),
+        (
+            "set_priority",
+            json!({"pid": 100, "created_filetime": "11", "priority": "high"}),
+        ),
+        ("service_control", json!({"name": "spooler", "op": "stop"})),
+        (
+            "startup_set",
+            json!({"source": startup_source().key(), "name": "範例", "enabled": false}),
+        ),
+    ];
+    let mut jobs = Vec::new();
+    for (tool, args) in changes {
+        let waiting = data(service.handle(&ask(tool, args.clone())));
+        assert_eq!(waiting["job"]["status"], "waiting_user", "{tool}");
+        jobs.push(waiting["job"]["id"].as_u64().unwrap());
+        // 同一件事再叫一次不多問。
+        assert_eq!(
+            data(service.handle(&ask(tool, args)))["job"]["id"],
+            waiting["job"]["id"]
+        );
+    }
+    // 本來就要確認的系統關鍵程式也只問一次。
+    let critical = data(end(&service, 300, "33"))["job"]["id"]
+        .as_u64()
+        .unwrap();
+    assert!(fake.performed().is_empty());
+    let asked = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| matches!(e, Event::Confirm { .. }))
+        .count();
+    assert_eq!(asked, 5);
+    service.answer(critical, false);
+    service.answer(jobs[1], false);
+    assert!(fake.performed().is_empty());
+    service.answer(jobs[0], true);
+    assert_eq!(fake.performed().len(), 1);
+}
+
+/// 另一個視窗剛打開開關、這個視窗還沒跟上：照設定檔問。
+#[test]
+fn the_shared_setting_is_read_right_before_acting() {
+    let (_, fake, _, service) = setup();
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let shared = on.clone();
+    service.also_ask_first(move || shared.load(std::sync::atomic::Ordering::SeqCst));
+    on.store(true, std::sync::atomic::Ordering::SeqCst);
+    let waiting = data(service.handle(&ask(
+        "service_control",
+        json!({"name": "spooler", "op": "stop"}),
+    )));
+    assert_eq!(waiting["job"]["status"], "waiting_user");
+    assert!(fake.performed().is_empty());
+}
+
+#[test]
+fn passwords_in_command_lines_are_masked_and_cannot_be_searched_for() {
+    let (world, _, _, service) = setup();
+    {
+        let mut world = world.lock().unwrap();
+        let mut info = (*world.processes[0].info).clone();
+        info.command_line = Reading::Value("busy.exe --password hunter2".into());
+        world.processes[0].info = Arc::new(info);
+    }
+    let one = data(service.handle(&ask("process", json!({"pid": 100}))));
+    assert_eq!(one["process"]["command_line"], "busy.exe --password ***");
+    let found = |filter: &str| {
+        data(service.handle(&ask("processes", json!({"filter": filter}))))["total"].clone()
+    };
+    assert_eq!(found("--password"), 1);
+    assert_eq!(found("hunter2"), 0);
+}
+
+#[test]
 fn startup_is_found_by_entry_name_and_says_how_to_read_the_impact() {
     let (_, _, _, service) = setup();
     let list = |filter: &str| data(service.handle(&ask("startup", json!({"filter": filter}))));

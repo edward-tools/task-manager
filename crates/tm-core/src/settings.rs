@@ -133,6 +133,12 @@ pub struct Settings {
     pub confirm_end: bool,
     /// 「AI 連線」：打開後 AI 工具（`tm-ai.exe`）才能用。預設關。
     pub ai_connection: bool,
+    /// AI 要改東西時一律先在畫面上問。預設關。
+    pub ai_ask_first: bool,
+    /// 在背景時一律使用效率模式的程式（執行檔完整路徑）。
+    pub background_efficiency: Vec<String>,
+    /// 上面那個只在用電池時做。
+    pub background_efficiency_battery_only: bool,
     /// 超過門檻提醒。預設關。
     pub alerts: AlertSettings,
     /// 系統匣圖示只在視窗藏起來時顯示（預設跟內建一樣：開著就顯示）。
@@ -229,6 +235,15 @@ impl Store {
     /// 只看內容、不改任何檔案；讀不到或讀不懂是 `None`。
     pub fn peek(&self) -> Option<Settings> {
         self.parse_file(&fs::read(self.file()).ok()?).ok()
+    }
+
+    /// 別的視窗有沒有打開「AI 要改東西時先問我」。沒有設定檔就沒有；
+    /// 有檔案卻讀不出來時當作有。
+    pub fn asks_first(&self) -> bool {
+        match self.peek() {
+            Some(settings) => settings.ai_ask_first,
+            None => self.file().try_exists().unwrap_or(true),
+        }
     }
 
     /// 舊版會把整份設定檔改寫成它認得的欄位，所以新欄位另外存一份在它不碰的檔案；
@@ -346,8 +361,11 @@ impl Store {
 /// 新欄位的另一份（見 [`Store::parse_file`]）。
 const EXTRA_FILE: &str = "settings-new.json";
 
-/// 1.1.1 加的欄位：(上一層, 欄位)。
-const ADDED: [(&str, &str); 5] = [
+/// 1.1 之後加的欄位：(上一層, 欄位)。
+const ADDED: [(&str, &str); 8] = [
+    ("", "ai_ask_first"),
+    ("", "background_efficiency"),
+    ("", "background_efficiency_battery_only"),
     ("", "tray_icon"),
     ("", "pinned"),
     ("alerts", "ignored"),
@@ -456,6 +474,23 @@ mod tests {
             "disk_free_bytes":null,"for_seconds":60},"tray_only_when_hidden":false,
             "hotkey":null,"mini":{"place":null,"graph_place":null,"unpinned":true,"hidden":[]}}"#;
         fs::write(store.file(), old).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_settings_file_counts_as_ask_first() {
+        let folder = folder("settings-ask-first");
+        let store = Store::new(&folder);
+        // 沒有檔案：照視窗自己的設定。
+        assert!(!store.asks_first());
+        // 有東西在那裡但讀不出來（這裡用同名資料夾代替）。
+        fs::create_dir_all(store.file()).unwrap();
+        assert!(store.asks_first());
+        fs::remove_dir(store.file()).unwrap();
+        fs::write(store.file(), b"{").unwrap();
+        assert!(store.asks_first());
+        fs::write(store.file(), br#"{"ai_ask_first":false}"#).unwrap();
+        assert!(!store.asks_first());
+        let _ = fs::remove_dir_all(folder);
     }
 
     #[test]

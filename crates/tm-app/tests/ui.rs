@@ -2356,7 +2356,7 @@ fn history_shows_recorded_cpu_time_without_any_network_record(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn resetting_settings_asks_first(cx: &mut TestAppContext) {
     // 「重設設定」在設定頁最下面，視窗開高一點才點得到。
-    let tall = size(px(1280.), px(2400.));
+    let tall = size(px(1280.), px(2800.));
     let mut app = open_sized(cx, Page::Settings, None, Some(tall));
     let main = app.main.clone();
     app.cx
@@ -3309,7 +3309,7 @@ fn clipboard(app: &mut App) -> String {
 
 #[gpui_kit::test]
 fn settings_shows_a_command_to_paste_into_the_ai_tool(cx: &mut TestAppContext) {
-    let tall = size(px(1280.), px(2400.));
+    let tall = size(px(1280.), px(2800.));
     let mut app = open_sized(cx, Page::Settings, None, Some(tall));
     app.click("ai-copy");
     let text = clipboard(&mut app);
@@ -3323,7 +3323,7 @@ fn settings_shows_a_command_to_paste_into_the_ai_tool(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn settings_opens_the_manual_and_copies_the_version(cx: &mut TestAppContext) {
-    let tall = size(px(1280.), px(2400.));
+    let tall = size(px(1280.), px(2800.));
     let mut app = open_sized(cx, Page::Settings, None, Some(tall));
     let program = config("about");
     let main = app.main.clone();
@@ -3668,6 +3668,7 @@ fn disk_cards_follow_the_disk_and_one_card_always_stays(cx: &mut TestAppContext)
         Arc::make_mut(&mut s.perf).networks.clear();
         Arc::make_mut(&mut s.perf).gpus.clear();
         Arc::make_mut(&mut s.perf).npus.clear();
+        Arc::make_mut(&mut s.perf).battery = None;
     });
     assert!(app.exists(("device", 0usize)));
     assert!(app.read(|m, _| m.perf.device == Device::Cpu));

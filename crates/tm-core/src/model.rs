@@ -123,7 +123,10 @@ pub struct ProcessInfo {
     pub category: Category,
     /// Windows 只給父 PID；是不是同一個父程式由 `rows` 用建立時間核對。
     pub parent_pid: Option<u32>,
+    /// 簽章驗證通過時是簽署者，不然是版本資訊自己寫的公司名（可以亂寫）。
     pub publisher: Reading<Text>,
+    /// 數位簽章；背景查，還沒查到是 `Loading`。
+    pub signature: Reading<Signature>,
     pub description: Reading<Text>,
     pub path: Reading<Text>,
     pub command_line: Reading<Text>,
@@ -133,6 +136,32 @@ pub struct ProcessInfo {
     /// 「詳細資料」多出來、不太會變的欄位。
     pub traits: Traits,
     pub icon: Reading<Arc<IconImage>>,
+}
+
+/// 執行檔的數位簽章驗證結果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signature {
+    /// 內嵌或型錄簽章通過驗證。
+    Verified,
+    Unsigned,
+    /// 有簽章但驗不過（檔案被改過、憑證不受信任或已撤銷）。
+    Invalid,
+    /// 讀不到檔案或算不出雜湊，不下結論。
+    Unreadable,
+    /// 檔案在網路位置，不檢查。
+    NotCheckedNetwork,
+}
+
+impl Signature {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Verified => "已驗證",
+            Self::Unsigned => "未簽章",
+            Self::Invalid => "驗證失敗",
+            Self::Unreadable => "讀不到",
+            Self::NotCheckedNetwork => "沒有檢查（在網路位置）",
+        }
+    }
 }
 
 impl ProcessInfo {
@@ -482,6 +511,8 @@ pub struct PerfSample {
     pub networks: Vec<NetworkSample>,
     pub gpus: Vec<AcceleratorSample>,
     pub npus: Vec<AcceleratorSample>,
+    /// `None`＝沒有電池，畫面上完全不出現。
+    pub battery: Option<crate::battery::BatterySample>,
 }
 
 /// 一次取到的全部即時資料。
@@ -610,6 +641,7 @@ pub struct StartupItem {
     pub name: Text,
 
     pub publisher: Reading<Text>,
+    pub signature: Reading<Signature>,
     pub enabled: bool,
     pub impact: Reading<StartupImpact>,
     pub source: StartupSource,

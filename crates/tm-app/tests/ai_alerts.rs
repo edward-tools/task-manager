@@ -412,8 +412,8 @@ fn switching_off_in_another_window_switches_this_one_off(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn the_new_switches_work_from_the_keyboard(cx: &mut TestAppContext) {
     let mut app = open(cx, Page::Settings);
-    // 往回走：說明與關於四個按鈕、複製指令、開啟說明、AI 開關、提醒開關。
-    for _ in 0..7 {
+    // 往回走：說明與關於四個按鈕、複製指令、開啟說明、「先問我」開關、AI 開關、提醒開關。
+    for _ in 0..8 {
         app.press("shift-tab");
     }
     app.press("space");

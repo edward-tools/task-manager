@@ -46,6 +46,7 @@ pub enum AiState {
 pub struct Companion {
     /// 示範資料或不存設定時是 `None`：什麼都不記、也不開管道。
     history_dir: Option<PathBuf>,
+    config_dir: Option<PathBuf>,
     recorder: Option<Recorder>,
     actions: Arc<dyn Actions>,
     /// 畫面那套取樣；接上之前不開管道。
@@ -62,6 +63,7 @@ pub struct Companion {
     problem: Option<String>,
     /// 單一程式的曲線。畫面記、AI 服務讀，同一份。
     pub curves: Arc<Mutex<Curves>>,
+    ask_first: bool,
 }
 
 impl Companion {
@@ -75,6 +77,7 @@ impl Companion {
         Self {
             recorder: history_dir.clone().filter(|_| !demo).map(Recorder::new),
             history_dir,
+            config_dir: config_dir.map(Path::to_path_buf),
             actions,
             feed: None,
             server: None,
@@ -85,6 +88,7 @@ impl Companion {
             pipe,
             problem: None,
             curves: Arc::default(),
+            ask_first: false,
         }
     }
 
@@ -131,6 +135,11 @@ impl Companion {
         });
         service.publish(history);
         service.share_curves(self.curves.clone());
+        service.set_ask_first(self.ask_first);
+        if let Some(dir) = &self.config_dir {
+            let store = tm_core::settings::Store::new(dir);
+            service.also_ask_first(move || store.asks_first());
+        }
         match Server::start(Arc::new(service), self.pipe.as_deref()) {
             Ok(Some(server)) => {
                 self.server = Some(server);
@@ -202,6 +211,14 @@ impl Companion {
 
     /// `history`：已經放進這一筆的最近 30 分鐘；`recording`：這個視窗是不是跨日歷史的
     /// 記錄者；`ai`：「AI 連線」開著。
+    /// 「AI 要改東西時先問我」；開關或管道重開後都要再給一次。
+    pub fn set_ask_first(&mut self, ask: bool) {
+        self.ask_first = ask;
+        if let Some(server) = &self.server {
+            server.service().set_ask_first(ask);
+        }
+    }
+
     pub fn publish(&mut self, snapshot: &Snapshot, history: &History, recording: bool, ai: bool) {
         if let Some(recorder) = &mut self.recorder {
             recorder.push(snapshot, recording);

@@ -206,6 +206,13 @@ impl Main {
                     Some(100.),
                     percent_text,
                 ),
+                Device::Battery => (
+                    "電池",
+                    "跨日紀錄沒有記電池；請看 60 秒或 30 分鐘。",
+                    Vec::new(),
+                    Some(100.),
+                    percent_text,
+                ),
                 Device::Npu(_) => (
                     "NPU",
                     "跨日紀錄沒有記 NPU；請看 60 秒或 30 分鐘。",

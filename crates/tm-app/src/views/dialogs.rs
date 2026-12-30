@@ -49,6 +49,8 @@ pub enum Form {
         estimate: Arc<AtomicU64>,
         cancel: Arc<AtomicBool>,
     },
+    /// 幾行唯讀的字。
+    Lines(Vec<String>),
     WaitChain {
         /// 鏈結裡出現、現在還在的其他程序。
         others: Vec<(ProcessKey, String)>,
@@ -264,6 +266,83 @@ impl Main {
         .detach();
     }
 
+    /// 標題、說明，下面幾行字，可以整份複製。
+    fn lines_dialog(
+        &mut self,
+        title: &'static str,
+        about: String,
+        lines: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let copy = format!("{about}\n{}", lines.join("\n"));
+        let mut dialog = Dialog::new(title, about, "複製", Command::CopyText(copy.into()));
+        dialog.cancel = "關閉";
+        dialog.form = Some(Form::Lines(lines));
+        self.ask(dialog, window, cx);
+    }
+
+    pub(super) fn origin_dialog(
+        &mut self,
+        key: ProcessKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(process) = self.process(key) else {
+            return;
+        };
+        let about = format!("{}（PID {}）", process.info.display_name(), key.pid);
+        let services: Vec<String> = process
+            .services
+            .iter()
+            .map(|(name, display)| format!("{name}（{display}）"))
+            .collect();
+        let parents = tm_core::origin::parents(&self.snapshot.processes, key);
+        let pending = self.backend.origin(tm_core::origin::OriginQuery {
+            image: process.info.image.to_string(),
+            path: process.info.path.get().map(ToString::to_string),
+            limit: Some(std::time::Duration::from_secs(15)),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = pending.await;
+            let _ = this.update_in(cx, |main, window, cx| {
+                // 查不到的那幾段照實寫讀不到。
+                let facts = result.unwrap_or_default();
+                let lines = tm_core::origin::report(&parents, &services, &facts);
+                main.lines_dialog("這是怎麼啟動的", about, lines, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn service_events_dialog(
+        &mut self,
+        name: Text,
+        display: Text,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pending = self.backend.service_events(&name, &display);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = pending.await;
+            let _ = this.update_in(cx, |main, window, cx| {
+                let lines = match result {
+                    Ok(Some(events)) if events.is_empty() => {
+                        vec!["最近 30 天沒有停止、啟動失敗或當掉的紀錄。".to_owned()]
+                    }
+                    Ok(Some(events)) => events
+                        .iter()
+                        .map(|e| format!("{}　{}", e.at, e.what))
+                        .collect(),
+                    _ => vec!["事件記錄讀不到。".to_owned()],
+                };
+                let about = format!("{name}（{display}）\n有些電腦的 Windows 不記正常的停止。");
+                main.lines_dialog("最近停止或當掉的紀錄", about, lines, window, cx);
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn wait_chain_dialog(
         &mut self,
         key: ProcessKey,
@@ -439,7 +518,7 @@ impl Main {
                     self.request(vec![Action::SetAffinity { key, affinity }], window, cx);
                 }
             }
-            Form::Dump { .. } | Form::WaitChain { .. } => {}
+            Form::Dump { .. } | Form::WaitChain { .. } | Form::Lines(_) => {}
         }
     }
 
@@ -571,6 +650,17 @@ impl Main {
                             .child(format!("已寫入 {}", format::bytes(done))),
                     )
                     .into_any_element()
+            }
+            Form::Lines(lines) => {
+                let mut list = div().id("lines").flex().flex_col().text_size(px(SMALL));
+                for line in lines {
+                    list = list.child(
+                        div()
+                            .flex_shrink_0()
+                            .child(crate::ui::clean(line.clone(), false)),
+                    );
+                }
+                list.test_support().into_any_element()
             }
             Form::WaitChain { others, threads } => {
                 let mut list = div()

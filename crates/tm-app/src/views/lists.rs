@@ -267,6 +267,7 @@ fn specs(page: Page) -> &'static [Spec] {
         Page::Startup => &[
             ("name", "名稱", 240., false, true),
             ("publisher", "發行者", 180., false, true),
+            ("signature", "簽章", 90., false, false),
             ("state", "狀態", 90., false, true),
             ("impact", "啟動影響", 100., false, true),
             ("kind", "啟動類型", 100., false, false),
@@ -862,7 +863,13 @@ impl Main {
                     });
                     let cells = vec![
                         plain(s.name.to_string()),
-                        cell(&s.publisher, ToString::to_string),
+                        {
+                            let mut publisher = cell(&s.publisher, ToString::to_string);
+                            publisher.display.check =
+                                s.signature == Reading::Value(tm_core::Signature::Verified);
+                            publisher
+                        },
+                        cell(&s.signature, |s| s.label().to_owned()),
                         plain(if s.enabled { "已啟用" } else { "已停用" }),
                         impact,
                         plain(s.kind.to_string()),

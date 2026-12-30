@@ -25,6 +25,7 @@ pub fn process(pid: u32, created: u64, image: &str, cpu: f32) -> Process {
             category: Category::Background,
             parent_pid: None,
             publisher: Reading::Value(text("測試")),
+            signature: Reading::Value(tm_core::Signature::Verified),
             description: Reading::Unsupported,
             path: Reading::Value(format!(r"C:\test\{image}").into()),
             command_line: Reading::NeedsAdmin,
@@ -161,6 +162,7 @@ impl Source for Fake {
         Reading::Value(vec![StartupItem {
             name: text("範例"),
             publisher: Reading::Unsupported,
+            signature: Reading::Unsupported,
             enabled: true,
             impact: Reading::Value(StartupImpact::Low),
             source: startup_source(),

@@ -118,6 +118,12 @@ pub enum Command {
     ShowCommandLine(SharedString),
     Affinity(ProcessKey),
     WaitChain(ProcessKey),
+    /// 這是怎麼啟動的。
+    Origin(ProcessKey),
+    /// 在背景時一律使用效率模式：勾或取消這個執行檔。
+    BackgroundEfficiency(String),
+    /// 這個服務最近停止或當掉的紀錄（服務名稱、顯示名稱）。
+    ServiceEvents(Text, Text),
     /// 誰讓電腦不能睡眠。
     PowerRequests,
     Dump(ProcessKey),
@@ -237,6 +243,9 @@ pub struct Main {
     cpu: CpuKeeper,
     /// 「記錄者」角色；`None`（沒有設定資料夾）＝只記在記憶體裡。
     recorder: Option<Recorder>,
+    /// 背景效率模式同一份設定只有一個視窗在做。
+    eco_role: Option<Recorder>,
+    eco_owner: bool,
     /// 正在開系統管理員的那一個：先不當記錄者。
     relaunching: bool,
     /// 真的資料（不是假資料）：歷史圖才去讀這台電腦的事件記錄。
@@ -380,6 +389,10 @@ impl Main {
         let (cpu, record_warning) = CpuKeeper::new(record_file);
         let history_dir = config_dir.as_deref().map(tm_core::daylog::folder_in);
         let is_demo = matches!(&source, DataSource::Demo(_));
+        let eco_role = config_dir
+            .as_deref()
+            .filter(|_| !is_demo)
+            .map(|dir| Recorder::role(dir, "efficiency"));
         let mut companion =
             crate::companion::Companion::new(config_dir.as_deref(), is_demo, backend.clone());
         let store = config_dir.map(Store::new);
@@ -436,6 +449,7 @@ impl Main {
                 this.save_mini_place();
                 this.companion.resume(now_ms());
                 this.hand_over();
+                this.backend.release_efficient();
                 this.saved_for_quit = true;
                 // 圖示要在行程結束前拿掉。
                 this.shell = None;
@@ -563,6 +577,8 @@ impl Main {
             elevated,
             cpu,
             recorder,
+            eco_role,
+            eco_owner: false,
             relaunching: false,
             real_data: !is_demo,
             saved_for_quit: false,
@@ -613,6 +629,7 @@ impl Main {
         theme::apply(main.theme(), window, cx);
         main.load_past_alerts();
         main.sync_ai(cx);
+        main.apply_background_efficiency();
         main.refresh_view(cx);
         main.focus_page(window, cx);
         window.set_window_title("工作管理員 TM");
@@ -1575,6 +1592,11 @@ impl Main {
                 self.ask(dialog, window, cx);
             }
             Command::WaitChain(key) => self.wait_chain_dialog(key, window, cx),
+            Command::Origin(key) => self.origin_dialog(key, window, cx),
+            Command::BackgroundEfficiency(path) => self.toggle_background_efficiency(path, cx),
+            Command::ServiceEvents(name, display) => {
+                self.service_events_dialog(name, display, window, cx);
+            }
             Command::PowerRequests => self.power_dialog(window, cx),
             Command::Dump(key) => self.dump_process(key, window, cx),
             Command::GoToServices(key) => self.show_services(key, window, cx),

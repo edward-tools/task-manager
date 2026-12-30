@@ -15,11 +15,12 @@ use crate::ui::icons::IconCache;
 use crate::ui::table::{CellData, CellFn, Column, RowKey, RowMeta};
 
 /// 處理程序頁：順序跟內建工作管理員一樣，`bool` 是預設顯示。
-const PROCESS_FIELDS: [(Field, bool); 18] = [
+const PROCESS_FIELDS: [(Field, bool); 19] = [
     (Field::Name, true),
     (Field::Kind, false),
     (Field::Status, true),
     (Field::Publisher, false),
+    (Field::Signature, false),
     (Field::Pid, false),
     (Field::Image, false),
     (Field::CommandLine, false),
@@ -36,8 +37,9 @@ const PROCESS_FIELDS: [(Field, bool); 18] = [
     (Field::Isolation, false),
 ];
 
-/// 詳細資料「選取欄位」的 56 欄，順序跟內建工作管理員一樣。第一欄「名稱」是檔名。
-pub const DETAIL_FIELDS: [Field; 56] = [
+/// 詳細資料「選取欄位」的欄位：內建的 56 欄照對照表的順序，後面是 TM 多的兩欄。
+/// 第一欄「名稱」是檔名。
+pub const DETAIL_FIELDS: [Field; 58] = [
     Field::Image,
     Field::PackageName,
     Field::Pid,
@@ -94,6 +96,8 @@ pub const DETAIL_FIELDS: [Field; 56] = [
     Field::NpuEngine,
     Field::NpuDedicated,
     Field::NpuShared,
+    Field::Publisher,
+    Field::Signature,
 ];
 
 const DETAIL_DEFAULT: [Field; 8] = [
@@ -326,6 +330,7 @@ fn numeric_cell(
         heat: heat(field, hot),
         missing,
         leaf: false,
+        check: false,
         note: None,
     }
 }
@@ -441,8 +446,14 @@ impl ProcessCells {
                     let first = &self.snapshot.processes[members[0]];
                     CellData::text(display(first, field, Some(totals)))
                 } else {
+                    // 整組都驗證過才打勾。
+                    let check = field == Field::Publisher
+                        && members
+                            .iter()
+                            .all(|&i| verified(&self.snapshot.processes[i]));
                     rows::shared_text(processes, field).map_or_else(CellData::default, |text| {
                         CellData {
+                            check,
                             missing: (text == DASH)
                                 .then(|| {
                                     missing_reason(&self.snapshot.processes[members[0]], field)
@@ -517,6 +528,7 @@ impl ProcessCells {
                     missing: (text == DASH)
                         .then(|| missing_reason(process, field))
                         .flatten(),
+                    check: field == Field::Publisher && verified(process),
                     text: text.into(),
                     heat: None,
                     leaf: false,
@@ -529,6 +541,10 @@ impl ProcessCells {
     pub fn into_fn(self) -> CellFn {
         Rc::new(move |row, column| self.cell(row, column))
     }
+}
+
+fn verified(process: &tm_core::Process) -> bool {
+    process.info.signature == Reading::Value(tm_core::Signature::Verified)
 }
 
 /// 特殊列的說明。

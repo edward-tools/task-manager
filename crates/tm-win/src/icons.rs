@@ -436,8 +436,9 @@ mod tests {
             default_icon().unwrap();
         }
         let after = objects();
-        assert!(after.0 < before.0 + 10, "GDI {before:?} -> {after:?}");
-        assert!(after.1 < before.1 + 10, "USER {before:?} -> {after:?}");
+        // 數的是整個行程：同時跑的測試第一次載入系統元件會多幾十個；真的漏掉會多 500 個以上。
+        assert!(after.0 < before.0 + 100, "GDI {before:?} -> {after:?}");
+        assert!(after.1 < before.1 + 100, "USER {before:?} -> {after:?}");
     }
 
     #[test]

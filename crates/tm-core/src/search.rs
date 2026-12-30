@@ -29,11 +29,19 @@ impl Query {
     }
 
     pub fn matches(&self, process: &Process) -> bool {
-        self.words.iter().all(|word| word_matches(word, process))
+        let command = process.info.command_line.get().map(|c| &**c);
+        self.matches_with(process, command)
+    }
+
+    /// 命令列改用 `command`（給 AI 的搜尋用遮過的，才不能靠搜尋猜出密碼）。
+    pub fn matches_with(&self, process: &Process, command: Option<&str>) -> bool {
+        self.words
+            .iter()
+            .all(|word| word_matches(word, process, command))
     }
 }
 
-fn word_matches(word: &str, process: &Process) -> bool {
+fn word_matches(word: &str, process: &Process, command: Option<&str>) -> bool {
     let info = &process.info;
     // `:8080` 或 `port:8080` 只找連接埠。
     if let Some(port) = word
@@ -54,9 +62,10 @@ fn word_matches(word: &str, process: &Process) -> bool {
     contains(&info.name)
         || contains(&info.image)
         || info.role.is_some() && contains(&info.display_name())
-        || [&info.publisher, &info.path, &info.command_line]
+        || [&info.publisher, &info.path]
             .iter()
             .any(|value| value.get().is_some_and(|text| contains(text)))
+        || command.is_some_and(contains)
 }
 
 #[cfg(test)]

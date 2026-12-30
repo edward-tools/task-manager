@@ -83,6 +83,8 @@ pub struct RowMeta {
 pub struct CellData {
     /// 靠右畫一片綠葉（效率模式）。
     pub leaf: bool,
+    /// 靠左畫一個勾（簽章驗證過的發行者）。
+    pub check: bool,
     pub text: SharedString,
     /// 熱度 0..=5。
     pub heat: Option<u8>,
@@ -783,6 +785,20 @@ impl DataTable {
                     .text_color(colors.muted)
                     .tooltip(tip(reason))
                     .child(block(div().child(data.text)))
+                    .into_any_element(),
+                None if data.check => base
+                    .id(SharedString::from(format!("cell-{index}-{}", column.id)))
+                    .test_support()
+                    .gap(px(4.))
+                    .tooltip(tip(format!("{}（簽章已驗證）", data.text)))
+                    .child(
+                        div()
+                            .id(("check", index))
+                            .flex_shrink_0()
+                            .test_support()
+                            .child(icon(IconName::Check, 14., colors.leaf)),
+                    )
+                    .child(block(line(data.text)))
                     .into_any_element(),
                 None if !data.leaf && cut_off(&data.text, column.width - 20.) => base
                     .id(SharedString::from(format!("cell-{index}-{}", column.id)))

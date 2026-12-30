@@ -56,6 +56,7 @@ pub enum Device {
     Network(u64),
     Gpu(u64),
     Npu(u64),
+    Battery,
 }
 
 /// 摘要檢視：只留圖，或只留裝置清單。
@@ -173,7 +174,14 @@ impl PerfState {
             .or_insert_with(|| {
                 let points = history.series(span_ms, |p| metric.read(p, nodes));
                 let compressed = points.len() > MAX_POINTS;
-                Rc::new(Curve::new(thin(points)).with_compression(compressed))
+                // 充電、放電只有一邊有值，提示不列沒有值的那邊。
+                let optional =
+                    matches!(metric, Metric::BatteryCharging | Metric::BatteryDischarging);
+                Rc::new(
+                    Curve::new(thin(points))
+                        .with_compression(compressed)
+                        .optional(optional),
+                )
             })
             .clone()
     }
@@ -269,6 +277,9 @@ enum Metric {
     /// 一個 NUMA 節點裡邏輯處理器的平均。
     Node(u16),
     Memory,
+    BatteryCharge,
+    BatteryCharging,
+    BatteryDischarging,
     DiskActive(u32),
     DiskRead(u32),
     DiskWrite(u32),
@@ -298,6 +309,9 @@ impl Metric {
                 (count > 0).then_some(sum / count as f32)
             }
             Self::Memory => gib(p.memory_in_use),
+            Self::BatteryCharge => p.battery,
+            Self::BatteryCharging => p.battery_watts.filter(|&w| w >= 0.),
+            Self::BatteryDischarging => p.battery_watts.filter(|&w| w < 0.).map(|w| -w),
             Self::DiskActive(i) => disk(i)?.active,
             Self::DiskRead(i) => disk(i)?.read,
             Self::DiskWrite(i) => disk(i)?.write,
@@ -369,6 +383,29 @@ fn explain(label: &str) -> Option<&'static str> {
         }
         _ => None,
     }
+}
+
+/// 帶方向的瓦數。
+fn watts_flow(watts: f32) -> String {
+    match watts {
+        w if w > 0. => format!("充電 {}", watts_text(w)),
+        w if w < 0. => format!("放電 {}", watts_text(-w)),
+        _ => watts_text(0.),
+    }
+}
+
+fn watt_hours(milliwatt_hours: u64) -> String {
+    format!("{:.1} 瓦時", milliwatt_hours as f64 / 1000.)
+}
+
+fn remaining_text(battery: &tm_core::battery::BatterySample) -> String {
+    if battery.plugged == Reading::Value(true) {
+        return "接著電源".to_owned();
+    }
+    battery.remaining_seconds.text(|&seconds| {
+        let minutes = seconds / 60;
+        format!("剩 {} 小時 {} 分", minutes / 60, minutes % 60)
+    })
 }
 
 /// 數值格：上面小字標籤、下面大字。拿不到的可停上去看原因。
@@ -832,6 +869,24 @@ impl Main {
                     cx,
                 ));
             }
+        }
+        if let Some(battery) = &perf.battery {
+            let flow = battery.watts.text(|v| watts_flow(*v));
+            // 卡片窄：時間寫成「剩 2:57」。
+            let time = remaining_text(battery)
+                .replace(" 小時 ", ":")
+                .replace(" 分", "");
+            cards.push(self.device_card(
+                cards.len(),
+                Device::Battery,
+                "電池".into(),
+                battery.percent.text(|v| percent_text(*v)),
+                format!("{flow}　{time}"),
+                Metric::BatteryCharge,
+                colors.memory,
+                colors,
+                cx,
+            ));
         }
         // 照使用者排的順序放；收起來的不畫。用裝置認卡片，清單少一張也不會錯位。
         let cards: Vec<AnyElement> = self
@@ -1319,6 +1374,107 @@ impl Main {
             .child(self.axis(colors))
             .child(self.caption("記憶體組合", String::new(), colors))
             .child(composition)
+            .child(numbers(stats));
+        (panel, specs(facts, 230.))
+    }
+
+    fn battery_panel(&self, colors: Palette, cx: &mut Context<Self>) -> (Div, Div) {
+        let Some(battery) = &self.snapshot.perf.battery else {
+            return (div().child(DASH), div());
+        };
+        let charge = vec![Line::new(
+            "電量",
+            colors.memory,
+            true,
+            Metric::BatteryCharge,
+        )];
+        let flow = vec![
+            Line::new("充電", colors.disk, true, Metric::BatteryCharging),
+            Line::new("放電", colors.cpu, true, Metric::BatteryDischarging),
+        ];
+        let first = self.graph(0, charge, Some(100.), percent_text, colors, cx);
+        // 瓦數的刻度照看得到的最高值（其他速率圖的下限太大）。
+        let peak = [Metric::BatteryCharging, Metric::BatteryDischarging]
+            .into_iter()
+            .map(|metric| {
+                self.perf
+                    .curve(
+                        self.shown_history(),
+                        metric,
+                        self.perf.span_ms(),
+                        &self.snapshot.hardware.numa_nodes,
+                    )
+                    .peak
+            })
+            .fold(0f32, f32::max);
+        let top = nice_max(peak, 20.);
+        let second = self.graph(1, flow, Some(top), watts_text, colors, cx);
+        let stats = vec![
+            stat("電量", &battery.percent, |v| percent_text(*v), colors),
+            stat(
+                "剩餘時間",
+                &Reading::Value(remaining_text(battery)),
+                String::clone,
+                colors,
+            ),
+            stat("充放電", &battery.watts, |v| watts_flow(*v), colors),
+        ];
+        let plugged = |v: &bool| {
+            match (*v, battery.charging) {
+                (_, true) => "接著電源，充電中",
+                (true, false) => "接著電源",
+                (false, false) => "使用電池",
+            }
+            .to_owned()
+        };
+        let facts = vec![
+            fact("狀態", &battery.plugged, plugged, colors),
+            fact(
+                "設計容量",
+                &battery.designed_mwh,
+                |v| watt_hours(*v),
+                colors,
+            ),
+            fact(
+                "目前充滿容量",
+                &battery.full_mwh,
+                |v| watt_hours(*v),
+                colors,
+            ),
+            fact("循環次數", &battery.cycles, ToString::to_string, colors),
+        ];
+        let panel = self
+            .panel("電池", "".into(), colors, cx)
+            .child(self.caption("電量", "100%".to_owned(), colors))
+            .child(div().h(px(self.graph_height(0.75))).child(first))
+            .child(
+                // 圖例的顏色跟曲線、滑鼠提示一樣。
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(px(SMALL))
+                    .text_color(colors.muted)
+                    .child(
+                        [("充電", colors.disk), ("放電", colors.cpu)]
+                            .into_iter()
+                            .fold(
+                                div().flex().items_center().gap(px(10.)).child("充放電瓦數"),
+                                |row, (label, color)| {
+                                    row.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(4.))
+                                            .child(div().size(px(8.)).rounded(px(2.)).bg(color))
+                                            .child(label),
+                                    )
+                                },
+                            ),
+                    )
+                    .child(watts_text(top)),
+            )
+            .child(div().h(px(self.graph_height(0.45))).child(second))
+            .child(self.axis(colors))
             .child(numbers(stats));
         (panel, specs(facts, 230.))
     }
@@ -1871,6 +2027,7 @@ impl Main {
             ),
             Device::Gpu(id) => format!("gpu:{}", named(&perf.gpus, id)),
             Device::Npu(id) => format!("npu:{}", named(&perf.npus, id)),
+            Device::Battery => "battery".to_owned(),
         }
     }
 
@@ -2045,6 +2202,9 @@ impl Main {
                 .iter()
                 .map(|d| (d.name.to_string(), Device::Npu(d.adapter_id))),
         );
+        if perf.battery.is_some() {
+            devices.push(("電池".to_owned(), Device::Battery));
+        }
         devices
     }
 
@@ -2176,6 +2336,16 @@ impl Main {
                     add("專屬記憶體", unit.dedicated_used.text(size));
                     add("共用記憶體", unit.shared_used.text(size));
                     add("驅動程式版本", unit.driver_version.text(text));
+                }
+            }
+            Device::Battery => {
+                if let Some(battery) = &perf.battery {
+                    add("電量", battery.percent.text(|v| percent_text(*v)));
+                    add("剩餘時間", remaining_text(battery));
+                    add("充放電", battery.watts.text(|v| watts_flow(*v)));
+                    add("設計容量", battery.designed_mwh.text(|v| watt_hours(*v)));
+                    add("目前充滿容量", battery.full_mwh.text(|v| watt_hours(*v)));
+                    add("循環次數", battery.cycles.text(ToString::to_string));
                 }
             }
         }
@@ -2344,6 +2514,12 @@ impl Main {
                 percent_text,
                 colors.gpu,
             ),
+            Device::Battery => (
+                Metric::BatteryCharge,
+                Some(100.),
+                percent_text,
+                colors.memory,
+            ),
             Device::Npu(i) => (
                 Metric::Accelerator(true, i, AcceleratorMetric::Usage),
                 Some(100.),
@@ -2482,6 +2658,7 @@ impl Main {
                 Some(unit) => self.accelerator_panel(unit, i, true, colors, cx),
                 None => (div().child(DASH), div()),
             },
+            Device::Battery => self.battery_panel(colors, cx),
         };
         let picked = self.picked_panel(colors, cx);
         let devices = self.device_list(content, colors, cx);

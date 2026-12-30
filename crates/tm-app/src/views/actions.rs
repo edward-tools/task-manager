@@ -415,6 +415,71 @@ impl Main {
         .checked(self.efficiency_on(&self.targets(cx)))
     }
 
+    /// 「在背景時一律使用效率模式」：勾的是執行檔，同一個檔的處理程序一起算。
+    /// 系統關鍵程式與工作管理員自己沒有這一項。
+    fn background_item(&self, single: Option<ProcessKey>) -> Option<Item<Command>> {
+        let process = single.and_then(|key| self.process(key));
+        if process.is_some_and(|p| tm_core::action::is_system_critical(&p.info)) {
+            return None;
+        }
+        let path = process.and_then(|p| p.info.path.get().map(ToString::to_string));
+        let own = std::env::current_exe().ok();
+        if let (Some(path), Some(own)) = (&path, &own)
+            && own.to_string_lossy().eq_ignore_ascii_case(path)
+        {
+            return None;
+        }
+        let on = path.as_deref().is_some_and(|p| self.keeps_efficient(p));
+        Some(
+            item(
+                "在背景時一律使用效率模式",
+                path.map(Command::BackgroundEfficiency),
+            )
+            .checked(on),
+        )
+    }
+
+    pub(super) fn keeps_efficient(&self, path: &str) -> bool {
+        let path = path.to_lowercase();
+        self.settings
+            .background_efficiency
+            .iter()
+            .any(|p| p.to_lowercase() == path)
+    }
+
+    pub(super) fn toggle_background_efficiency(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.keeps_efficient(&path) {
+            let lower = path.to_lowercase();
+            self.settings
+                .background_efficiency
+                .retain(|p| p.to_lowercase() != lower);
+        } else {
+            self.settings.background_efficiency.push(path);
+        }
+        // 先存：放掉角色後接手的視窗讀到的要是新清單。
+        self.save(cx);
+        self.apply_background_efficiency();
+        cx.notify();
+    }
+
+    /// 開著兩個以上的視窗時只有一個在做；做的那個關掉，下一次檢查由別的接手。
+    pub(super) fn apply_background_efficiency(&mut self) {
+        let battery_only = self.settings.background_efficiency_battery_only;
+        // `eco_role` 是 `None`＝示範資料或不存設定。
+        self.eco_owner = tm_win::eco_keeper::keep_as_owner(
+            self.eco_role.as_mut(),
+            &self.settings.background_efficiency,
+            |programs| self.backend.keep_efficient(programs, battery_only),
+        );
+    }
+
+    /// 做的那個視窗關掉了沒有：輪到自己就是 `true`。清單空著不占角色。
+    pub(super) fn efficiency_role_changed(&mut self) -> bool {
+        let owner = !self.settings.background_efficiency.is_empty()
+            && self.eco_role.as_mut().is_none_or(|role| role.claim());
+        owner != self.eco_owner
+    }
+
     /// 結束樹狀目錄：先列出會結束哪些，再問。
     pub(super) fn end_tree(
         &mut self,
@@ -886,8 +951,9 @@ impl Main {
             perform_item("提供意見反應", Some(Action::Open(Tool::FeedbackHub))),
             Item::Separator,
             self.efficiency_item(cx),
-            self.debug_item(single),
         ]);
+        items.extend(self.background_item(single));
+        items.push(self.debug_item(single));
         items.extend(self.dump_items(single));
         items.extend([
             Item::Separator,
@@ -896,6 +962,7 @@ impl Main {
                 "看這個程式的曲線",
                 self.curve_target(cx).map(Command::ShowCurve),
             ),
+            item("這是怎麼啟動的", single.map(Command::Origin)),
         ]);
         items.extend(self.shell_items(cx));
         items
@@ -929,6 +996,9 @@ impl Main {
                 self.restart_action(cx).map(|a| Command::Request(vec![a])),
             ),
             self.efficiency_item(cx),
+        ]);
+        items.extend(self.background_item(single));
+        items.extend([
             item("設定優先順序", single.map(Command::PriorityMenu)),
             item("設定親和性", single.map(Command::Affinity)),
             Item::Separator,
@@ -937,6 +1007,7 @@ impl Main {
                 self.curve_target(cx).map(Command::ShowCurve),
             ),
             item("分析等待鏈結", single.map(Command::WaitChain)),
+            item("這是怎麼啟動的", single.map(Command::Origin)),
             self.debug_item(single),
             item("UAC 模擬", uac_action).checked(uac == Some(true)),
         ]);
@@ -1033,6 +1104,13 @@ impl Main {
             item("停止", self.button_command("stop", cx)),
             item("重新啟動", self.button_command("restart", cx)),
             item("開啟服務", self.button_command("open-services", cx)),
+            item(
+                "最近停止或當掉的紀錄",
+                Some(Command::ServiceEvents(
+                    service.name.clone(),
+                    service.description.clone(),
+                )),
+            ),
             perform_item(
                 "線上搜尋",
                 Some(Action::SearchOnline {

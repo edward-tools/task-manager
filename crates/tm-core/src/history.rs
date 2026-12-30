@@ -50,6 +50,10 @@ pub struct Trace {
     pub networks: Box<[NetworkTrace]>,
     pub gpus: Box<[AcceleratorTrace]>,
     pub npus: Box<[AcceleratorTrace]>,
+    /// 電量百分比。
+    pub battery: Option<f32>,
+    /// 充放電瓦數（不分方向；方向看卡片）。
+    pub battery_watts: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -120,6 +124,9 @@ impl Trace {
                 .collect(),
             gpus: p.gpus.iter().map(accelerator).collect(),
             npus: p.npus.iter().map(accelerator).collect(),
+            battery: p.battery.as_ref().and_then(|b| small(b.percent)),
+            // 正的是充電、負的是放電。
+            battery_watts: p.battery.as_ref().and_then(|b| small(b.watts)),
         }
     }
 }

@@ -74,6 +74,8 @@ pub struct Curve {
     points: Vec<(f32, Option<f32>)>,
     pub peak: f32,
     compressed: bool,
+    /// 那一刻沒有值時，提示裡不列這條。
+    optional: bool,
     /// 滑鼠離取樣點多少秒以內還算那一點。
     tolerance: f32,
 }
@@ -85,6 +87,7 @@ impl Curve {
             points,
             peak,
             compressed: false,
+            optional: false,
             tolerance: 4.5,
         }
     }
@@ -97,6 +100,11 @@ impl Curve {
     /// 取樣點隔很開（跨日紀錄一格好幾分鐘）時放寬。
     pub fn with_tolerance(mut self, seconds: f32) -> Self {
         self.tolerance = seconds.max(4.5);
+        self
+    }
+
+    pub fn optional(mut self, optional: bool) -> Self {
+        self.optional = optional;
         self
     }
 
@@ -375,7 +383,11 @@ pub fn chart(
                 ),
             );
         for series in &spec.series {
-            let value = value_at(&series.curve, age).map_or_else(|| "—".to_owned(), spec.format);
+            let found = value_at(&series.curve, age);
+            if found.is_none() && series.curve.optional {
+                continue;
+            }
+            let value = found.map_or_else(|| "—".to_owned(), spec.format);
             card = card.child(
                 div()
                     .flex()

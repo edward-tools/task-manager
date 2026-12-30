@@ -113,11 +113,17 @@ impl Main {
                     confirm,
                 } => {
                     let asked = what.clone();
+                    // 問句本來就是標題的（「先問我」那種），內文不重複一次。
+                    let body = if title == format!("AI 要求：{what}？") {
+                        body
+                    } else {
+                        format!("{title}\n\n{body}")
+                    };
                     // 先排進隊伍：圖示與「不藏視窗」都看有沒有在等確認。
                     self.ai.pending.push_back(Confirm {
                         job,
                         what,
-                        body: format!("{title}\n\n{body}"),
+                        body,
                         ok: confirm,
                     });
                     self.attention(true, "AI 要求需要你確認", &asked, cx);
@@ -246,6 +252,7 @@ impl Main {
     /// 開關、重試、讓位：照現在的設定讓管道開著或關著。
     pub(super) fn sync_ai(&mut self, cx: &mut Context<Self>) {
         let before = self.companion.ai_state();
+        self.companion.set_ask_first(self.settings.ai_ask_first);
         self.companion.set_ai(
             self.settings.ai_connection && !self.relaunching,
             &self.history,
@@ -266,8 +273,34 @@ impl Main {
     /// 另一個視窗改了 AI 或提醒的開關：這個視窗跟著改（關掉就是全部關掉）。
     pub fn follow_shared_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(found) = self.store.as_ref().and_then(|store| store.peek()) else {
+            if self.efficiency_role_changed() {
+                self.apply_background_efficiency();
+            }
             return;
         };
+        if found.ai_ask_first != self.saved.ai_ask_first {
+            self.settings.ai_ask_first = found.ai_ask_first;
+            self.saved.ai_ask_first = found.ai_ask_first;
+            self.companion.set_ask_first(found.ai_ask_first);
+            cx.notify();
+        }
+        if found.background_efficiency != self.saved.background_efficiency
+            || found.background_efficiency_battery_only
+                != self.saved.background_efficiency_battery_only
+        {
+            self.settings.background_efficiency = found.background_efficiency.clone();
+            self.saved.background_efficiency = found.background_efficiency.clone();
+            self.settings.background_efficiency_battery_only =
+                found.background_efficiency_battery_only;
+            self.saved.background_efficiency_battery_only =
+                found.background_efficiency_battery_only;
+            self.apply_background_efficiency();
+            cx.notify();
+        }
+        // 原本在做背景效率模式的視窗關掉了：上面讀過最新清單才接手。
+        if self.efficiency_role_changed() {
+            self.apply_background_efficiency();
+        }
         if found.ai_connection != self.saved.ai_connection || found.alerts != self.saved.alerts {
             self.settings.ai_connection = found.ai_connection;
             self.saved.ai_connection = found.ai_connection;
@@ -325,12 +358,30 @@ impl Main {
                 let value = *value;
                 let _ = this.update(cx, |main, cx| main.set_ai_connection(value, window, cx));
             });
+        let this = cx.weak_entity();
+        let ask = gpui_kit::component::switch::Switch::new("ai-ask-first")
+            .checked(self.settings.ai_ask_first)
+            .on_click(move |value: &bool, _, cx| {
+                let value = *value;
+                let _ = this.update(cx, |main, cx| {
+                    main.settings.ai_ask_first = value;
+                    main.companion.set_ask_first(value);
+                    main.save(cx);
+                    cx.notify();
+                });
+            });
         vec![
             heading("AI 連線"),
             card(
                 "讓 AI 工具使用工作管理員",
-                "開著時 AI 工具可以看這台電腦的程式與效能，也可以要求結束程式、啟停服務；危險的要在這裡按確認。程式名稱、路徑與命令列會送給 AI 工具。",
+                "開著時 AI 工具可以看這台電腦的程式與效能，也可以要求結束程式、啟停服務；危險的要在這裡按確認。程式名稱、路徑與命令列會送給 AI 工具（命令列裡看得出是密碼的值會換成 ***，不保證全部認得出來）。",
                 switch,
+                colors,
+            ),
+            card(
+                "AI 要改東西時先問我",
+                "打開後，AI 要結束程式、改優先順序、啟停服務、改啟動項目時，每次都要在這裡按確認。",
+                ask,
                 colors,
             ),
             div()

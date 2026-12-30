@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use tm_core::{Reading, StartupImpact, StartupItem, StartupScope, StartupSource, Text};
+use tm_core::{Reading, Signature, StartupImpact, StartupItem, StartupScope, StartupSource, Text};
 use windows::ApplicationModel::Package;
 use windows::Management::Deployment::PackageManager;
 use windows::Win32::System::Com::{
@@ -19,7 +19,7 @@ use windows::core::{HSTRING, Interface, PCWSTR};
 
 use crate::background::Worker;
 use crate::classify::command_target;
-use crate::files::version_info;
+use crate::files::{signature, stamp, version_info};
 use crate::icons;
 use crate::sys::{Key, from_wide, local_time, utf16_units, wide};
 use crate::track::reading;
@@ -63,7 +63,7 @@ fn approved_values(root: HKEY, leaf: &str, complete: &mut bool) -> HashMap<Strin
         .unwrap_or_default()
 }
 
-fn expand(text: &str) -> String {
+pub(crate) fn expand(text: &str) -> String {
     let source = wide(text);
     let mut out = vec![0u16; 4096];
     // SAFETY: 長度由 slice 給。
@@ -129,6 +129,7 @@ fn item(
     let item = StartupItem {
         name: friendly.unwrap_or_else(|| name.to_owned()).into(),
         publisher: reading(info.and_then(|i| i.company).map(Text::from)),
+        signature: Reading::Loading,
         enabled: state.0,
         impact: impact(state.0),
         source: origin,
@@ -391,6 +392,8 @@ fn packaged_items(list: &[Packaged], running: &Running, out: &mut Vec<Found>) {
         let item = StartupItem {
             name: app.name.clone(),
             publisher: app.publisher.clone(),
+            // 市集應用由 Windows 安裝時驗過整個封裝，沒有單一執行檔可查。
+            signature: Reading::Unsupported,
             enabled,
             impact: impact(enabled),
             source: StartupSource::Packaged {
@@ -422,9 +425,56 @@ pub struct Sample {
 const PACKAGE_TTL: Duration = Duration::from_secs(60);
 
 /// 只在啟動項目的工作執行緒讀資料夾、登錄檔和套件。
+/// 簽章查過的記著（路徑小寫）：驗一次要讀整個檔。
+/// 鍵帶大小與修改時間，檔案換掉就重驗。
+type Signatures = HashMap<(String, (u64, u64)), (Signature, Option<String>)>;
+
+/// 啟動項目的簽章；驗證過的話發行者換成簽署者。
+fn sign(found: &mut [Found], known: &mut Signatures) {
+    let devices = crate::query::Devices::load();
+    for (item, source) in found {
+        let Some(path) = &source.path else {
+            if item.signature == Reading::Loading {
+                item.signature = Reading::Unsupported;
+            }
+            continue;
+        };
+        // 網路位置不檢查，連檔案都不碰（跟處理程序同一個判斷）。
+        if devices.remote(path) {
+            item.signature = Reading::Value(Signature::NotCheckedNetwork);
+            continue;
+        }
+        let (state, signer) = known
+            .entry((path.to_lowercase(), stamp(path)))
+            .or_insert_with(|| signature(path));
+        item.signature = Reading::Value(*state);
+        if let Some(signer) = signer {
+            item.publisher = Reading::Value(signer.as_str().into());
+        }
+    }
+}
+
+/// 有執行檔路徑的啟動項目（不查簽章、不看正在跑什麼）。
+/// 市集套件沒有路徑可比對，不列也不花時間查。
+/// 第二個值：是不是每一處都讀到了。
+pub(crate) fn items() -> (Vec<Found>, bool) {
+    // SAFETY: 成功才對應地 CoUninitialize。
+    let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let running = Running::default();
+    let (mut found, mut complete) = (Vec::new(), true);
+    registry(&running, &mut found, &mut complete);
+    folders(&running, &mut found, &mut complete);
+    if initialized {
+        // SAFETY: COM 物件都已釋放，與上面的初始化成對。
+        unsafe { CoUninitialize() };
+    }
+    (found, complete)
+}
+
 pub fn worker() -> Worker<Running, Sample> {
     Worker::new(1, 1, || {
         let mut packages: Option<(Instant, Vec<Packaged>)> = None;
+        let mut signatures = Signatures::new();
         move |running: Running| {
             // SAFETY: 成功才對應地 CoUninitialize。
             let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
@@ -441,6 +491,7 @@ pub fn worker() -> Worker<Running, Sample> {
             if let Some((_, packages)) = &packages {
                 packaged_items(packages, &running, &mut found);
             }
+            sign(&mut found, &mut signatures);
             if initialized {
                 // SAFETY: COM 物件都已釋放，與上面的初始化成對。
                 unsafe { CoUninitialize() };
@@ -453,6 +504,32 @@ pub fn worker() -> Worker<Running, Sample> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_locations_are_not_checked() {
+        let apps: Vec<Packaged> = [r"\\server\share\a.exe", r"\\?\UNC\server\share\b.exe"]
+            .iter()
+            .map(|path| Packaged {
+                name: (*path).into(),
+                publisher: Reading::Unsupported,
+                family: String::new(),
+                full_name: String::new(),
+                task: String::new(),
+                default_enabled: true,
+            })
+            .collect();
+        let mut found = Vec::new();
+        packaged_items(&apps, &Running::default(), &mut found);
+        for (item, source) in &mut found {
+            source.path = Some(item.name.to_string());
+        }
+        let mut known = Signatures::new();
+        sign(&mut found, &mut known);
+        assert!(known.is_empty());
+        for (item, _) in &found {
+            assert_eq!(item.signature, Reading::Value(Signature::NotCheckedNetwork));
+        }
+    }
 
     #[test]
     fn approved_flags() {

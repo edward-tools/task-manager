@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::action::*;
 use crate::model::ProcessKey;
+use crate::origin::{OriginFacts, OriginQuery, ServiceEvent};
 
 type Answer = Box<dyn Fn(&Action) -> Result<Done, ActionError> + Send>;
 
@@ -124,6 +125,30 @@ impl Actions for FakeActions {
             "SYSTEM:\r\n[PROCESS] \\Device\\HarddiskVolume3\\示範\\player.exe\r\n正在播放影片\r\n"
                 .to_owned(),
         ))
+    }
+
+    fn origin(&self, query: OriginQuery) -> Pending<OriginFacts> {
+        Pending::ready(Ok(OriginFacts {
+            startup: query
+                .path
+                .as_ref()
+                .map(|_| vec![format!("{}（登錄（目前使用者），已啟用）", query.image)]),
+            tasks: query
+                .path
+                .as_ref()
+                .map(|_| vec!["\\示範\\每日工作".to_owned()]),
+            crashes: Some(vec![
+                "2026/12/29 21:14　當掉（例外代碼 0xc0000005）".to_owned(),
+            ]),
+            ..OriginFacts::default()
+        }))
+    }
+
+    fn service_events(&self, _: &str, _: &str) -> Pending<Option<Vec<ServiceEvent>>> {
+        Pending::ready(Ok(Some(vec![ServiceEvent {
+            at: "2026/12/29 03:02".to_owned(),
+            what: "非預期地終止".to_owned(),
+        }])))
     }
 
     fn wait_chain(&self, key: ProcessKey) -> Pending<Vec<WaitThread>> {

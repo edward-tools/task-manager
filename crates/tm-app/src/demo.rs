@@ -460,6 +460,10 @@ impl DemoSource {
                 category,
                 parent_pid: parent,
                 publisher: Reading::Value(publisher.into()),
+                signature: Reading::Value(match publisher {
+                    "" | "Edward" => tm_core::Signature::Unsigned,
+                    _ => tm_core::Signature::Verified,
+                }),
                 description: Reading::Value(name.into()),
                 path: hidden(path.into()),
                 command_line: hidden(command.into()),
@@ -942,7 +946,27 @@ impl DemoSource {
         let count = |f: fn(&Process) -> Reading<u32>| {
             Reading::Value(processes.iter().filter_map(|p| f(p).get().copied()).sum())
         };
+        // 示範電池：放電中，電量慢慢掉。
+        let drain = 14_000 + (cpu * 120.0) as u32;
+        let left = 72.0 - (self.ticks % 600) as f32 / 60.0;
+        let battery = tm_core::battery::summarize(
+            tm_core::battery::Status {
+                flag: 1,
+                ac_line: 0,
+                percent: left as u8,
+                life_seconds: u32::MAX,
+            },
+            &[tm_core::battery::Pack {
+                relative: false,
+                designed: 75_000,
+                full: 68_400,
+                cycles: 214,
+                now: (684.0 * left) as u32,
+                rate: -(drain as i32),
+            }],
+        );
         PerfSample {
+            battery,
             cpu: CpuSample {
                 total: Reading::Value(cpu),
                 kernel: Reading::Value(kernel),
@@ -1085,6 +1109,7 @@ impl Source for DemoSource {
                 value_name: text(name),
             },
             publisher: Reading::Value(text(publisher)),
+            signature: Reading::Value(tm_core::Signature::Verified),
             enabled: *self.startup_states.get(name).unwrap_or(&enabled),
             impact,
             kind: text("登錄機碼"),

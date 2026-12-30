@@ -79,6 +79,7 @@ impl Main {
                     main.notify_mini(cx);
                     main.sync_shell(cx);
                     main.save(cx);
+                    main.apply_background_efficiency();
                     main.refresh_view(cx);
                 });
             })
@@ -226,6 +227,19 @@ impl Main {
             ))
             .child(self.mini_card(colors, cx))
             .child(self.pinned_card(colors, cx))
+            .child(heading("背景效率模式"))
+            .child(self.background_card(colors, cx))
+            .child(card(
+                "只在用電池時",
+                "接上電源時不做，自己開過的會還原",
+                self.toggle(
+                    "background-battery",
+                    self.settings.background_efficiency_battery_only,
+                    |s, on| s.background_efficiency_battery_only = on,
+                    cx,
+                ),
+                colors,
+            ))
             .child(heading("其他選項"))
             .child(card(
                 "顯示完整的帳戶名稱",
@@ -417,6 +431,44 @@ impl Main {
         card("釘住的程式", "排在清單最上面（照執行檔路徑）", rows, colors)
     }
 
+    fn background_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
+        let mut rows = div().flex().flex_col().gap(px(4.)).max_w(px(460.));
+        if self.settings.background_efficiency.is_empty() {
+            rows = rows.child(div().text_color(colors.muted).child("沒有"));
+        }
+        for (index, path) in self.settings.background_efficiency.iter().enumerate() {
+            let remove = path.clone();
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(crate::ui::clean(path.clone(), false)),
+                    )
+                    .child(
+                        popup::button(("background-remove", index), "移除", false, colors)
+                            .h(px(24.))
+                            .min_w(px(56.))
+                            .tab_index(0)
+                            .test_support()
+                            .on_click(cx.listener(move |m, _, _, cx| {
+                                m.toggle_background_efficiency(remove.clone(), cx);
+                            })),
+                    ),
+            );
+        }
+        card(
+            "在背景時一律使用效率模式的程式",
+            "在處理程序上按右鍵加入。切到前景就還原；工作管理員開著才有效，正常關閉才會還原自己開過的。",
+            rows,
+            colors,
+        )
+    }
+
     pub(super) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings = Settings::default();
         self.perf.logical = false;
@@ -439,6 +491,7 @@ impl Main {
         self.notify_mini(cx);
         self.notice = Some("重設完成".into());
         self.overwrite_settings();
+        self.apply_background_efficiency();
         self.sync_ai(cx);
         cx.notify();
     }

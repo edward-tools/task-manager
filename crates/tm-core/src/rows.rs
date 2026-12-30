@@ -48,6 +48,7 @@ fields! {
     Kind => "kind", "類型", false, 120;
     Status => "status", "狀態", false, 80;
     Publisher => "publisher", "發行者", false, 150;
+    Signature => "signature", "簽章", false, 90;
     Image => "image", "處理程序名稱", false, 160;
     PackageName => "package", "套件名稱", false, 180;
     Pid => "pid", "PID", true, 68;
@@ -146,7 +147,9 @@ const SUMMED: [Field; 31] = [
 ];
 
 /// 依檔名合併的那一列，這幾欄全部一樣才顯示。
-const SHARED_TEXT: [Field; 4] = [
+const SHARED_TEXT: [Field; 6] = [
+    Field::Publisher,
+    Field::Signature,
     Field::User,
     Field::Status,
     Field::Architecture,
@@ -199,6 +202,7 @@ pub fn value(process: &Process, field: Field) -> Reading<Value<'_>> {
         Kind => fixed(info.category.kind()),
         Status => fixed(process.status.label()),
         Publisher => text(&info.publisher),
+        Signature => info.signature.map(|s| Value::Text(s.label())),
         Description => text(&info.description),
         Path => text(&info.path),
         CommandLine => text(&info.command_line),
@@ -1124,6 +1128,7 @@ pub(crate) mod tests {
                 category: Category::Background,
                 parent_pid: parent,
                 publisher: Reading::Unsupported,
+                signature: Reading::Unsupported,
                 description: Reading::Unsupported,
                 path: Reading::Value(r"C:\demo\a.exe".into()),
                 command_line: Reading::NeedsAdmin,

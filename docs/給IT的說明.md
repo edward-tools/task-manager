@@ -1,4 +1,4 @@
-# 工作管理員 TM 1.1.1：給 IT 的說明
+# 工作管理員 TM 1.1.2：給 IT 的說明
 
 依程式原始碼與 release 執行檔的匯入表整理。
 
@@ -10,6 +10,8 @@
 
 下載位置：`https://github.com/edward-tools/task-manager/releases`。有安裝檔（`.msi`）與免安裝版（檔名結尾 `-portable.zip`，整個解壓縮後執行 `tm.exe`，不寫安裝登記、不建捷徑；設定與紀錄位置跟安裝版一樣）。下面講的安裝與移除指安裝檔。
 
+發佈頁上的安裝檔名是 `task-manager-tm-1.1.2-x64.msi`；直接交付的可能叫 `task-manager-tm-1.1.2-x64.msi`，內容相同（以 SHA-256 為準）。下面指令用前者。
+
 ## 安裝位置與移除
 
 - 只裝給目前使用者：`%LOCALAPPDATA%\Programs\TaskManagerTm\`。MSI 不需要系統管理員。
@@ -19,19 +21,19 @@
 
 | 動作 | 指令 |
 |---|---|
-| 靜默安裝 | `msiexec /i task-manager-tm-1.1.1-x64.msi /qn` |
-| 靜默移除 | `msiexec /x task-manager-tm-1.1.1-x64.msi /qn` |
-| 只解開看內容 | `msiexec /a task-manager-tm-1.1.1-x64.msi TARGETDIR=C:\暫存 /qn` |
+| 靜默安裝 | `msiexec /i task-manager-tm-1.1.2-x64.msi /qn` |
+| 靜默移除 | `msiexec /x task-manager-tm-1.1.2-x64.msi /qn` |
+| 只解開看內容 | `msiexec /a task-manager-tm-1.1.2-x64.msi TARGETDIR=C:\暫存 /qn` |
 
 安裝程式不會關掉使用者開著的程式，也不會自動重開機。升級時工作管理員開著也裝得上，開著的舊程式繼續跑，關掉再開才是新版。安裝成功的回傳碼可能是 0，也可能是 3010，兩個都算成功。開著升級時常見 3010：重開機只是清掉改名留下的舊檔，不重開也不影響使用。移除不刪使用者的設定與紀錄（見下）。
 
 從 1.0.2 或更早的版本升上來：先把工作管理員整個關掉（含右下角系統匣圖示）再裝。沒關而使用者同意過 Windows 確認視窗時（`tm-admin.exe` 占著 `tm-dump.exe`），互動安裝會出現錯誤 1310 或「檢查您是否有權限」，按取消、關掉工作管理員再裝；靜默安裝回傳 1603，舊版原封不動。
 
-從 1.1.0 升級後，舊的工作管理員視窗還開著的話，新版的提醒只看得到、不會存檔，也不會事後補存；把舊視窗全部關掉（含系統匣圖示），之後的提醒就會存檔。
+從 1.1.0 升級後，如果還有 1.1.0 的視窗開著，這段時間新版看得到提醒但不寫進過去的提醒清單；舊視窗全部關掉（含系統匣圖示）後，新版自己接手存檔，不用重開。
 
 另一個會回傳 1603 的情況：正在**用系統管理員權限**建立傾印檔，等寫完重裝。一般權限建立的傾印不影響安裝。
 
-用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.1.1 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
+用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.1.2 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
 
 ## 四個執行檔
 
@@ -52,12 +54,13 @@
 
 ## 網路
 
-- `tm.exe`、`tm-admin.exe`、`tm-dump.exe`、`tm-ai.exe` 的匯入表沒有 `ws2_32`、`winhttp`、`wininet` 等網路程式庫，程式不會自己連外、沒有更新檢查、沒有回報。使用者（或已開啟連線的 AI 工具）指定網路共用上的路徑時，Windows 會去連那個共用。
+- `tm.exe`、`tm-admin.exe`、`tm-dump.exe`、`tm-ai.exe` 的匯入表沒有 `ws2_32`、`winhttp`、`wininet` 等網路程式庫，程式不會自己連外、沒有更新檢查、沒有回報。使用者（或已開啟連線的 AI 工具）指定網路共用上的路徑時，Windows 會去連那個共用。啟動項目或程式如果放在網路共用位置，讀它的版本資訊時會連到那台檔案伺服器。
 - 「使用說明」「看更新內容」「看套件授權」是用預設瀏覽器打開安裝資料夾裡的本機網頁。
 - 「線上搜尋」是把搜尋網址（`https://www.bing.com/search?q=名稱`）交給預設瀏覽器，只在使用者按下時。
 - `tm.exe` 匯入 `iphlpapi`（連線與連接埠清單）與 `wlanapi`（Wi-Fi 名稱與訊號強度），只讀本機狀態。
-- 檔案簽章查驗用 `WinVerifyTrust` 的「只用快取」模式，不連線查撤銷。
-- AI 工具連上後拿到的資料（含程式名稱、路徑、命令列）由那個 AI 工具送往它的模型服務；這一段不在本程式內，AI 連線預設關閉。
+- 檔案簽章查驗用 `WinVerifyTrust` 的「只用快取」模式，不連線查撤銷或下載憑證；網路位置（含網路磁碟機）上的檔案不檢查。
+- AI 工具連上後拿到的資料（含程式名稱、路徑、命令列）由那個 AI 工具送往它的模型服務；這一段不在本程式內，AI 連線預設關閉。命令列裡看得出是密碼、金鑰、token 的值在給 AI 前換成 `***`；只認常見寫法，不保證全部認得出來（畫面、複製、匯出仍是原文）。遮的只有命令列；使用者名稱、視窗標題這類不遮。
+- 設定「AI 要改東西時先問我」（預設關）：打開後，AI 要求結束程式、改優先順序、啟停服務、改啟動項目時，每次都要使用者在工作管理員畫面上按允許。
 
 ## 比較敏感的 Windows API 與原因
 
@@ -68,7 +71,11 @@
 | `MiniDumpWriteDump` | 只在 `tm-dump.exe` | 「建立傾印檔案」功能（與內建工作管理員相同） |
 | `ReadProcessMemory`、`WriteProcessMemory`、`CreateRemoteThread` | 四個都沒有匯入 | 打包腳本另外檢查 `tm.exe`、`tm-ai.exe` 不含這些名稱與 `MiniDumpWriteDump` |
 | `OpenProcess`、`TerminateProcess` | `tm.exe`、`tm-admin.exe` | 查程式資訊、「結束工作」。另兩個執行檔的匯入表也有（Rust 標準程式庫帶入） |
-| `SetPriorityClass`、`SetProcessAffinityMask`、`SetProcessInformation` | `tm.exe`、`tm-admin.exe` | 優先順序、親和性、效率模式 |
+| `SetPriorityClass`、`SetProcessAffinityMask`、`SetProcessInformation` | `tm.exe`、`tm-admin.exe` | 優先順序、親和性、效率模式。使用者勾了「在背景時一律使用效率模式」的程式，由 `tm.exe` 自動開關（只在工作管理員開著時；正常關閉時會嘗試還原自己開過的。權限不足的程式改不了，也可能還原不了） |
+| `GetForegroundWindow`、`GetWindowThreadProcessId`、`EnumChildWindows`、`GetClassNameW` | `tm.exe` | 「在背景時一律使用效率模式」：清單上有程式時每 0.5 秒看一次哪個程式在前景。不掛鉤子 |
+| `GetSystemPowerStatus` | `tm.exe` | 電池頁，以及「只在用電池時」的判斷 |
+| `SetupDiGetClassDevsW`、`SetupDiEnumDeviceInterfaces`、`SetupDiGetDeviceInterfaceDetailW`、`CreateFileW`、`DeviceIoControl`（`IOCTL_BATTERY_QUERY_*`） | `tm.exe` | 電池頁：找電池裝置並查詢電量、容量、瓦數、循環次數。開啟裝置時要讀寫權限（查詢指令的要求），只送查詢指令；沒有電池的電腦找不到裝置就沒有這一頁 |
+| 工作排程器 COM（`ITaskService`） | `tm.exe` | 「這是怎麼啟動的」：列出排程工作，比對哪一個執行這個檔案。只讀，不建立、不修改 |
 | `OpenProcessToken`、`LookupPrivilegeValueW`、`AdjustTokenPrivileges`、`SetTokenInformation` | `tm.exe`、`tm-admin.exe`（`OpenProcessToken` 另有 `tm-ai.exe`） | 查程式是不是以系統管理員身分執行、確認管道另一端是誰；開 `SeDebugPrivilege`（小程式）、提高基本優先順序的權限（設即時時）、UAC 虛擬化開關 |
 | `OpenSCManagerW`、`OpenServiceW`、`StartServiceW`、`ControlService` | `tm.exe`、`tm-admin.exe` | 服務清單與啟停。不建立、不改服務設定 |
 | `RegCreateKeyExW`、`RegSetValueExW` | `tm.exe`、`tm-admin.exe` | 啟用／停用開機啟動項目（`Explorer\StartupApproved` 與市集應用程式的啟動狀態） |
@@ -82,14 +89,14 @@
 | `PdhOpenQueryW` 等效能計數器、`CallNtPowerInformation` | `tm.exe` | 使用率、CPU 功耗（Energy Meter 計數器）、效能上限、各核心時脈。不需要系統管理員、不裝驅動 |
 | `PowerSettingRegisterNotification` | `tm.exe` | 知道螢幕關了沒有，螢幕關閉時暫停取樣 |
 | `QueryInterruptTimePrecise`、`QueryUnbiasedInterruptTimePrecise` | `tm.exe` | 分辨跨日紀錄的空白是不是電腦睡眠 |
-| `EvtQuery`、`EvtNext`、`EvtRender`（`wevtapi.dll`） | `tm.exe` | 看 24 小時、7 天、30 天的圖時，讀 Windows「系統」事件記錄裡的開機、關機、睡眠事件（最近 32 天），用來標出「電腦關機」。一般帳號就能讀、只讀不寫、不外傳 |
+| `EvtQuery`、`EvtNext`、`EvtRender`（`wevtapi.dll`） | `tm.exe` | 一般帳號就能讀、只讀不寫。看 24 小時、7 天、30 天的圖時讀「系統」記錄的開機、關機、睡眠事件（最近 32 天），標出「電腦關機」；使用者查「這是怎麼啟動的」時讀「應用程式」記錄的當掉（1000）與沒有回應（1002），查服務紀錄時讀「系統」記錄裡服務控制管理員的事件（最近 30 天）。AI 工具查單一程式或服務時也會讀，結果交給 AI 工具 |
 | `CreateNamedPipeW`、`CreateMutexW` | `tm.exe` | 提權小程式與 AI 連線的管道；避免多個視窗重複記錄 |
 | `RegisterHotKey`、`Shell_NotifyIconW` | `tm.exe` | 自訂的叫出視窗快捷鍵（預設不設）、系統匣圖示與通知 |
 | `GetExtendedTcpTable`、`GetExtendedUdpTable` | `tm.exe` | 「連線」頁與 AI 工具查連接埠：列出本機的 TCP／UDP 連線與所屬程式。只讀 |
 | `EnumWindows`、`InternalGetWindowText`、`ShowWindowAsync`、`SetForegroundWindow` | `tm.exe`、`tm-admin.exe` | 分出「應用程式」、讀視窗標題、「切換至」等視窗操作，以及把自己的視窗叫到前面 |
-| `WinVerifyTrust`、`CertGetNameStringW` | `tm.exe` | 驗程式的數位簽章、取得發行者名稱；只用本機快取，不連網路 |
+| `WinVerifyTrust`、`CertGetNameStringW`、`CryptCATAdminAcquireContext2`、`CryptCATAdminCalcHashFromFileHandle2`、`CryptCATAdminEnumCatalogFromHash`、`CryptCATCatalogInfoFromContext` | `tm.exe` | 驗程式的數位簽章（內嵌簽章，以及 Windows 系統檔用的型錄簽章）、取得發行者名稱；只用本機快取，不連網路 |
 | `WTSEnumerateSessionsExW`、`WTSQuerySessionInformationW`、`WTSEnumerateProcessesExW` | `tm.exe`、`tm-admin.exe`（`WTSEnumerateSessionsExW` 只在 `tm.exe`，`WTSEnumerateProcessesExW` 只在 `tm-admin.exe`） | 「使用者」頁的登入工作階段與帳戶名稱；小程式查別的使用者的程式屬於哪個帳戶 |
-| `CreateToolhelp32Snapshot`、`QueryFullProcessImageNameW`、`GetNamedPipeServerProcessId` | `tm-ai.exe`、`tm.exe`、`tm-admin.exe`（`GetNamedPipeServerProcessId` 只在 `tm-ai.exe`、`tm-admin.exe`） | AI 連線與提權小程式：找工作管理員有沒有開著、確認管道另一端是不是本程式 |
+| `CreateToolhelp32Snapshot`、`QueryFullProcessImageNameW`、`GetNamedPipeServerProcessId` | `tm-ai.exe`、`tm.exe`、`tm-admin.exe`（`GetNamedPipeServerProcessId` 只在 `tm-ai.exe`、`tm-admin.exe`） | AI 連線與提權小程式：找工作管理員有沒有開著、確認管道另一端是不是本程式；`tm.exe` 另用來找「背景效率模式」清單上正在跑的程式 |
 
 ## 子行程與管道
 
@@ -100,8 +107,8 @@
 
 | 位置 | 內容 |
 |---|---|
-| `%LOCALAPPDATA%\TaskManagerTm\settings.json` | 設定（壞掉時改名成 `settings.broken-*.json`）。含使用者釘住、不再提醒的程式的完整路徑（路徑裡可能有使用者名稱） |
-| `%LOCALAPPDATA%\TaskManagerTm\settings-new.json` | 1.1.1 新增那幾項設定的另一份（系統匣長條、釘住清單、不再提醒清單、小視窗多顯示的內容），讓舊版視窗改寫 `settings.json` 之後還找得回來 |
+| `%LOCALAPPDATA%\TaskManagerTm\settings.json` | 設定（壞掉時改名成 `settings.broken-*.json`）。含使用者釘住、不再提醒、在背景時一律使用效率模式的程式的完整路徑（路徑裡可能有使用者名稱） |
+| `%LOCALAPPDATA%\TaskManagerTm\settings-new.json` | 1.1.1、1.1.2 新增那幾項設定的另一份（系統匣長條、釘住清單、不再提醒清單、小視窗多顯示的內容、「AI 要改東西時先問我」、背景效率模式清單與「只在用電池時」），讓舊版視窗改寫 `settings.json` 之後還找得回來 |
 | `%LOCALAPPDATA%\TaskManagerTm\history\` | 跨日紀錄：每分鐘整台總量與當時 CPU、記憶體、磁碟、網路、GPU 用最多的幾個程式名稱，保留 30 天、上限 64 MB |
 | `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | 過去的提醒：時間與提醒文字（含程式名稱、PID、用量）。保留 30 天、最多 2000 則，不加密、不外傳；AI 連線開著時 AI 工具查紀錄會一起拿到 |
 | `%LOCALAPPDATA%\TaskManagerTm\cpu-history.json`、`history-since.txt` | 應用程式歷程記錄 |
@@ -121,4 +128,4 @@
 
 ## 被防毒或 EDR 擋下時
 
-本程式的行為（列舉行程、結束行程、讀寫啟動項目、提權小程式、記憶體傾印）容易被行為偵測標記。需要放行時請以那一版的雜湊與安裝路徑為準。
+本程式的行為（列舉行程、結束行程、讀寫啟動項目、提權小程式、記憶體傾印）容易被行為偵測標記。出版前用 Windows 內建的 Microsoft Defender 掃過，沒有報告問題；其他防毒或 EDR 的結果可能不同，主控台有沒有偵測紀錄要請 IT 查。需要放行時，請以發佈頁 `SHA256SUMS.txt` 與安裝路徑為準。
