@@ -467,6 +467,16 @@ pub trait Actions: Send + Sync {
     /// TM 要結束了：背景效率模式自己開過的全部還原。
     fn release_efficient(&self) {}
     fn elevated_status(&self) -> ElevatedStatus;
+    /// 提權小程式還在：需要系統管理員權限的事不會再跳 Windows 的確認視窗。
+    fn helper_active(&self) -> bool {
+        false
+    }
+    /// 現在做事有沒有系統管理員權限（自己提權，或小程式還在）。
+    fn holds_admin(&self) -> bool {
+        self.helper_active()
+    }
+    /// 使用者收回：小程式結束（正在寫傾印的讓它寫完）。
+    fn release_helper(&self) {}
     /// 有沒有登記偵錯工具（沒有就停用「偵錯」）。
     fn debugger_available(&self) -> bool;
     /// 傾印檔的預設位置（不覆蓋既有檔案）。

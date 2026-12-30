@@ -42,6 +42,7 @@
   { "name": "settings-about", "page": "settings", "steps": [["wheel", 640, 500, -20], ["wheel", 640, 500, -20], ["wheel", 640, 500, -20]] },
   { "name": "settings-background", "page": "settings", "height": 1000, "settings": { "background_efficiency": ["c:\\program files\\google chrome\\chrome.exe", "c:\\program files\\line\\line.exe"] }, "steps": [["wheel", 640, 500, -6]] },
   { "name": "settings-ai", "page": "settings", "height": 1250, "settings": { "ai_connection": true, "ai_ask_first": true }, "steps": [["wheel", 640, 500, -20], ["wheel", 640, 500, -20], ["wheel", 640, 500, -20], ["wheel", 640, 500, 2]] },
+  { "name": "admin-held", "page": "processes", "env": "TM_SHOT_ADMIN", "steps": [] },
   { "name": "low-memory", "page": "processes", "extra": ["/lowmemory"], "steps": [] },
   { "name": "process-curve", "page": "processes", "steps": [["right", 343, 220], ["click", 418, 645], ["sleep", 45]] },
   { "name": "process-pinned", "page": "processes", "settings": { "pinned": ["c:\\program files\\google chrome\\chrome.exe", "c:\\program files\\line\\line.exe"] }, "steps": [["right", 343, 188], ["click", 418, 645], ["sleep", 45]] },

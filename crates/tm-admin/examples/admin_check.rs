@@ -26,7 +26,7 @@ mod check {
     use tm_core::admin::{Command as Ask, ProcessOp, Reply};
     use tm_core::{Priority, ProcessKey, Source};
     use tm_win::actions::proc;
-    use tm_win::admin::{AdminClient, ElevatedLauncher, Launcher, PlainLauncher};
+    use tm_win::admin::{AdminClient, ElevatedLauncher, Launcher, PlainLauncher, sha256};
 
     struct Report {
         text: String,
@@ -106,7 +106,12 @@ mod check {
         let admin = folder.join("tm-admin.exe");
         let launcher: Box<dyn Launcher> = if elevate {
             println!("接下來會跳 Windows 的確認視窗（程式名稱 tm-admin.exe）。");
-            Box::new(ElevatedLauncher(admin))
+            // 跟正式版一樣：核對雜湊、握住檔案，再跳確認視窗。
+            let hash = std::fs::read(&admin)
+                .ok()
+                .and_then(|content| sha256(&content));
+            report.line(hash.is_some(), "算小程式的雜湊", hash.is_some());
+            Box::new(ElevatedLauncher(admin, hash))
         } else {
             Box::new(PlainLauncher(admin))
         };
@@ -195,7 +200,8 @@ mod check {
             .iter()
             .find(|p| p.key.pid == helper)
             .map(|p| p.key);
-        drop(client);
+        // 跟按「立刻收回」一樣。
+        client.release();
         let started = Instant::now();
         let alive = || {
             helper_key.is_some_and(|key| {
@@ -205,7 +211,7 @@ mod check {
         while alive() && started.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(100));
         }
-        report.line(!alive(), "關掉連線後小程式自己結束", helper);
+        report.line(!alive(), "立刻收回後小程式自己結束", helper);
     }
 
     fn dump_through_helper(

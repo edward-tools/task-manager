@@ -410,4 +410,7 @@ pub mod reply {
     pub fn no_job(id: u64) -> String {
         format!("There is no job {id} (jobs are cleared when the AI connection is turned off).")
     }
+    pub fn path_not_local() -> &'static str {
+        "Only files on this PC's drives and mapped network drives (X:\\…) can be checked, not network paths (\\\\server\\…)."
+    }
 }

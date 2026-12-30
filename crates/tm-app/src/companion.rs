@@ -138,6 +138,9 @@ impl Companion {
         });
         service.publish(history);
         service.share_curves(self.curves.clone());
+        if let Some(dir) = &self.config_dir {
+            service.log_to(dir.join(tm_core::ailog::FILE_NAME));
+        }
         service.set_ask_first(self.ask_first);
         service.set_allow(self.allow);
         if let Some(dir) = &self.config_dir {

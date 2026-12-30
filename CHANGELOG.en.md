@@ -2,6 +2,27 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.1.5 (2026-12-31)
+
+The fixes in this version come from an external security review. **Reported by Edward.dw.Hsieh**. Thank you.
+
+**New**
+
+- **AI action log**: every time an AI tool asks to end a program, change priority, control a service or change a startup item, it is recorded, including requests that were not carried out. Open or clear the log in the AI section of Settings. Command lines are not recorded.
+- **Give up administrator rights at any time**: after you approve the Windows administrator prompt, the window shows that administrator rights are held. Select "Release now" to end them.
+
+**Fixed**
+
+- While Task Manager TM is running, if another program edits the settings file to loosen AI permissions, the change takes effect only after you agree on screen. Stricter settings still apply right away.
+- Before asking Windows for administrator rights, Task Manager TM checks that its helper program (`tm-admin.exe`) is the file shipped with this version. If it isn't, the helper is not started.
+- System components that `tm.exe` needs at startup are loaded only from the Windows system folder.
+- When an AI tool asks which program is using a file, only drives on this computer and mapped network drives are accepted, not network paths such as `\\server\...`. Your own lookups in the window are not affected.
+- If creating a dump file fails or is cancelled, only the file created for that dump is removed.
+
+**Upgrading**
+
+- Your AI permission settings stay as they are.
+
 ## 1.1.4 (2026-12-30)
 
 **New**

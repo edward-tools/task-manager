@@ -356,6 +356,9 @@ pub mod action {
     pub fn dumper_wait_failed(error: &str) -> String {
         format!("等不到 tm-dump：{error}")
     }
+    pub fn dump_moved(real: &str) -> String {
+        format!("選的位置會連到別處（{real}），沒有建立傾印檔。請直接選實際的資料夾。")
+    }
 }
 
 pub mod proc {
@@ -597,6 +600,9 @@ pub mod admin {
     }
     pub fn boot_record_unreadable(error: &str) -> String {
         format!("讀不到開機紀錄（{error}）")
+    }
+    pub fn mismatch() -> &'static str {
+        "tm-admin.exe 跟這個工作管理員不是同一套（檔案不見、壞了或被換過），沒有啟動它。請重新安裝工作管理員。"
     }
 }
 

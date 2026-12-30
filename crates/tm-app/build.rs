@@ -5,9 +5,22 @@ fn main() {
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=../../Cargo.toml");
     println!("cargo:rustc-env=TM_BUILD_DATE={}", today());
+    // 正式打包時帶著 `tm-admin.exe` 的 SHA-256（tools/build-release.ps1），提權前核對。
+    println!("cargo:rerun-if-env-changed=TM_ADMIN_SHA256");
+    let hash = std::env::var("TM_ADMIN_SHA256").unwrap_or_default();
+    assert!(
+        hash.is_empty() || (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())),
+        "TM_ADMIN_SHA256 不是 SHA-256"
+    );
+    println!(
+        "cargo:rustc-env=TM_ADMIN_SHA256_MARK=tm-admin-sha256={}",
+        hash.to_lowercase()
+    );
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // 靜態匯入的 DLL 只從 System32 載入。
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     let mut resource = winresource::WindowsResource::new();
     resource
         .set_language(0x0404) // 繁體中文（台灣）

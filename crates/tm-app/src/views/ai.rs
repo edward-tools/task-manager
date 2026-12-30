@@ -40,6 +40,98 @@ fn guide_name(program_dir: &std::path::Path, lang: Lang) -> &'static str {
     }
 }
 
+/// 設定檔裡比這個視窗寬的 AI 設定：true 表示那一項要放寬。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Looser {
+    connection: bool,
+    ask_first: bool,
+    processes: bool,
+    services: bool,
+    startup: bool,
+    commands: bool,
+}
+
+impl Looser {
+    fn between(now: &Settings, found: &Settings) -> Self {
+        Self {
+            connection: !now.ai_connection && found.ai_connection,
+            ask_first: now.ai_ask_first && !found.ai_ask_first,
+            processes: now.ai_block_processes && !found.ai_block_processes,
+            services: now.ai_block_services && !found.ai_block_services,
+            startup: now.ai_block_startup && !found.ai_block_startup,
+            commands: now.ai_hide_commands && !found.ai_hide_commands,
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        Self {
+            connection: self.connection && other.connection,
+            ask_first: self.ask_first && other.ask_first,
+            processes: self.processes && other.processes,
+            services: self.services && other.services,
+            startup: self.startup && other.startup,
+            commands: self.commands && other.commands,
+        }
+    }
+
+    fn any(self) -> bool {
+        self != Self::default()
+    }
+
+    /// 這幾項的值從 `from` 抄到 `to`。
+    fn copy(self, from: &Settings, to: &mut Settings) {
+        macro_rules! copy {
+            ($($flag:ident $field:ident),*) => {
+                $(if self.$flag {
+                    to.$field = from.$field;
+                })*
+            };
+        }
+        copy!(
+            connection ai_connection,
+            ask_first ai_ask_first,
+            processes ai_block_processes,
+            services ai_block_services,
+            startup ai_block_startup,
+            commands ai_hide_commands
+        );
+    }
+
+    /// 確認框裡一項一行。
+    fn lines(self) -> String {
+        [
+            (
+                self.connection,
+                t!(app::ai::turn_on(t!(app::ai::allow_title))),
+            ),
+            (
+                self.ask_first,
+                t!(app::ai::turn_off(t!(app::ai::ask_title))),
+            ),
+            (
+                self.processes,
+                t!(app::ai::turn_on(t!(win::ai::allow_processes))),
+            ),
+            (
+                self.services,
+                t!(app::ai::turn_on(t!(win::ai::allow_services))),
+            ),
+            (
+                self.startup,
+                t!(app::ai::turn_on(t!(win::ai::allow_startup))),
+            ),
+            (
+                self.commands,
+                t!(app::ai::turn_on(t!(win::ai::show_commands))),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(on, line)| on.then_some(line))
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
+}
+
 struct Confirm {
     job: u64,
     what: String,
@@ -60,6 +152,10 @@ pub(super) struct AiUi {
     notes: Vec<Note>,
     unfinished: bool,
     ticking: bool,
+    /// 別人改設定檔要放寬、使用者還沒回答的。
+    loosen: Option<Looser>,
+    /// 使用者按了不套用、但寫不回設定檔的：同一組不再問。
+    declined: Looser,
 }
 
 fn state_text(state: &ActionState) -> String {
@@ -77,6 +173,11 @@ struct Note {
     request: String,
     what: String,
     state: ActionState,
+}
+
+/// 這個對話框是 AI 的確認框（要求或放寬權限）：有防誤按，關掉就是不同意。
+fn is_ai_dialog(dialog: Option<&Dialog>) -> bool {
+    dialog.is_some_and(|d| matches!(d.command, Command::AiAnswer(_) | Command::AiLoosen))
 }
 
 /// 提醒列加一件。同一件事照工作編號（沒有編號照要求的內容）換掉舊的那一列：
@@ -97,18 +198,19 @@ fn confirm_job(dialog: Option<&Dialog>) -> Option<u64> {
 impl Main {
     /// 還有 AI 的要求在等使用者。
     pub(super) fn ai_waiting(&self) -> bool {
-        !self.ai.pending.is_empty() || confirm_job(self.dialog.as_ref()).is_some()
+        !self.ai.pending.is_empty()
+            || self.ai.loosen.is_some()
+            || is_ai_dialog(self.dialog.as_ref())
     }
 
     /// AI 確認框開著、但使用者還沒看夠久：按鍵與點擊都不收（按鍵在 `Main::new`、滑鼠在覆蓋層攔）。
     pub(super) fn ai_unarmed(&self) -> bool {
-        confirm_job(self.dialog.as_ref()).is_some()
-            && self.ai.seen_at.is_none_or(|at| at.elapsed() < ARM)
+        is_ai_dialog(self.dialog.as_ref()) && self.ai.seen_at.is_none_or(|at| at.elapsed() < ARM)
     }
 
     /// 確認框跳出來、或視窗剛回到使用者眼前：重新起算，焦點放回對話框本身。
     pub(super) fn restart_arming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if confirm_job(self.dialog.as_ref()).is_none() {
+        if !is_ai_dialog(self.dialog.as_ref()) {
             return;
         }
         let seen = window.is_window_active() && self.visible && !self.hidden;
@@ -123,8 +225,72 @@ impl Main {
         }
     }
 
+    /// 使用者回答了放寬權限的確認框。
+    pub(super) fn answer_loosen(
+        &mut self,
+        apply: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(asked) = self.ai.loosen.take() else {
+            return;
+        };
+        let Some(store) = &self.store else {
+            return;
+        };
+        let found = store.peek();
+        if apply {
+            // 只套用問過的、而且檔案裡現在還是那樣的。
+            let Some(found) = found else {
+                return;
+            };
+            let take = asked.and(Looser::between(&self.settings, &found));
+            take.copy(&found, &mut self.settings);
+            take.copy(&found, &mut self.saved);
+            self.companion.set_ask_first(self.settings.ai_ask_first);
+            self.companion.set_allow(self.settings.ai_allow());
+            self.pump_ai(window, cx);
+        } else {
+            // 把目前較嚴的值寫回去。
+            let mut base = self.saved.clone();
+            asked.copy(&found.unwrap_or_default(), &mut base);
+            if let Err(error) = store.save_changes(&base, &self.saved) {
+                self.ai.declined = asked;
+                self.notice = Some(t!(app::main::settings_save_failed(&error.to_string())).into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// 設定檔要放寬的項目變了：收掉舊的問題，有新的就問。
+    fn follow_looser(&mut self, looser: Looser, window: &mut Window, cx: &mut Context<Self>) {
+        if looser != self.ai.declined {
+            self.ai.declined = Looser::default();
+        }
+        let ask = (looser.any() && looser != self.ai.declined).then_some(looser);
+        if ask == self.ai.loosen {
+            return;
+        }
+        if matches!(&self.dialog, Some(d) if matches!(d.command, Command::AiLoosen)) {
+            self.close_overlay_now(window, cx);
+        }
+        self.ai.loosen = ask;
+        if ask.is_some() {
+            self.attention(
+                true,
+                t!(app::ai::loosen_title),
+                t!(app::ai::loosen_toast),
+                cx,
+            );
+        }
+    }
+
     /// 別的對話框要蓋上來：AI 的確認放回隊伍最前面，之後再問。
     pub(super) fn set_aside_ai(&mut self) {
+        // 放寬的問題還記著，對話框空下來會再跳。
+        if matches!(&self.dialog, Some(d) if matches!(d.command, Command::AiLoosen)) {
+            self.dialog = None;
+        }
         if confirm_job(self.dialog.as_ref()).is_some() {
             self.dialog = None;
             if let Some(confirm) = self.ai.shown.take() {
@@ -244,6 +410,18 @@ impl Main {
         {
             return;
         }
+        if let Some(looser) = self.ai.loosen {
+            let mut dialog = Dialog::new(
+                t!(app::ai::loosen_title),
+                t!(app::ai::loosen_body(&looser.lines())),
+                t!(app::ai::loosen_apply),
+                Command::AiLoosen,
+            );
+            dialog.cancel = t!(app::ai::loosen_keep);
+            self.ask(dialog, window, cx);
+            self.restart_arming(window, cx);
+            return;
+        }
         let Some(confirm) = self.ai.pending.pop_front() else {
             return;
         };
@@ -323,26 +501,28 @@ impl Main {
             }
             return;
         };
-        if found.ai_ask_first != self.saved.ai_ask_first {
-            self.settings.ai_ask_first = found.ai_ask_first;
-            self.saved.ai_ask_first = found.ai_ask_first;
-            self.companion.set_ask_first(found.ai_ask_first);
-            cx.notify();
-        }
+        // AI 的設定：變嚴的直接跟；放寬的要使用者同意，在那之前 `settings` 與 `saved`
+        // 都留著原值，存別的設定時不會帶進來、也不會蓋掉檔案裡的。
+        let looser =
+            Looser::between(&self.settings, &found).and(Looser::between(&self.saved, &found));
         macro_rules! follow {
-            ($field:ident) => {
-                if found.$field != self.saved.$field {
+            ($field:ident, $loose:expr) => {
+                if !$loose && found.$field != self.saved.$field {
                     self.settings.$field = found.$field;
                     self.saved.$field = found.$field;
+                    self.companion.set_ask_first(self.settings.ai_ask_first);
                     self.companion.set_allow(self.settings.ai_allow());
                     cx.notify();
                 }
             };
         }
-        follow!(ai_block_processes);
-        follow!(ai_block_services);
-        follow!(ai_block_startup);
-        follow!(ai_hide_commands);
+        follow!(ai_connection, looser.connection);
+        follow!(ai_ask_first, looser.ask_first);
+        follow!(ai_block_processes, looser.processes);
+        follow!(ai_block_services, looser.services);
+        follow!(ai_block_startup, looser.startup);
+        follow!(ai_hide_commands, looser.commands);
+        self.follow_looser(looser, window, cx);
         if found.background_efficiency != self.saved.background_efficiency
             || found.background_efficiency_battery_only
                 != self.saved.background_efficiency_battery_only
@@ -360,9 +540,7 @@ impl Main {
         if self.efficiency_role_changed() {
             self.apply_background_efficiency();
         }
-        if found.ai_connection != self.saved.ai_connection || found.alerts != self.saved.alerts {
-            self.settings.ai_connection = found.ai_connection;
-            self.saved.ai_connection = found.ai_connection;
+        if found.alerts != self.saved.alerts {
             self.settings.alerts = found.alerts.clone();
             self.saved.alerts = found.alerts;
             if !self.settings.alerts.enabled {
@@ -448,6 +626,21 @@ impl Main {
             ask,
             colors,
         ));
+        let log_buttons = div()
+            .flex()
+            .gap(px(8.))
+            .child(
+                popup::button("ai-log-open", t!(app::ai::log_open), false, colors)
+                    .tab_index(0)
+                    .test_support()
+                    .on_click(cx.listener(|m, _, w, cx| m.open_ai_log(w, cx))),
+            )
+            .child(
+                popup::button("ai-log-clear", t!(app::ai::log_clear), false, colors)
+                    .tab_index(0)
+                    .test_support()
+                    .on_click(cx.listener(|m, _, _, cx| m.clear_ai_log(cx))),
+            );
         cards.extend([
             div()
                 .flex_shrink_0()
@@ -501,8 +694,48 @@ impl Main {
                             })),
                     ),
             ),
+            card(
+                t!(app::ai::log_title),
+                t!(app::ai::log_note),
+                log_buttons,
+                colors,
+            ),
         ]);
         cards
+    }
+
+    fn ai_log_file(&self) -> Option<std::path::PathBuf> {
+        let settings = self.store.as_ref()?.file();
+        Some(settings.with_file_name(tm_core::ailog::FILE_NAME))
+    }
+
+    /// 用記事本開：`.jsonl` 不一定有對應的程式。
+    fn open_ai_log(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.ai_log_file().filter(|file| file.is_file()) {
+            Some(file) => {
+                let action = Action::Run {
+                    command: format!("notepad.exe \"{}\"", file.display()),
+                    elevated: false,
+                };
+                self.perform(vec![action], window, cx);
+            }
+            None => {
+                self.notice = Some(t!(app::ai::log_empty).into());
+                cx.notify();
+            }
+        }
+    }
+
+    fn clear_ai_log(&mut self, cx: &mut Context<Self>) {
+        let failed = self
+            .ai_log_file()
+            .and_then(|file| std::fs::remove_file(file).err())
+            .filter(|error| error.kind() != std::io::ErrorKind::NotFound);
+        self.notice = Some(match failed {
+            Some(error) => t!(app::ai::log_clear_failed(&error.to_string())).into(),
+            None => t!(app::ai::log_cleared).into(),
+        });
+        cx.notify();
     }
 
     /// 「AI 可以做哪些事」。
@@ -643,6 +876,21 @@ impl Main {
                 .test_support()
         };
         let mut bars = Vec::new();
+        if !self.elevated && self.backend.helper_active() {
+            let text = div().child(t!(app::main::admin_held)).into_any_element();
+            bars.push(
+                bar("admin-held", text, 72., colors.accent).child(
+                    popup::button("admin-release", t!(app::main::admin_release), false, colors)
+                        .h(px(24.))
+                        .tab_index(0)
+                        .test_support()
+                        .on_click(cx.listener(|m, _, _, cx| {
+                            m.backend.release_helper();
+                            cx.notify();
+                        })),
+                ),
+            );
+        }
         if matches!(self.page, super::Page::Processes | super::Page::Performance)
             && let Some(line) = self.slow_line(cx)
         {

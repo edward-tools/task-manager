@@ -157,6 +157,12 @@ pub mod main {
     pub fn frozen() -> &'static str {
         "已暫停（放開 Ctrl 繼續）"
     }
+    pub fn admin_held() -> &'static str {
+        "目前有系統管理員權限"
+    }
+    pub fn admin_release() -> &'static str {
+        "立刻收回"
+    }
 }
 
 pub mod actions {
@@ -1164,6 +1170,50 @@ pub mod ai {
     }
     pub fn view() -> &'static str {
         "查看"
+    }
+    pub fn turn_on(what: &str) -> String {
+        format!("・打開「{what}」")
+    }
+    pub fn turn_off(what: &str) -> String {
+        format!("・關掉「{what}」")
+    }
+    pub fn loosen_title() -> &'static str {
+        "要放寬 AI 的權限嗎？"
+    }
+    pub fn loosen_toast() -> &'static str {
+        "設定檔被改過，要放寬 AI 的權限。"
+    }
+    pub fn loosen_body(lines: &str) -> String {
+        format!(
+            "設定檔被別的程式或另一個工作管理員視窗改過，要放寬 AI 的權限：\n\n{lines}\n\n不是你自己改的，請按「不套用」。"
+        )
+    }
+    pub fn loosen_apply() -> &'static str {
+        "套用"
+    }
+    pub fn loosen_keep() -> &'static str {
+        "不套用"
+    }
+    pub fn log_title() -> &'static str {
+        "AI 動作紀錄"
+    }
+    pub fn log_note() -> &'static str {
+        "AI 要求結束程式、改優先順序、控制服務、改啟動項目，每一次都記下來（包括沒做的）。不記命令列，最多 1 MB，滿了丟最舊的。"
+    }
+    pub fn log_open() -> &'static str {
+        "開啟紀錄"
+    }
+    pub fn log_clear() -> &'static str {
+        "清除紀錄"
+    }
+    pub fn log_empty() -> &'static str {
+        "還沒有 AI 動作紀錄"
+    }
+    pub fn log_cleared() -> &'static str {
+        "已清除 AI 動作紀錄"
+    }
+    pub fn log_clear_failed(why: &str) -> String {
+        format!("清除不了紀錄：{why}")
     }
 }
 

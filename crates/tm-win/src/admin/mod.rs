@@ -2,8 +2,12 @@
 
 pub mod pipe;
 
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use tm_core::action::ActionError;
@@ -16,6 +20,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::SEE_MASK_NOCLOSEPROCESS;
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
+use crate::actions::dump::{self, final_path};
 use crate::actions::platform::{Open, shell_execute};
 use crate::query;
 use crate::sys::Handle;
@@ -62,19 +67,101 @@ fn helper(process: Handle) -> Result<Helper> {
     Ok(Helper { process, pid })
 }
 
-/// 正式用：跳 Windows 的確認視窗。
-pub struct ElevatedLauncher(pub PathBuf);
+/// 安裝的執行檔裡記的 `tm-admin.exe` SHA-256（`tm-app` 的 build.rs 寫成
+/// `tm-admin-sha256=<64 個十六進位字>`）。開發時的一般編譯沒有，回 `None`。
+pub fn admin_hash(mark: &str) -> Option<[u8; 32]> {
+    let hex = mark.strip_prefix("tm-admin-sha256=")?;
+    if hex.len() != 64 || !hex.is_ascii() {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+pub fn sha256(data: &[u8]) -> Option<[u8; 32]> {
+    use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+
+    let mut out = [0u8; 32];
+    // SAFETY: 虛擬控制代碼；輸入與輸出都照切片的長度。
+    let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) };
+    status.is_ok().then_some(out)
+}
+
+fn mismatch() -> ActionError {
+    ActionError::failed(|| tm_core::t!(win::admin::mismatch).to_owned())
+}
+
+/// 握住小程式、核對內容與真正位置，再叫 `start` 用那個位置啟動；握到它回來為止
+/// （提權啟動是按完 Windows 的確認視窗、程序起來之後）。期間別的程式改寫、改名、
+/// 刪除不了它。沒有記雜湊（開發時的編譯）就直接啟動。
+pub fn checked(
+    path: &Path,
+    expected: Option<[u8; 32]>,
+    start: impl FnOnce(&Path) -> Result<Helper>,
+) -> Result<Helper> {
+    let Some(expected) = expected else {
+        return start(path);
+    };
+    match hold(path, expected) {
+        Ok((_held, real)) => start(&real),
+        // 升級中：舊的 `tm` 對上新裝的小程式，不是被改過。
+        Err(_) if moved_by_update() => Err(ActionError::failed(|| {
+            tm_core::t!(win::admin::updated).to_owned()
+        })),
+        Err(error) => Err(error),
+    }
+}
+
+fn hold(path: &Path, expected: [u8; 32]) -> Result<(File, PathBuf)> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // 只讓別人讀（啟動它也算讀）。
+    const FILE_SHARE_READ: u32 = 1;
+    let unopened = |e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::NotFound => mismatch(),
+        _ => ActionError::failed(|| tm_core::t!(win::admin::start_failed(&e.to_string()))),
+    };
+    let mut held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+        .map_err(unopened)?;
+    let real = final_path(&held).map_err(unopened)?;
+    // 檔案本身是連到別處的捷徑：路徑跟「資料夾的真正位置加檔名」對不起來。
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(mismatch());
+    };
+    let folder = dump::open_folder(folder)
+        .and_then(|f| final_path(&f))
+        .map_err(unopened)?;
+    let same =
+        folder.join(name).to_string_lossy().to_lowercase() == real.to_string_lossy().to_lowercase();
+    let mut content = Vec::new();
+    held.read_to_end(&mut content).map_err(unopened)?;
+    if !same || sha256(&content) != Some(expected) {
+        return Err(mismatch());
+    }
+    Ok((held, dump::plain_path(&real)))
+}
+
+/// 正式用：跳 Windows 的確認視窗。第二個值是小程式該有的 SHA-256。
+pub struct ElevatedLauncher(pub PathBuf, pub Option<[u8; 32]>);
 
 impl Launcher for ElevatedLauncher {
     fn launch(&self, arguments: &str) -> Result<Helper> {
-        let open = Open {
-            file: self.0.to_string_lossy().into_owned(),
-            arguments: arguments.to_owned(),
-            elevated: true,
-            ..Open::default()
-        };
-        let process = shell_execute(&open, Some(SEE_MASK_NOCLOSEPROCESS))?;
-        helper(Handle(process))
+        checked(&self.0, self.1, |path| {
+            let open = Open {
+                file: path.to_string_lossy().into_owned(),
+                arguments: arguments.to_owned(),
+                elevated: true,
+                ..Open::default()
+            };
+            let process = shell_execute(&open, Some(SEE_MASK_NOCLOSEPROCESS))?;
+            helper(Handle(process))
+        })
     }
 
     fn elevates(&self) -> bool {
@@ -149,6 +236,10 @@ impl Connection {
 #[derive(Default)]
 struct State {
     connection: Option<Connection>,
+    /// 使用者收回時還在寫傾印的小程式：寫完就放掉。
+    retiring: Vec<Connection>,
+    /// (小程式 PID, 它手上幾個傾印)。
+    dumps: HashMap<u32, usize>,
     /// 上次按「否」的時間。
     cancelled: Option<Instant>,
 }
@@ -157,10 +248,40 @@ pub struct AdminClient {
     launcher: Box<dyn Launcher>,
     state: Arc<Mutex<State>>,
     clock: Box<dyn Fn() -> Instant + Send + Sync>,
+    /// 手上有沒有能用的小程式。畫面每次畫都問，不能去等上面那把鎖
+    /// （按 Windows 確認視窗的時候一直鎖著）。
+    active: Arc<AtomicBool>,
+}
+
+/// 交給小程式寫的一個傾印；丟掉表示不再問它了。
+pub struct HelperDump<'a> {
+    client: &'a AdminClient,
+    pid: u32,
+    pub job: u32,
+}
+
+impl HelperDump<'_> {
+    /// 送給寫這個傾印的那個小程式（收回之後也還是它），不另外啟動。
+    pub fn call(&self, command: &Command) -> Result<Reply> {
+        self.client.call_on(self.pid, command)
+    }
+}
+
+impl Drop for HelperDump<'_> {
+    fn drop(&mut self) {
+        let mut state = self.client.lock();
+        if let Some(count) = state.dumps.get_mut(&self.pid) {
+            *count -= 1;
+            if *count == 0 {
+                state.dumps.remove(&self.pid);
+                state.retiring.retain(|c| c.helper.pid != self.pid);
+            }
+        }
+    }
 }
 
 /// 小程式一結束就把連線丟掉：閒置自己結束的時候沒有人會來呼叫。
-fn watch(state: &Arc<Mutex<State>>, helper: &Helper) {
+fn watch(state: &Arc<Mutex<State>>, active: &Arc<AtomicBool>, helper: &Helper) {
     let (process, pid) = (helper.process.0, helper.pid);
     let mut copy = HANDLE::default();
     // SAFETY: 複製一份自己的控制代碼，交給監看執行緒關。
@@ -173,6 +294,7 @@ fn watch(state: &Arc<Mutex<State>>, helper: &Helper) {
     }
     let copy = Handle(copy);
     let state = Arc::downgrade(state);
+    let active = active.clone();
     std::thread::spawn(move || {
         let copy = copy;
         // SAFETY: 控制代碼由這個執行緒擁有。
@@ -181,6 +303,7 @@ fn watch(state: &Arc<Mutex<State>>, helper: &Helper) {
             return;
         };
         let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.retiring.retain(|c| c.helper.pid != pid);
         // 已經換過新的就不動。
         if state
             .connection
@@ -188,6 +311,7 @@ fn watch(state: &Arc<Mutex<State>>, helper: &Helper) {
             .is_some_and(|c| c.helper.pid == pid)
         {
             state.connection = None;
+            active.store(false, Ordering::SeqCst);
         }
     });
 }
@@ -219,6 +343,7 @@ impl AdminClient {
             launcher,
             state: Arc::default(),
             clock: Box::new(Instant::now),
+            active: Arc::default(),
         }
     }
 
@@ -229,8 +354,11 @@ impl AdminClient {
     }
 
     /// 放在 `tm.exe` 旁邊的 `tm-admin.exe`，提權啟動。
-    pub fn elevated(folder: &Path) -> Self {
-        Self::new(Box::new(ElevatedLauncher(folder.join("tm-admin.exe"))))
+    pub fn elevated(folder: &Path, sha256: Option<[u8; 32]>) -> Self {
+        Self::new(Box::new(ElevatedLauncher(
+            folder.join("tm-admin.exe"),
+            sha256,
+        )))
     }
 
     fn connect(&self) -> Result<Connection> {
@@ -275,10 +403,57 @@ impl AdminClient {
         }
     }
 
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// 送一個指令。`submitted` 是使用者按下去的時間：在那之後按過「否」，
     /// 同一批排隊的指令不再跳確認視窗。
     pub fn call(&self, command: &Command, submitted: Instant) -> Result<Reply> {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        self.call_locked(&mut self.lock(), command, submitted)
+    }
+
+    /// 開始一個傾印，之後的詢問與取消都找接下它的那個小程式。
+    pub fn start_dump(&self, command: &Command, submitted: Instant) -> Result<HelperDump<'_>> {
+        let mut state = self.lock();
+        let reply = self.call_locked(&mut state, command, submitted)?;
+        let (Reply::Dump { job }, Some(pid)) =
+            (reply, state.connection.as_ref().map(|c| c.helper.pid))
+        else {
+            return Err(lost(said(|| tm_core::t!(win::action::bad_reply))));
+        };
+        *state.dumps.entry(pid).or_default() += 1;
+        Ok(HelperDump {
+            client: self,
+            pid,
+            job,
+        })
+    }
+
+    /// 使用者收回系統管理員權限：關掉管道，小程式馬上結束。正在寫傾印的讓它寫完，
+    /// 之後要權限的事另外啟動一個（再問一次）。
+    pub fn release(&self) {
+        self.active.store(false, Ordering::SeqCst);
+        let mut state = self.lock();
+        if let Some(connection) = state.connection.take()
+            && state.dumps.contains_key(&connection.helper.pid)
+        {
+            state.retiring.push(connection);
+        }
+        self.active.store(false, Ordering::SeqCst);
+    }
+
+    /// 有沒有還能接指令的小程式。不等鎖。
+    pub fn active(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    fn call_locked(
+        &self,
+        state: &mut State,
+        command: &Command,
+        submitted: Instant,
+    ) -> Result<Reply> {
         let now = (self.clock)();
         if state
             .connection
@@ -287,6 +462,7 @@ impl AdminClient {
         {
             // 關掉管道，舊的小程式跟著結束。
             state.connection = None;
+            self.active.store(false, Ordering::SeqCst);
         }
         if state.connection.is_none() {
             if state.cancelled.is_some_and(|at| at >= submitted) {
@@ -294,8 +470,9 @@ impl AdminClient {
             }
             match self.connect() {
                 Ok(connection) => {
-                    watch(&self.state, &connection.helper);
+                    watch(&self.state, &self.active, &connection.helper);
                     state.connection = Some(connection);
+                    self.active.store(true, Ordering::SeqCst);
                 }
                 Err(error) => {
                     if error == ActionError::Cancelled {
@@ -328,6 +505,39 @@ impl AdminClient {
             }
             Err(error) => {
                 state.connection = None;
+                self.active.store(false, Ordering::SeqCst);
+                Err(lost(error))
+            }
+        }
+    }
+
+    fn call_on(&self, pid: u32, command: &Command) -> Result<Reply> {
+        let mut state = self.lock();
+        let now = (self.clock)();
+        let state = &mut *state;
+        let Some(connection) = state
+            .connection
+            .iter_mut()
+            .chain(&mut state.retiring)
+            .find(|c| c.helper.pid == pid)
+        else {
+            return Err(lost(said(|| tm_core::t!(win::admin::not_connected))));
+        };
+        match connection.call(command) {
+            Ok(response) => {
+                connection.last = now;
+                response
+            }
+            Err(error) => {
+                state.retiring.retain(|c| c.helper.pid != pid);
+                if state
+                    .connection
+                    .as_ref()
+                    .is_some_and(|c| c.helper.pid == pid)
+                {
+                    state.connection = None;
+                    self.active.store(false, Ordering::SeqCst);
+                }
                 Err(lost(error))
             }
         }
@@ -384,7 +594,128 @@ pub fn accept(server: &PipeServer, helper: &Helper) -> Result<()> {
 mod tests {
     use std::sync::mpsc::{Sender, channel};
 
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    };
+
     use super::*;
+
+    /// 扮啟動器：核對過了才用不提權的方式啟動，記下叫了幾次。
+    struct Checked(PathBuf, [u8; 32], Arc<Mutex<u32>>);
+
+    impl Launcher for Checked {
+        fn launch(&self, arguments: &str) -> Result<Helper> {
+            checked(&self.0, Some(self.1), |path| {
+                *self.2.lock().unwrap() += 1;
+                // 啟動的當下換不掉。
+                assert!(std::fs::write(path, b"x").is_err());
+                assert!(std::fs::remove_file(path).is_err());
+                PlainLauncher(path.to_path_buf()).launch(arguments)
+            })
+        }
+    }
+
+    #[test]
+    fn a_replaced_helper_is_not_started() {
+        let folder = std::env::temp_dir().join(format!("tm-checked-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("tm-admin.exe");
+        // 扮小程式的是系統的 whoami：不認得參數，馬上結束。
+        let system = std::env::var_os("SystemRoot").unwrap();
+        std::fs::copy(Path::new(&system).join(r"System32\whoami.exe"), &path).unwrap();
+        let good = sha256(&std::fs::read(&path).unwrap()).unwrap();
+        let started = Arc::new(Mutex::new(0));
+        let call = || {
+            AdminClient::new(Box::new(Checked(path.clone(), good, started.clone())))
+                .call(&Command::Ping, Instant::now())
+        };
+        let refused = |answer: Result<Reply>| matches!(answer, Err(ActionError::Failed(m)) if m.zh == tm_core::i18n::zh::win::admin::mismatch());
+
+        // 原本那一個：啟動得了（假的小程式連不上，是另一種錯）。
+        assert!(!refused(call()));
+        assert_eq!(*started.lock().unwrap(), 1);
+
+        let mut other = std::fs::read(&path).unwrap();
+        other.push(0);
+        std::fs::write(&path, other).unwrap();
+        assert!(refused(call()), "內容換過");
+        std::fs::remove_file(&path).unwrap();
+        assert!(refused(call()), "檔案不見");
+        assert_eq!(*started.lock().unwrap(), 1, "不符的不啟動");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_recorded_hash_is_read_from_its_mark() {
+        assert_eq!(admin_hash("tm-admin-sha256="), None);
+        let hex = "0f".repeat(32);
+        assert_eq!(
+            admin_hash(&format!("tm-admin-sha256={hex}")),
+            Some([15; 32])
+        );
+    }
+
+    /// 扮小程式的執行緒：回固定的東西，管道一關就回報。
+    struct Obedient(Sender<()>);
+
+    impl Launcher for Obedient {
+        fn launch(&self, arguments: &str) -> Result<Helper> {
+            let name = pipe_name(arguments);
+            let closed = self.0.clone();
+            std::thread::spawn(move || {
+                let (mut connection, _) = pipe::connect(&name).unwrap();
+                while let Ok(request) = pipe::read_frame(&mut connection) {
+                    let response: Response = Ok(match serde_json::from_slice(&request).unwrap() {
+                        Command::Ping => Reply::Pong {
+                            elevated: false,
+                            user_sid: String::new(),
+                        },
+                        Command::DumpStart { .. } => Reply::Dump { job: 1 },
+                        _ => Reply::Done(tm_core::action::Done::Ok),
+                    });
+                    let data = serde_json::to_vec(&response).unwrap();
+                    if pipe::write_frame(&mut connection, &data).is_err() {
+                        break;
+                    }
+                }
+                closed.send(()).unwrap();
+            });
+            // 扮小程式的就是自己：開一個自己的控制代碼（虛擬的那個不能拿來等）。
+            let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+            // SAFETY: 回傳的控制代碼交給 Handle 關閉。
+            let me = unsafe { OpenProcess(access, false, std::process::id()) }.unwrap();
+            helper(Handle(me))
+        }
+    }
+
+    #[test]
+    fn releasing_closes_the_helper_but_lets_a_dump_finish() {
+        let wait = Duration::from_secs(10);
+        let short = Duration::from_millis(200);
+        let (closed, gone) = channel();
+        let client = AdminClient::new(Box::new(Obedient(closed)));
+        assert!(!client.active());
+
+        // 沒在寫東西：馬上結束。
+        client.call(&Command::Ping, Instant::now()).unwrap();
+        assert!(client.active());
+        client.release();
+        assert!(!client.active());
+        gone.recv_timeout(wait).unwrap();
+
+        // 傾印中收回：畫面上收了，寫完才放掉。
+        let start = Command::DumpStart {
+            key: tm_core::ProcessKey { pid: 1, created: 1 },
+            path: "x".into(),
+        };
+        let dump = client.start_dump(&start, Instant::now()).unwrap();
+        client.release();
+        assert!(!client.active() && !client.connected());
+        assert!(dump.call(&Command::DumpPoll { job: dump.job }).is_ok());
+        assert!(gone.recv_timeout(short).is_err());
+        drop(dump);
+        gone.recv_timeout(wait).unwrap();
+    }
 
     #[test]
     fn a_helper_is_replaced_from_290_seconds_without_work() {

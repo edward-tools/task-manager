@@ -279,6 +279,8 @@ struct Job {
     what: Localized,
     action: Action,
     state: JobState,
+    /// 紀錄用：`not_asked`、`allowed`、`declined`、`no_reply`、`not_answered`。
+    confirmation: &'static str,
 }
 
 #[derive(Default)]
@@ -309,6 +311,8 @@ pub struct Service {
     ask_first_also: Mutex<Option<Box<dyn Fn() -> bool + Send>>>,
     /// 「AI 可以做哪些事」。
     allow: Mutex<AiAllow>,
+    /// AI 動作紀錄寫到哪裡；`None` 不寫。
+    log: Mutex<Option<PathBuf>>,
     /// 上面的另一個來源（共用的設定檔）；兩邊都開放才做。
     allow_also: Mutex<Option<Box<dyn Fn() -> AiAllow + Send>>>,
 }
@@ -406,6 +410,21 @@ fn number(args: &Map<String, Value>, name: &str) -> Option<u64> {
 
 fn word<'a>(args: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     args.get(name).and_then(Value::as_str)
+}
+
+/// 紀錄給人看的本地時間。
+fn local_time() -> String {
+    // SAFETY: 只回傳一個結構。
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
+}
+
+/// `X:\…`。
+fn on_a_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// 切出一頁：`{<名稱>: […], total, offset, has_more, next_offset}`。只組要回的那幾列。
@@ -632,7 +651,42 @@ impl Service {
             ask_first_also: Mutex::default(),
             allow: Mutex::new(AiAllow::ALL),
             allow_also: Mutex::default(),
+            log: Mutex::default(),
         }
+    }
+
+    /// 會改東西的要求從此一筆一筆寫進這個檔案。
+    pub fn log_to(&self, file: PathBuf) {
+        *lock(&self.log) = Some(file);
+    }
+
+    /// 寫一筆 AI 動作紀錄。寫不進去不影響動作本身。
+    fn record(
+        &self,
+        tool: &str,
+        target: &str,
+        result: &str,
+        message: Option<&str>,
+        confirmation: &str,
+    ) {
+        let Some(file) = lock(&self.log).clone() else {
+            return;
+        };
+        let line = json!({
+            "time": local_time(),
+            "tool": tool,
+            "target": target,
+            "result": result,
+            "message": message,
+            "confirmation": confirmation,
+            "administrator": self.actions.holds_admin(),
+        });
+        let _ = tm_core::ailog::append(&file, &line.to_string());
+    }
+
+    fn record_job(&self, job: &Job, result: &str, message: Option<&str>) {
+        let target = job.what.pick(i18n::screen());
+        self.record(job.tool, target, result, message, job.confirmation);
     }
 
     /// 打開後每個會改東西的要求都要使用者在視窗按確認。
@@ -692,7 +746,19 @@ impl Service {
     /// 「AI 連線」關掉：之後什麼都不做，等著確認的也丟掉。
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
-        lock(&self.jobs).list.clear();
+        let mut jobs = lock(&self.jobs);
+        for job in &mut jobs.list {
+            // 等確認的作廢；已經開始做的收不回來，結果不知道。
+            match job.state {
+                JobState::Confirm(_) => {
+                    job.confirmation = "not_answered";
+                    self.record_job(job, "cancelled", None);
+                }
+                JobState::Running(_) => self.record_job(job, "unfinished", None),
+                _ => {}
+            }
+        }
+        jobs.list.clear();
     }
 
     pub fn stopped(&self) -> bool {
@@ -713,6 +779,7 @@ impl Service {
             return;
         }
         let _screen = on_screen();
+        job.confirmation = if allow { "allowed" } else { "declined" };
         let (state, shown) = if allow {
             (
                 JobState::Running(self.actions.perform(job.action.clone())),
@@ -725,6 +792,9 @@ impl Service {
             )
         };
         job.state = state;
+        if !allow {
+            self.record_job(job, "declined", None);
+        }
         emit_state(
             &self.events,
             Some(job.id),
@@ -755,7 +825,12 @@ impl Service {
             .and_then(|tool| Ok((tool, tools::check(tool, ask.args.clone())?)));
         let (tool, args) = match checked {
             Ok(found) => found,
-            Err(message) => return fail(Code::BadRequest, message),
+            Err(message) => {
+                if tools::find(&ask.tool).is_some_and(|t| t.effect == tools::Effect::Act) {
+                    self.record(&ask.tool, "", "refused", None, "not_asked");
+                }
+                return fail(Code::BadRequest, message);
+            }
         };
         // 沒開放的動作連查都不查。回的是一般回覆，不是錯誤。
         let blocked = self.blocked(tool.name);
@@ -781,6 +856,14 @@ impl Service {
             return off();
         }
         let answer = reply.map_or_else(|error| error, Answer::Data);
+        let bad_request = matches!(
+            &answer,
+            Answer::Error {
+                code: Code::BadRequest,
+                ..
+            }
+        );
+        let not_allowed = blocked.is_some();
         let refused = match &answer {
             Answer::Error { message, .. } => Some(message.clone()),
             Answer::Data(_) => blocked.map(|why| {
@@ -802,6 +885,13 @@ impl Service {
             let shown = describe(tool.name, &args);
             let request = format!("{} {}", tool.name, Value::Object(args.clone()));
             let state = ActionState::Failed(why.clone());
+            let result = if not_allowed {
+                "not_allowed"
+            } else {
+                "refused"
+            };
+            let message = (!bad_request).then_some(why.as_str());
+            self.record(tool.name, &shown, result, message, "not_asked");
             emit_action(&self.events, None, request, &shown, state);
         }
         let what = if args.is_empty() {
@@ -1303,12 +1393,14 @@ impl Service {
     }
 
     fn who_locks(&self, args: &Map<String, Value>) -> Reply {
-        let path = word(args, "path").unwrap_or_default().to_owned();
-        if !Path::new(&path).is_absolute() {
+        let given = word(args, "path").unwrap_or_default().to_owned();
+        // 只收本機與已對應的磁碟：網路路徑一開就會連到那台伺服器，所以碰之前先擋。
+        let path = given.replace('/', r"\");
+        if !on_a_drive(path.strip_prefix(r"\\?\").unwrap_or(&path)) {
+            if path.starts_with(r"\\") {
+                return Err(fail(Code::BadRequest, t!(ai::reply::path_not_local)));
+            }
             return Err(fail(Code::BadRequest, t!(ai::reply::path_not_full)));
-        }
-        if !Path::new(&path).exists() {
-            return Err(fail(Code::NotFound, t!(ai::reply::no_file)));
         }
         let (mut query, snapshot) = {
             let (_backend, snapshot) = self.backend()?;
@@ -1318,13 +1410,18 @@ impl Service {
         let (send, done) = mpsc::sync_channel(1);
         let asked = path.clone();
         let lang = i18n::lang();
+        // 檔案在不在也在這條執行緒看：磁碟沒回應時不拖住回覆。
         thread::spawn(move || {
             let _lang = i18n::pin(lang);
-            let _ = send.send(query(&asked));
+            let found = Path::new(&asked).exists().then(|| query(&asked));
+            let _ = send.send(found);
         });
         let users = match receive(&self.stopped, &done, FILE_WAIT) {
-            Some(Ok(users)) => users,
-            Some(Err(why)) => return Err(fail(Code::Failed, t!(ai::reply::lookup_failed(&why)))),
+            Some(Some(Ok(users))) => users,
+            Some(None) => return Err(fail(Code::NotFound, t!(ai::reply::no_file))),
+            Some(Some(Err(why))) => {
+                return Err(fail(Code::Failed, t!(ai::reply::lookup_failed(&why))));
+            }
             None => return Err(fail(Code::Busy, t!(ai::reply::lookup_timed_out))),
         };
         let rows: Vec<Value> = users
@@ -1350,7 +1447,7 @@ impl Service {
                 })
             })
             .collect();
-        Ok(json!({"path": path, "processes": rows}))
+        Ok(json!({"path": given, "processes": rows}))
     }
 
     /// 背景才查得到的清單：還在讀就等一下。
@@ -1585,6 +1682,9 @@ impl Service {
         let id = jobs.next;
         // 查清單可能花了幾秒：動手前再看一次有沒有被關掉。
         if let Some(why) = self.blocked(tool) {
+            let shown = what.pick(i18n::screen());
+            let message = why.pick(i18n::screen());
+            self.record(tool, shown, "not_allowed", Some(message), "not_asked");
             return json!({"status": NOT_ALLOWED, "message": why.to_string()});
         }
         // 本來就要確認的照原本的問法，不問第二次。
@@ -1611,6 +1711,7 @@ impl Service {
             what,
             action,
             state,
+            confirmation: "not_asked",
         });
         if jobs.list.len() > JOBS
             && let Some(at) = jobs.list.iter().position(|j| !j.unfinished())
@@ -1664,6 +1765,8 @@ impl Service {
     fn finish(
         &self,
         id: u64,
+        tool: &str,
+        confirmation: &str,
         what: &Localized,
         action: &Action,
         result: Result<Done, ActionError>,
@@ -1684,7 +1787,14 @@ impl Service {
                 ActionState::Failed(action_failure(error).1)
             }
         };
-        emit_state(&self.events, Some(id), what.pick(i18n::screen()), shown);
+        let (outcome, message) = match &result {
+            Ok(_) => ("done", None),
+            Err(error @ ActionError::Cancelled) => ("cancelled", Some(action_failure(error).1)),
+            Err(error) => ("failed", Some(action_failure(error).1)),
+        };
+        let target = what.pick(i18n::screen());
+        self.record(tool, target, outcome, message.as_deref(), confirmation);
+        emit_state(&self.events, Some(id), target, shown);
         JobState::Finished(result)
     }
 
@@ -1696,7 +1806,9 @@ impl Service {
                 && let Some(why) = self.blocked(job.tool)
             {
                 let _screen = on_screen();
-                let shown = ActionState::Failed(why.pick(i18n::screen()).to_owned());
+                let message = why.pick(i18n::screen()).to_owned();
+                self.record_job(job, "not_allowed", Some(&message));
+                let shown = ActionState::Failed(message);
                 job.state = JobState::NotAllowed(why);
                 emit_state(
                     &self.events,
@@ -1711,6 +1823,8 @@ impl Service {
                     job.state = JobState::Finished(Err(ActionError::Cancelled));
                     let _screen = on_screen();
                     let why = t!(win::ai::no_reply).to_owned();
+                    job.confirmation = "no_reply";
+                    self.record_job(job, "timeout", Some(&why));
                     emit_state(
                         &self.events,
                         Some(job.id),
@@ -1720,7 +1834,14 @@ impl Service {
                 }
                 JobState::Running(pending) => {
                     if let Some(result) = pending.try_take() {
-                        job.state = self.finish(job.id, &job.what, &job.action, result);
+                        job.state = self.finish(
+                            job.id,
+                            job.tool,
+                            job.confirmation,
+                            &job.what,
+                            &job.action,
+                            result,
+                        );
                     }
                 }
                 _ => {}

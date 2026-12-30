@@ -115,6 +115,13 @@ def sample_ai(src):
           "if lang == Lang::En && !program_dir.as_os_str().is_empty() {")
 
 
+def sample_admin(src):
+    """示範資料沒有提權小程式：設了 TM_SHOT_ADMIN 才畫出「目前有系統管理員權限」那一行。"""
+    ai = src / "crates" / "tm-app" / "src" / "views" / "ai.rs"
+    patch(ai, "if !self.elevated && self.backend.helper_active() {",
+          "if std::env::var_os(\"TM_SHOT_ADMIN\").is_some() {")
+
+
 def main():
     source = Path(sys.argv[sys.argv.index("--source") + 1]) if "--source" in sys.argv else ROOT
     shutil.rmtree(SRC, ignore_errors=True)
@@ -136,6 +143,7 @@ def main():
 
     offscreen(SRC)
     sample_ai(SRC)
+    sample_admin(SRC)
 
     demo = SRC / "crates" / "tm-app" / "src" / "demo.rs"
     patch(demo, "integrated: Reading::Value(gpu),", "integrated: Reading::Value(false),")

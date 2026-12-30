@@ -189,6 +189,8 @@ pub enum Command {
     OpenMain,
     /// AI 要求的確認框按了確定（值是工作編號）。
     AiAnswer(u64),
+    /// 別人改了設定檔要放寬 AI 權限：套用。
+    AiLoosen,
     /// 第一次開啟的語言詢問選了一項。
     Language(tm_core::i18n::Language),
     /// 灰掉的項目。
@@ -539,6 +541,28 @@ impl Main {
             while woken.recv().await.is_ok() {
                 if this
                     .update_in(cx, |main, window, cx| main.pump_ai(window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        // 提權小程式閒置自己結束時沒有別的事讓畫面重畫。
+        cx.spawn_in(window, async move |this, cx| {
+            let mut held = false;
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                if this
+                    .update(cx, |main, cx| {
+                        let now = main.backend.helper_active();
+                        if now != held {
+                            held = now;
+                            cx.notify();
+                        }
+                    })
                     .is_err()
                 {
                     break;
@@ -1553,7 +1577,11 @@ impl Main {
         if matches!(&self.dialog, Some(d) if matches!(d.command, Command::AiAnswer(_))) {
             self.answer_ai(false);
         }
+        let loosen = matches!(&self.dialog, Some(d) if matches!(d.command, Command::AiLoosen));
         self.close_overlay_now(window, cx);
+        if loosen {
+            self.answer_loosen(false, window, cx);
+        }
     }
 
     /// 不回答任何事，只把對話框與選單收掉。
@@ -1595,8 +1623,8 @@ impl Main {
 
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
-            Command::AiAnswer(_) if self.ai_unarmed() => return,
-            Command::AiAnswer(_) => {}
+            Command::AiAnswer(_) | Command::AiLoosen if self.ai_unarmed() => return,
+            Command::AiAnswer(_) | Command::AiLoosen => {}
             _ => self.set_aside_ai(),
         }
         if self.dialog.is_some() || self.menu.is_some() {
@@ -1863,6 +1891,7 @@ impl Main {
                 self.answer_ai(true);
                 self.pump_ai(window, cx);
             }
+            Command::AiLoosen => self.answer_loosen(true, window, cx),
             Command::Close => {}
             Command::Later => {}
         }

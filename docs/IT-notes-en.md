@@ -1,4 +1,4 @@
-# Task Manager TM 1.1.4: notes for IT
+# Task Manager TM 1.1.5: notes for IT
 
 Compiled from the program's source code and the import tables of the release executables.
 
@@ -10,7 +10,7 @@ A task manager for Windows, developed independently (Rust, UI built with GPUI), 
 
 Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
 
-The installer on the release page is named `task-manager-tm-1.1.4-x64.msi`.
+The installer on the release page is named `task-manager-tm-1.1.5-x64.msi`.
 
 ## Install location and uninstall
 
@@ -22,10 +22,10 @@ The installer on the release page is named `task-manager-tm-1.1.4-x64.msi`.
 
 | Action | Command |
 |---|---|
-| Silent install | `msiexec /i task-manager-tm-1.1.4-x64.msi /qn` |
-| Silent install with a set language | `msiexec /i task-manager-tm-1.1.4-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it follows Windows) |
-| Silent uninstall | `msiexec /x task-manager-tm-1.1.4-x64.msi /qn` |
-| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.1.4-x64.msi TARGETDIR=C:\Temp /qn` |
+| Silent install | `msiexec /i task-manager-tm-1.1.5-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.1.5-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.1.5-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.1.5-x64.msi TARGETDIR=C:\Temp /qn` |
 
 The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
 
@@ -35,7 +35,7 @@ After upgrading from 1.1.0, if a 1.1.0 window is still open, the new version sho
 
 Another case that returns 1603: a memory dump is being created **with administrator rights**. Wait for it to finish and install again. A dump created with standard rights does not affect installation.
 
-Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.1.4 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
+Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.1.5 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
 
 ## The four executables
 
@@ -48,21 +48,23 @@ Some computers may have had a failed upgrade with an installer for 1.0.2 or earl
 
 ### How long elevation lasts (please note)
 
-After the user approves the UAC prompt once, `tm-admin.exe` stays running. **It exits on its own after 5 minutes with no requests** (time spent on work such as writing a dump does not count as idle). It also exits when `tm.exe` exits. The next time it is needed, a new UAC prompt appears. While it is running, actions that need administrator rights (including those requested by AI tools, if the AI connection is on) **do not show another UAC prompt**. To withdraw the elevation, close Task Manager TM. The same applies while `tm.exe` itself is running as administrator: no further UAC prompts. AI requests that involve system-critical processes or `realtime` priority still require the user to confirm in the Task Manager TM window.
+After the user approves the UAC prompt once, `tm-admin.exe` stays running. **It exits on its own after 5 minutes with no requests** (time spent on work such as writing a dump does not count as idle). It also exits when `tm.exe` exits. The next time it is needed, a new UAC prompt appears. While it is running, actions that need administrator rights (including those requested by AI tools, if the AI connection is on) **do not show another UAC prompt**. To withdraw the elevation, close Task Manager TM. From 1.1.5 you can also choose "Release now" on screen; the helper ends at once (after finishing a dump it is writing). The same applies while `tm.exe` itself is running as administrator: no further UAC prompts. AI requests that involve system-critical processes or `realtime` priority still require the user to confirm in the Task Manager TM window.
 
 `tm-admin.exe` enables `SeDebugPrivilege` at startup and while it runs. Reason: if elevation used a different administrator account, it could not open the signed-in user's processes without this privilege.
 
-Self-imposed restrictions of `tm-admin.exe`: at startup it records the contents of `tm-dump.exe` in the same folder, runs it for a dump only if the contents still match, and other programs cannot modify it during the dump. The parent process must be the original process that started it, still alive, and located in the same folder. The pipe name uses a 128-bit random value, the pipe accepts a single local connection, and the helper verifies that the other end is its parent process. It exits when the parent process ends.
+Self-imposed restrictions of `tm-admin.exe`: at startup it records the contents of `tm-dump.exe` in the same folder, runs it for a dump only if the contents still match, and other programs cannot modify it during the dump. The parent process must be the original process that started it, still alive, and located in the same folder. The pipe name uses a 128-bit random value, the pipe accepts a single local connection, and the helper verifies that the other end is its parent process. It exits when the parent process ends. In release builds `tm.exe` carries the SHA-256 of the `tm-admin.exe` of the same version and checks the contents and real location before starting it, holding the file so that other programs cannot change it meanwhile; on a mismatch it is not started (and no UAC prompt appears). All four executables load their imported DLLs from System32 only. When a dump is not completed, only the file created by this attempt is deleted; if the chosen location leads elsewhere (a folder link), no file is created.
 
 ## Network
 
-- The import tables of `tm.exe`, `tm-admin.exe`, `tm-dump.exe` and `tm-ai.exe` contain no networking libraries such as `ws2_32`, `winhttp` or `wininet`. The program makes no outbound connections of its own, has no update check and sends no telemetry. If the user (or a connected AI tool) specifies a path on a network share, Windows connects to that share. If a startup app or a program is located on a network share, reading its version information connects to that file server.
+- The import tables of `tm.exe`, `tm-admin.exe`, `tm-dump.exe` and `tm-ai.exe` contain no networking libraries such as `ws2_32`, `winhttp` or `wininet`. The program makes no outbound connections of its own, has no update check and sends no telemetry. If the user (or a connected AI tool) specifies a path on a network share, Windows connects to that share. If a startup app or a program is located on a network share, reading its version information connects to that file server. The `who_locks` AI tool accepts only local and mapped drives (`X:\…`), not network paths.
 - "Open user guide", "See what's new" and "View licenses" open a local web page from the install folder in the default browser. "Copy address" under "Help and about" only puts the project URL on the clipboard; it does not open a browser.
 - "Search online" passes a search URL (`https://www.bing.com/search?q=name`) to the default browser, only when the user clicks it.
 - `tm.exe` imports `iphlpapi` (list of connections and ports) and `wlanapi` (Wi-Fi name and signal strength). Both only read local state.
 - File signature verification uses `WinVerifyTrust` in cache-only mode. It does not go online to check revocation or download certificates. Files on network locations (including mapped network drives) are not checked.
 - Data that a connected AI tool receives (including process names, paths and command lines) is handed to that tool. If the tool uses a cloud model, the data is sent to its service. That part is outside this program, and the AI connection is off by default. Values in command lines that look like passwords, keys or tokens are replaced with `***` before they are given to the AI. Only common formats are recognized, so detection is not guaranteed (the on-screen view, copy and export still show the original text). Only command lines are masked; items such as user names and window titles are not.
 - The setting "Ask me before AI changes anything" (on by default for new installs; upgrades keep their previous value): when on, every AI request to end a process, change priority, start or stop a service, or change a startup app requires the user to click Allow in the Task Manager TM window.
+- When another program edits the settings file, tightening AI permissions (turning the connection off, turning "Ask me first" on, disallowing a kind of action) takes effect at once; loosening requires the user to choose "Apply" on screen. Changes made while Task Manager TM is closed are read at startup as they are.
+- Every AI request to change something (including declined, timed out and not allowed) is recorded in `ai-log.jsonl`: time, tool, target, result, whether the user confirmed, whether administrator rights were held. No command lines; up to 1 MB. Programs running as the user can edit this file: it is for looking back, not a tamper-proof audit log.
 - With the AI connection on, you can separately disallow "End programs and change priority", "Control services", "Change startup items" and "Show AI command lines and window titles" (all allowed by default).
 
 ## Sensitive Windows APIs and why they are used
@@ -114,6 +116,7 @@ The import tables were read from the release build with `dumpbin /imports`. The 
 | `%LOCALAPPDATA%\TaskManagerTm\settings-new.json` | A second copy of the settings added from 1.1.1 to 1.1.3 (display language, tray icon bar, pinned list, ignored list, extra content shown in Mini view, the individual AI switches and "Ask me before AI changes anything", the Background Efficiency mode list and "Only on battery"), so they can be recovered after an older version's window rewrites `settings.json` |
 | `%LOCALAPPDATA%\TaskManagerTm\history\` | Multi-day history: per-minute system totals and the names of the few programs using the most CPU, memory, disk, network and GPU at that time. Kept 30 days, 64 MB maximum |
 | `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | Past alerts: time and alert text (including program name, PID, usage). Kept 30 days, 2000 entries maximum, not encrypted, not sent anywhere. When the AI connection is on, AI tools that query the history receive these too |
+| `%LOCALAPPDATA%\TaskManagerTm\ai-log.jsonl` | AI action log (includes program names, PIDs, service and startup item names). Up to 1 MB, oldest entries dropped; can be opened and cleared in Settings |
 | `%LOCALAPPDATA%\TaskManagerTm\cpu-history.json`, `history-since.txt` | App history |
 | `%TEMP%\tm-whats-new.html` | A small web page written when you click "See what's new"; it only jumps to that section of the user guide |
 | Memory only | Per-process graphs (last 30 minutes), gone when the program is closed |
@@ -129,8 +132,8 @@ Starting with 1.1.3, the installer and portable version on the release page are 
 
 ## Verifying hashes
 
-The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.1.4-x64.msi` and the portable version is `task-manager-tm-1.1.4-x64-portable.zip`.
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.1.5-x64.msi` and the portable version is `task-manager-tm-1.1.5-x64-portable.zip`.
 
 ## If antivirus or EDR blocks it
 
-This program's behavior (enumerating processes, ending processes, reading and writing startup entries, an elevation helper, memory dumps) is likely to be flagged by behavioral detection. Before release it was scanned with Microsoft Defender, which is built into Windows, and no problems were reported. Other antivirus or EDR products may give different results; please check your management console for detections. If you need to allow it, allowlist by the hashes in `SHA256SUMS.txt` on the release page and by the install path.
+This program's behavior (enumerating processes, ending processes, reading and writing startup entries, an elevation helper, memory dumps) is likely to be flagged by behavioral detection. Before release it was scanned with Microsoft Defender, which is built into Windows, and no problems were reported. Other antivirus or EDR products may give different results; please check your management console for detections. If you need to allow it: use the hashes in `SHA256SUMS.txt` on the release page for the downloaded installer and portable version; for the installed program files, get each hash with `Get-FileHash`, or use the install path.

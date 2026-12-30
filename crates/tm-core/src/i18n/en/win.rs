@@ -357,6 +357,11 @@ pub mod action {
     pub fn dumper_wait_failed(error: &str) -> String {
         format!("Couldn't wait for tm-dump: {error}")
     }
+    pub fn dump_moved(real: &str) -> String {
+        format!(
+            "The chosen location leads somewhere else ({real}), so no dump file was created. Choose the actual folder."
+        )
+    }
 }
 
 pub mod proc {
@@ -598,6 +603,9 @@ pub mod admin {
     }
     pub fn boot_record_unreadable(error: &str) -> String {
         format!("Couldn't read the boot record ({error})")
+    }
+    pub fn mismatch() -> &'static str {
+        "tm-admin.exe does not belong to this copy of Task Manager (missing, damaged or replaced), so it was not started. Reinstall Task Manager."
     }
 }
 

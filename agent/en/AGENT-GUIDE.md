@@ -57,10 +57,12 @@ MCP tool and parameter names use underscores (`end_process`, `created_filetime`)
 3. Actions must carry the identity you queried. Don't guess `created_filetime`, and don't retry with an old one.
 4. On `user_declined` or `denied`, stop and tell the user. Don't force it with other tools.
 5. When Task Manager TM (`tm.exe`) runs as administrator, actions you ask for **no longer show the Windows prompt**; system-critical processes and `realtime` still need the user's approval on screen. Be sure before acting, following rule 3 and the next section.
-6. After the user approves one Windows administrator prompt, the helper (`tm-admin.exe`) stays running and closes after 5 minutes with nothing to do (also when Task Manager TM closes). While it runs, actions needing administrator rights (including yours) don't show the Windows prompt again; afterwards the user is asked again.
+6. After the user approves one Windows administrator prompt, the helper (`tm-admin.exe`) stays running and closes after 5 minutes with nothing to do (also when Task Manager TM closes). While it runs, actions needing administrator rights (including yours) don't show the Windows prompt again; afterwards the user is asked again. The user can also choose "Release now" in the Task Manager TM window, which closes the helper at once.
 7. When the user has turned on "Ask me before AI changes anything" in Settings, every `end_process`, `set_priority`, `service_control` and `startup_set` needs the user's approval in the Task Manager TM window, and the reply is `waiting_user`. It is on for new installations.
 8. The user can separately disallow "End programs and change priority", "Control services" and "Change startup items": tools of that kind reply `status` = `not_allowed` (not an error), and `message` says why and where to turn it on. Just tell the user; don't retry, and don't do the same thing another way.
 9. When the user turns off "Show AI command lines and window titles", `command_line` and `window_titles` are `null`, `unavailable` says they aren't shared, and `filter` of `processes` doesn't search command lines.
+10. Every `end_process`, `set_priority`, `service_control` and `startup_set` request (including those not carried out) is recorded in an AI action log on the user's computer (no command lines); the user can open or clear it in Settings.
+11. Loosening AI permissions by editing the settings file (turning the connection on, turning "Ask me first" off, allowing a kind of action) does not take effect until the user agrees in the Task Manager TM window; tightening takes effect at once.
 
 ## When to act directly and when to stop and ask
 
@@ -132,7 +134,7 @@ Output `connections[]`: `protocol`, `local_address`, `local_port`, `remote_addre
 
 ### who_locks
 
-- `path`: required, full path.
+- `path`: required, full path. Only drives on this PC and mapped network drives (`X:\…`) are accepted; network paths (`\\server\…`) and device paths return `bad_request`.
 
 Output `path`, `processes[]` (`pid`, `created_filetime`, `name`, `status`). An empty `processes` means nothing has the file open; a file that doesn't exist or can't be seen returns `not_found`, and a failed lookup returns `failed` or `busy`. Don't confuse those with "nothing has it open".
 

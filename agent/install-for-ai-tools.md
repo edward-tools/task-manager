@@ -8,7 +8,7 @@ To confirm every change yourself, turn on "Ask me before AI changes anything" in
 
 With the AI connection on, you can turn off "End programs and change priority", "Control services", "Change startup items" and "Show AI command lines and window titles" separately. All are allowed by default. Looking at the computer is always available while the connection is on.
 
-After you approve a Windows administrator prompt, the helper `tm-admin.exe` stays running and **closes after 5 minutes with nothing to do** (or when Task Manager TM closes). While it runs, administrator actions, including ones requested by AI, **don't show the Windows prompt again**; afterwards you are asked again. To give up the permission at once, close Task Manager TM.
+After you approve a Windows administrator prompt, the helper `tm-admin.exe` stays running and **closes after 5 minutes with nothing to do** (or when Task Manager TM closes). While it runs, administrator actions, including ones requested by AI, **don't show the Windows prompt again**; afterwards you are asked again. To give up the permission at once, select "Release now" in the window; if Task Manager TM itself was started as administrator, close it instead.
 
 Note: program names, paths, command lines and window titles are sent to the AI tool. What it looks up is given to the AI tool you connect; if the tool uses a cloud model, it is sent to that service. Values in command lines that look like passwords or keys are replaced with `***`, but not all of them may be recognized.
 

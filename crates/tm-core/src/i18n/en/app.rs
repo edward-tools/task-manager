@@ -157,6 +157,12 @@ pub mod main {
     pub fn frozen() -> &'static str {
         "Paused (release Ctrl to resume)"
     }
+    pub fn admin_held() -> &'static str {
+        "Administrator rights are active"
+    }
+    pub fn admin_release() -> &'static str {
+        "Release now"
+    }
 }
 
 pub mod actions {
@@ -1177,6 +1183,50 @@ pub mod ai {
     }
     pub fn view() -> &'static str {
         "View"
+    }
+    pub fn turn_on(what: &str) -> String {
+        format!("• Turn on \"{what}\"")
+    }
+    pub fn turn_off(what: &str) -> String {
+        format!("• Turn off \"{what}\"")
+    }
+    pub fn loosen_title() -> &'static str {
+        "Give AI more permissions?"
+    }
+    pub fn loosen_toast() -> &'static str {
+        "The settings file was changed to give AI more permissions."
+    }
+    pub fn loosen_body(lines: &str) -> String {
+        format!(
+            "Another program or another Task Manager window changed the settings file to give AI more permissions:\n\n{lines}\n\nIf you did not do this, choose \"Don't apply\"."
+        )
+    }
+    pub fn loosen_apply() -> &'static str {
+        "Apply"
+    }
+    pub fn loosen_keep() -> &'static str {
+        "Don't apply"
+    }
+    pub fn log_title() -> &'static str {
+        "AI action log"
+    }
+    pub fn log_note() -> &'static str {
+        "Every AI request to end a program, change priority, control a service or change a startup item is recorded, including ones that were not done. Command lines are not recorded. Up to 1 MB; the oldest entries are dropped."
+    }
+    pub fn log_open() -> &'static str {
+        "Open log"
+    }
+    pub fn log_clear() -> &'static str {
+        "Clear log"
+    }
+    pub fn log_empty() -> &'static str {
+        "There is no AI action log yet"
+    }
+    pub fn log_cleared() -> &'static str {
+        "The AI action log was cleared"
+    }
+    pub fn log_clear_failed(why: &str) -> String {
+        format!("The log could not be cleared: {why}")
     }
 }
 

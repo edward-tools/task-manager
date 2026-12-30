@@ -129,7 +129,10 @@ fn main() {
     } else {
         (
             DataSource::Deferred(|| Box::new(tm_win::WinSource::new())),
-            Arc::new(tm_win::actions::WinActions::new()),
+            Arc::new(tm_win::actions::WinActions::installed(
+                // black_box：這串字要原樣留在執行檔裡，打包腳本會找它。
+                tm_win::admin::admin_hash(std::hint::black_box(env!("TM_ADMIN_SHA256_MARK"))),
+            )),
         )
     };
     let options = Options {

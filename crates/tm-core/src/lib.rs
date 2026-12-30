@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod admin;
+pub mod ailog;
 pub mod alert;
 pub mod background_efficiency;
 pub mod battery;

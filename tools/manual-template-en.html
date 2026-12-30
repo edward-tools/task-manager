@@ -144,9 +144,15 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>Replies to AI tools follow the language</b>: with the English interface, the descriptions and messages your AI tool sees are in English too. (<a href="#ai">11</a>)</li>
-<li><b>English skill file and agent guide</b>: in <code>agent\en\</code> in the program folder. (<a href="#ai">11</a>)</li>
+<li><b>New: AI action log</b>. Every time an AI tool asks to end a program, change priority, control a service or change a startup item, it is recorded, including requests that were not carried out. Open or clear the log in the AI section of Settings. Command lines are not recorded. (<a href="#ai">11</a>)</li>
+<li><b>New: give up administrator rights at any time</b>. After you approve the Windows administrator prompt, the window shows that administrator rights are held. Select <b class="ui">Release now</b> to end them. (<a href="#services">6.5</a>)</li>
+<li><b>Loosening AI permissions from outside needs your consent</b>: while Task Manager TM is running, if another program edits the settings file to allow AI more, it takes effect only after you agree on screen. Stricter settings still apply right away. (<a href="#ai">11</a>)</li>
+<li><b>The helper program is checked first</b>: before asking Windows for administrator rights, Task Manager TM checks that <code>tm-admin.exe</code> is the file shipped with this version. If it isn't, it is not started.</li>
+<li><b>System components come only from the Windows system folder</b>: this covers what <code>tm.exe</code> needs at startup.</li>
+<li><b>AI can look up who is using a file only on this computer's drives and mapped network drives</b>, not network paths such as <code>\\server\...</code>. Your own lookups in the window are not affected.</li>
+<li><b>A dump file that fails or is cancelled</b>: only the file created for that dump is removed.</li>
 </ul>
+<p>These fixes come from an external security review. Reported by Edward.dw.Hsieh. Thank you.</p>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
 <p>Download one of these from <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a>:</p>
@@ -502,7 +508,8 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b class="ui">Start</b>, <b class="ui">Stop</b> and <b class="ui">Restart</b> usually need administrator permission. <b class="ui">Open Services</b> opens the Windows tool. Don't stop a service you don't recognise.</p>
 <p><b class="ui">Recent stops and crashes</b> lists up to 20 events from the last 30 days. Some PCs don't record normal stops, so an empty list doesn't prove it never stopped.</p>
 <!--fig:service-events|535,364,548,272|-|The recent stops and crashes window|-->
-<div class="box warn"><p>After you approve the Windows prompt, the helper <code>tm-admin.exe</code> stays and <b>closes after 5 minutes with nothing to do</b> (or when Task Manager TM closes). While it runs, administrator actions, including ones AI tools ask for, <b>don't show the Windows prompt again</b>. Afterwards you are asked again. To give up the permission at once, close Task Manager TM. The 5 minutes don't apply if you opened the whole program with <b class="ui">Run as administrator</b>.</p></div>
+<div class="box warn"><p>After you approve the Windows prompt, the helper <code>tm-admin.exe</code> stays and <b>closes after 5 minutes with nothing to do</b> (or when Task Manager TM closes). While it runs, administrator actions, including ones AI tools ask for, <b>don't show the Windows prompt again</b>. Afterwards you are asked again. To give up the permission at once, close Task Manager TM. You can also choose <b class="ui">Release now</b> on the “Administrator rights are active” line at the top (a dump being written is finished first). The 5 minutes don't apply if you opened the whole program with <b class="ui">Run as administrator</b>.</p></div>
+<!--fig:admin-held|265,56,1332,172|1436,72,135,32l|The "Administrator rights are active" line at the top of the window, with the Release now button|While administrator rights are held, this line appears at the top. Choose <b class="ui">Release now</b> to end them.-->
 <h3 id="connections">6.6 Connections</h3>
 <p><b>What:</b> which program has which port open, and where it connects.</p>
 <!--fig:connections|265,56,1332,870|-|The Connections page|-->
@@ -602,12 +609,13 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>Let AI tools such as Claude Code or Codex look at this PC through Task Manager TM and, when you ask, end programs or control services. <b>Off by default.</b></p>
 <p><b>How</b>Settings → <b class="ui">Let AI tools use Task Manager TM</b>.</p>
 </div>
-<!--fig:settings-ai|265,190,1332,828|286,225,1288,118;286,352,1288,408;286,767,1288,74;1397,954,157,38l|The AI connection section: main switch, permissions, ask-first and the copy command|Shown turned on.-->
+<!--fig:settings-ai|265,118,1332,898|286,121,1288,117;286,247,1288,405;286,662,1288,74;1397,849,157,38l;286,912,1288,96|The AI connection section: main switch, permissions, ask-first, the copy command and the AI action log|Shown turned on.-->
 <ol class="legend">
 <li>Turn it on so AI tools can connect.</li>
 <li>What AI may do (table below).</li>
 <li><b class="ui">Ask me before AI changes anything</b>.</li>
 <li><b class="ui">Copy command</b> and paste it into a command line (Claude Code). For other tools choose <b class="ui">Open guide</b>.</li>
+<li><b class="ui">AI action log</b>: <b class="ui">Open log</b> to read it, <b class="ui">Clear log</b> to delete it.</li>
 </ol>
 <table>
 <tr><th>Switch</th><th>When on, AI can</th><th>When off</th></tr>
@@ -620,6 +628,9 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <ul>
 <li>The switches appear once the connection is on. All are on for new installations and after an upgrade.</li>
 <li>If AI asks for something you turned off, nothing is done and it is told where to turn it on. The same if you turn it off while AI is waiting for your confirmation.</li>
+<li>If another program changes the settings file, tightening is followed at once; loosening (turning the connection on, turning “Ask me first” off, allowing a kind of action) asks you to <b class="ui">Apply</b> or <b class="ui">Don't apply</b>.</li>
+<li><b class="ui">AI action log</b>: every request to end a program, change priority, control a service or change a startup item (including those you declined or did not allow) is recorded with time, tool, target and result; no command lines, up to 1 MB. <b class="ui">Open log</b> shows it, <b class="ui">Clear log</b> deletes it.</li>
+<li>AI can look up who is using a file only on this PC's drives and mapped network drives, not network paths.</li>
 <li><b class="ui">Ask me before AI changes anything</b>: when on, you confirm every end, priority, service or startup change in the program. If you don't, nothing happens. <b>On for new installations; upgrades keep your setting.</b> When off, changes are made directly, except that system-critical processes and realtime priority always ask.</li>
 <li>Keep Task Manager TM open while using AI tools (minimized or in the tray is fine). The bottom left shows <b class="ui">AI connected</b>, meaning it is waiting for tools, not that one has connected.</li>
 <li>Replies to AI tools and confirmation windows follow the display language. After you switch, the next call uses the new language; the tool list updates when the AI tool reconnects.</li>

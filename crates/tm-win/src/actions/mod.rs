@@ -88,10 +88,15 @@ impl Default for WinActions {
 
 impl WinActions {
     pub fn new() -> Self {
+        Self::installed(None)
+    }
+
+    /// 同 [`WinActions::new`]；提權前先核對 `tm-admin.exe` 是這個 SHA-256。
+    pub fn installed(admin_sha256: Option<[u8; 32]>) -> Self {
         let folder = own_folder();
         Self::with(
             Arc::new(WindowsPlatform::default()),
-            AdminClient::elevated(&folder),
+            AdminClient::elevated(&folder, admin_sha256),
             SharedState::global(),
             folder.join("tm-dump.exe"),
         )
@@ -447,17 +452,14 @@ impl Inner {
             key,
             path: path.to_owned(),
         };
-        let Reply::Dump { job } = self.admin.call(&start, submitted)? else {
-            return Err(ActionError::failed(|| {
-                tm_core::t!(win::action::bad_reply).to_owned()
-            }));
-        };
+        let dump = self.admin.start_dump(&start, submitted)?;
+        let job = dump.job;
         loop {
             if cancel.load(Ordering::Relaxed) {
-                self.admin.call(&Command::DumpCancel { job }, submitted)?;
+                dump.call(&Command::DumpCancel { job })?;
                 return Err(ActionError::Cancelled);
             }
-            let poll = self.admin.call(&Command::DumpPoll { job }, submitted)?;
+            let poll = dump.call(&Command::DumpPoll { job })?;
             let Reply::DumpState {
                 written: bytes,
                 result,
@@ -493,6 +495,20 @@ fn export(path: String, header: &[String], rows: &[Vec<String>]) -> Result<Done>
 }
 
 impl Actions for WinActions {
+    fn helper_active(&self) -> bool {
+        self.0.admin.active()
+    }
+
+    fn holds_admin(&self) -> bool {
+        self.0.elevated || self.0.admin.active()
+    }
+
+    fn release_helper(&self) {
+        // 小程式正在做別的事時要等它做完：不在畫面那條執行緒等。
+        let inner = self.0.clone();
+        std::thread::spawn(move || inner.admin.release());
+    }
+
     fn perform(&self, action: Action) -> Pending<Done> {
         self.spawn(move |inner, submitted| inner.run(action, submitted))
     }
@@ -640,7 +656,7 @@ mod tests {
         let actions = |elevated| {
             WinActions::build(
                 Arc::new(WindowsPlatform::default()),
-                AdminClient::elevated(&folder),
+                AdminClient::elevated(&folder, None),
                 SharedState::global(),
                 dumper.clone(),
                 elevated,

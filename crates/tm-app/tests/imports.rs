@@ -62,6 +62,37 @@ fn imports(data: &[u8]) -> Vec<String> {
     names
 }
 
+/// 載入設定目錄的 `DependentLoadFlags`。
+fn dependent_load_flags(data: &[u8]) -> u16 {
+    let pe = u32_at(data, 0x3c);
+    let sections = usize::from(u16_at(data, pe + 6));
+    let optional = pe + 24;
+    let table = optional + usize::from(u16_at(data, pe + 20));
+    // 資料目錄第十一個（編號 10）是載入設定。
+    let rva = u32_at(data, optional + 112 + 10 * 8);
+    let at = (0..sections)
+        .map(|i| table + i * 40)
+        .find_map(|s| {
+            let (size, start, raw) = (
+                u32_at(data, s + 8),
+                u32_at(data, s + 12),
+                u32_at(data, s + 20),
+            );
+            (start..start + size)
+                .contains(&rva)
+                .then(|| rva - start + raw)
+        })
+        .expect("沒有載入設定目錄");
+    u16_at(data, at + 0x4e)
+}
+
+/// 靜態匯入的 DLL 只從 System32 載入，程式資料夾裡的同名檔案不會被載入。
+#[test]
+fn tm_loads_its_imports_from_system32_only() {
+    let data = std::fs::read(env!("CARGO_BIN_EXE_tm")).unwrap();
+    assert_eq!(dependent_load_flags(&data), 0x800);
+}
+
 #[test]
 fn tm_does_not_import_memory_access_functions() {
     let names = imports(&std::fs::read(env!("CARGO_BIN_EXE_tm")).unwrap());

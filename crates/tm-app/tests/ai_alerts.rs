@@ -445,11 +445,153 @@ fn switching_off_in_another_window_switches_this_one_off(cx: &mut TestAppContext
     assert!(off(&app.ask("processes", json!({}))));
 }
 
+/// 扮別的程式：直接改設定檔裡的幾個欄位。
+fn rewrite(folder: &std::path::Path, changes: &[(&str, bool)]) {
+    let file = Store::new(folder).file();
+    let mut value: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for (key, on) in changes {
+        value[*key] = json!(on);
+    }
+    std::fs::write(file, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+}
+
+/// 別人改設定檔：變嚴的 2 秒內跟上；放寬的要在畫面上同意，不套用就寫回去。
+#[gpui_kit::test]
+fn a_file_changed_from_outside_cannot_loosen_ai_without_the_user(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Processes);
+    app.turn_ai_on();
+    assert!(app.saved().ai_ask_first);
+    // 變嚴：直接跟。
+    rewrite(&app.folder, &[("ai_block_services", true)]);
+    app.wait_for(|app| app.read(|m| m.settings.ai_block_services));
+    assert_eq!(app.title(), None);
+
+    // 放寬：先問，還沒回答前照舊。
+    let loose = [("ai_ask_first", false), ("ai_block_services", false)];
+    rewrite(&app.folder, &loose);
+    app.wait_for(|app| app.title().is_some());
+    assert_eq!(app.title().as_deref(), Some("要放寬 AI 的權限嗎？"));
+    let body = app.read(|m| m.dialog.as_ref().unwrap().body.to_string());
+    assert!(
+        body.contains("關掉「AI 要改東西時先問我」") && body.contains("打開「控制服務"),
+        "{body}"
+    );
+    assert!(app.read(|m| m.settings.ai_ask_first && m.settings.ai_block_services));
+    // 剛跳出來時按什麼都不算。
+    app.click("dialog-ok");
+    assert!(app.title().is_some() && app.read(|m| m.settings.ai_ask_first));
+    // 這時存別的設定：不帶進放寬的值，也不蓋掉檔案裡的。
+    let main = app.main.clone();
+    app.cx.update(|_, cx| {
+        main.update(cx, |main, cx| {
+            main.settings.tree_view = true;
+            main.save(cx);
+        })
+    });
+    let saved = app.saved();
+    assert!(saved.tree_view && !saved.ai_ask_first && !saved.ai_block_services);
+    assert!(app.read(|m| m.settings.ai_ask_first && m.settings.ai_block_services));
+
+    // 不套用：寫回較嚴的值，不再問。
+    app.pass(SETTLED);
+    app.click("dialog-cancel");
+    let saved = app.saved();
+    assert!(saved.tree_view && saved.ai_ask_first && saved.ai_block_services);
+    for _ in 0..3 {
+        app.pass(Duration::from_millis(2100));
+        assert_eq!(app.title(), None);
+    }
+
+    // 套用：照檔案的值。
+    rewrite(&app.folder, &loose);
+    app.wait_for(|app| app.title().is_some());
+    app.pass(SETTLED);
+    app.click("dialog-ok");
+    assert!(app.read(|m| !m.settings.ai_ask_first && !m.settings.ai_block_services));
+    assert!(!app.saved().ai_ask_first);
+    app.pass(Duration::from_millis(2100));
+    assert_eq!(app.title(), None);
+}
+
+/// 關著的 AI 連線被改成打開：同意前不開管道；改回去問題就收掉。
+#[gpui_kit::test]
+fn turning_the_connection_on_from_outside_waits_for_the_user(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Processes);
+    app.turn_ai_on();
+    let main = app.main.clone();
+    app.cx
+        .update(|window, cx| main.update(cx, |main, cx| main.set_ai_connection(false, window, cx)));
+    app.settle();
+    rewrite(&app.folder, &[("ai_connection", true)]);
+    app.wait_for(|app| app.title().is_some());
+    assert!(!app.read(|m| m.settings.ai_connection || m.companion.serving_ai()));
+    rewrite(&app.folder, &[("ai_connection", false)]);
+    app.wait_for(|app| app.title().is_none());
+
+    rewrite(&app.folder, &[("ai_connection", true)]);
+    app.wait_for(|app| app.title().is_some());
+    app.pass(SETTLED);
+    app.click("dialog-ok");
+    app.wait_for(|app| app.read(|m| m.companion.serving_ai()));
+}
+
+#[gpui_kit::test]
+fn held_admin_rights_show_on_screen_and_can_be_given_back(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Processes);
+    assert!(!app.exists("admin-held") && !app.exists("admin-release"));
+    app.actions.set_helper(true);
+    app.wait_for(|app| app.exists("admin-release"));
+    app.click("admin-release");
+    assert!(!tm_core::action::Actions::helper_active(&*app.actions));
+    assert!(!app.exists("admin-held"));
+}
+
+#[gpui_kit::test]
+fn the_ai_action_log_can_be_opened_and_cleared(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Settings);
+    app.turn_ai_on();
+    let file = app.folder.join("ai-log.jsonl");
+    // 按鈕在設定頁下面，捲過去。
+    let scroll = |app: &mut App| {
+        app.cx.simulate_event(ScrollEvent {
+            position: point(px(600.), px(400.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-4000.))),
+            ..Default::default()
+        });
+        app.settle();
+    };
+    scroll(&mut app);
+    app.click("ai-log-open");
+    assert!(app.actions.performed().is_empty());
+
+    let busy = app.process("chrome.exe");
+    let waiting = app.end(busy);
+    app.wait_for(|app| app.title().is_some());
+    app.pass(SETTLED);
+    app.click("dialog-ok");
+    assert_eq!(app.job_status(waiting), "done");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let line: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(line["tool"], "end_process");
+    assert_eq!(line["result"], "done");
+    assert_eq!(line["confirmation"], "allowed");
+
+    app.click("ai-log-open");
+    let opened = app.actions.performed().pop().unwrap();
+    assert!(
+        matches!(&opened, Action::Run { command, elevated: false } if command.contains("ai-log.jsonl")),
+        "{opened:?}"
+    );
+    app.click("ai-log-clear");
+    assert!(!file.exists());
+}
+
 #[gpui_kit::test]
 fn the_new_switches_work_from_the_keyboard(cx: &mut TestAppContext) {
     let mut app = open(cx, Page::Settings);
-    // 往回走：說明與關於五個按鈕、複製指令、開啟說明、「先問我」開關、AI 開關、提醒開關。
-    for _ in 0..9 {
+    // 往回走：說明與關於五個按鈕、紀錄的兩個按鈕、複製指令、開啟說明、「先問我」開關、
+    // AI 開關、提醒開關。
+    for _ in 0..11 {
         app.press("shift-tab");
     }
     app.press("space");

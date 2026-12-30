@@ -49,6 +49,18 @@ $OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPat
 # Both user documents must be there before building: the manual (one Chinese-named HTML
 # file in docs\, found by pattern) and the licence page made from this Cargo.lock.
 & (Join-Path $PSScriptRoot 'licenses.ps1') -Check
+# The release notes name who reported what; an unfilled placeholder must not ship.
+$texts = @(Get-ChildItem -LiteralPath $root -Filter 'CHANGELOG*.md') +
+    @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -File) +
+    @(Get-ChildItem -LiteralPath (Join-Path $root 'agent') -File -Recurse)
+if (Test-Path -LiteralPath (Join-Path $root 'spec')) {
+    $texts += @(Get-ChildItem -LiteralPath (Join-Path $root 'spec') -File -Filter '*IT*.md')
+}
+foreach ($file in $texts) {
+    if ((Get-Content -Raw -LiteralPath $file.FullName -Encoding UTF8) -match '\{\{REPORTER\}\}') {
+        throw "fill in {{REPORTER}} first: $($file.FullName)"
+    }
+}
 $manual = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Filter '*.html' |
     Where-Object Name -notin 'THIRD-PARTY-LICENSES.html', 'user-guide.html')
 if ($manual.Count -ne 1) { throw 'expected exactly one Chinese user manual in docs\' }
@@ -73,6 +85,16 @@ try {
         "--remap-path-prefix=$env:USERPROFILE=home", "--remap-path-prefix=$root=tm") -join [char]0x1f
 
     Write-Host '[1/4] cargo build --release' -ForegroundColor Cyan
+    Remove-Item Env:TM_ADMIN_SHA256 -ErrorAction SilentlyContinue
+    Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs")
+    # tm.exe checks tm-admin.exe before asking for elevation. The helper is built (and signed)
+    # first, then its SHA-256 goes into tm.exe: the second build only recompiles tm-app.
+    $stage = Join-Path $root 'target\package-stage'
+    New-Item -ItemType Directory -Force $stage | Out-Null
+    Copy-Item -Force (Join-Path $root 'target\release\tm-admin.exe') (Join-Path $stage 'tm-admin.exe')
+    Invoke-Sign (Join-Path $stage 'tm-admin.exe')
+    $adminHash = (Get-FileHash -LiteralPath (Join-Path $stage 'tm-admin.exe') -Algorithm SHA256).Hash.ToLower()
+    $env:TM_ADMIN_SHA256 = $adminHash
     Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs")
     Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs",
         '--manifest-path', 'tools\mkmsi\Cargo.toml')
@@ -80,11 +102,15 @@ try {
 
     Write-Host '[2/4] stage and sign executables' -ForegroundColor Cyan
     # Sign copies, so cargo's own output stays as it was built.
-    $stage = Join-Path $root 'target\package-stage'
-    New-Item -ItemType Directory -Force $stage | Out-Null
-    foreach ($exe in 'tm.exe', 'tm-admin.exe', 'tm-dump.exe', 'tm-ai.exe') {
+    foreach ($exe in 'tm.exe', 'tm-dump.exe', 'tm-ai.exe') {
         Copy-Item -Force (Join-Path $root "target\release\$exe") (Join-Path $stage $exe)
         Invoke-Sign (Join-Path $stage $exe)
+    }
+    # The hash built into tm.exe is the hash of the tm-admin.exe that gets packed.
+    $packed = (Get-FileHash -LiteralPath (Join-Path $stage 'tm-admin.exe') -Algorithm SHA256).Hash.ToLower()
+    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $stage 'tm.exe')))
+    if (-not $text.Contains("tm-admin-sha256=$packed")) {
+        throw 'the tm-admin.exe hash built into tm.exe does not match the tm-admin.exe being packed'
     }
     # tm.exe and tm-ai.exe must not import memory access or dump functions. Import names are
     # plain ASCII in the file, so a text search is a strict check.
@@ -93,6 +119,27 @@ try {
         foreach ($name in 'MiniDumpWriteDump', 'ReadProcessMemory', 'WriteProcessMemory', 'CreateRemoteThread') {
             if ($text.Contains($name)) { throw "$exe contains $name" }
         }
+    }
+    # All four load their imports from System32 only: the PE load configuration says so
+    # (DependentLoadFlags = 0x800).
+    foreach ($exe in 'tm.exe', 'tm-admin.exe', 'tm-dump.exe', 'tm-ai.exe') {
+        $b = [IO.File]::ReadAllBytes((Join-Path $stage $exe))
+        $pe = [BitConverter]::ToInt32($b, 0x3c)
+        $sections = [BitConverter]::ToUInt16($b, $pe + 6)
+        $optional = $pe + 24
+        $table = $optional + [BitConverter]::ToUInt16($b, $pe + 20)
+        $rva = [BitConverter]::ToUInt32($b, $optional + 192)
+        $flags = 0
+        for ($i = 0; $i -lt $sections; $i++) {
+            $s = $table + 40 * $i
+            $size = [BitConverter]::ToUInt32($b, $s + 8)
+            $start = [BitConverter]::ToUInt32($b, $s + 12)
+            if ($rva -ge $start -and $rva -lt $start + $size) {
+                $at = $rva - $start + [BitConverter]::ToUInt32($b, $s + 20)
+                $flags = [BitConverter]::ToUInt16($b, $at + 0x4e)
+            }
+        }
+        if ($flags -ne 0x800) { throw "$exe was not linked with /DEPENDENTLOADFLAG:0x800" }
     }
     foreach ($exe in 'tm.exe', 'tm-admin.exe', 'tm-dump.exe', 'tm-ai.exe') {
         $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $stage $exe)))
@@ -134,5 +181,6 @@ try {
 }
 finally {
     Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
+    Remove-Item Env:TM_ADMIN_SHA256 -ErrorAction SilentlyContinue
     Pop-Location
 }

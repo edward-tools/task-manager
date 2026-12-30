@@ -489,6 +489,30 @@ fn ports_and_file_locks() {
     // 查不到跟沒有人占用不一樣。
     assert_eq!(code(locks(&unknown)), Code::Failed);
     assert_eq!(code(locks("relative.txt")), Code::BadRequest);
+    // 網路與裝置路徑不收，也不去碰它（碰了會是「找不到」或查詢失敗）。
+    for path in [
+        r"\\server\share\x",
+        "//server/share/x",
+        r"\\?\UNC\server\share\x",
+        "//?/UNC/server/share/x",
+        r"\\.\pipe\x",
+        r"\\?\GLOBALROOT\Device\Null",
+    ] {
+        let Answer::Error { code, message } = locks(path) else {
+            panic!("{path}");
+        };
+        assert_eq!(code, Code::BadRequest, "{path}");
+        assert!(message.contains("網路路徑"), "{path}: {message}");
+    }
+    // `/` 與 `\\?\X:\` 照常。
+    assert_eq!(
+        data(locks(&free.replace('\\', "/")))["processes"],
+        json!([])
+    );
+    assert_ne!(
+        serde_json::to_value(locks(&format!(r"\\?\{free}"))).unwrap()["error"]["code"],
+        "bad_request"
+    );
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -1033,4 +1057,82 @@ fn command_lines_and_window_titles_are_withheld_when_not_shared() {
         !text.contains("secret-flag") && !text.contains("秘密文件"),
         "{text}"
     );
+}
+
+/// 會改東西的要求一筆一筆記：做了、拒絕、逾時、沒開放、找不到；查詢不記，不記命令列。
+#[test]
+fn every_change_the_ai_asks_for_is_logged() {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("ailog-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let file = folder.join("ai-log.jsonl");
+    let world = world();
+    let fake = Arc::new(FakeActions::new());
+    let events = Events::default();
+    let service = Service::with_waits(
+        config(&world, fake.clone(), &events),
+        Duration::from_secs(5),
+        Duration::from_millis(300),
+    );
+    service.log_to(file.clone());
+    data(service.handle(&ask("processes", json!({}))));
+    data(end(&service, 100, "11"));
+    code(end(&service, 101, "11"));
+    service.handle(&ask("end_process", json!({"pid": 100})));
+    // 要問的：第一次按不要，第二次沒人理。
+    let job = data(end(&service, 300, "33"))["job"]["id"]
+        .as_u64()
+        .unwrap();
+    service.answer(job, false);
+    data(end(&service, 300, "33"));
+    std::thread::sleep(Duration::from_millis(400));
+    service.poll();
+    // 等確認時關掉 AI 連線。
+    data(end(&service, 300, "33"));
+    service.set_allow(AiAllow {
+        services: false,
+        ..AiAllow::ALL
+    });
+    let stop = json!({"name": "Spooler", "op": "stop"});
+    data(service.handle(&ask("service_control", stop)));
+    service.stop();
+
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("command_line"));
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let found: Vec<(&str, &str, &str)> = lines
+        .iter()
+        .map(|l| {
+            let text = |key: &str| l[key].as_str().unwrap();
+            (text("tool"), text("result"), text("confirmation"))
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("end_process", "done", "not_asked"),
+            ("end_process", "refused", "not_asked"),
+            ("end_process", "refused", "not_asked"),
+            ("end_process", "declined", "declined"),
+            ("end_process", "timeout", "no_reply"),
+            ("service_control", "not_allowed", "not_asked"),
+            ("end_process", "cancelled", "not_answered"),
+        ]
+    );
+    assert!(lines[0]["target"].as_str().unwrap().contains("100"));
+    assert_eq!(lines[0]["administrator"], false);
+    assert_eq!(lines[0]["time"].as_str().unwrap().len(), 19);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// 紀錄寫不進去（路徑是個資料夾）時動作照做。
+#[test]
+fn an_unwritable_log_does_not_stop_the_action() {
+    let (_, fake, _, service) = setup();
+    service.log_to(std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
+    assert_eq!(data(end(&service, 100, "11"))["job"]["status"], "done");
+    assert_eq!(fake.performed().len(), 1);
 }

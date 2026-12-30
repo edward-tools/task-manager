@@ -26,6 +26,8 @@ pub struct FakeActions {
     loaded: AtomicBool,
     /// 系統管理員確認按了「否」。
     refused: AtomicBool,
+    /// 扮提權小程式還在。
+    helper: AtomicBool,
 }
 
 impl FakeActions {
@@ -44,6 +46,11 @@ impl FakeActions {
     /// 之後要系統管理員的查詢都當作按了「否」。
     pub fn refuse_power_requests(&self) {
         self.refused.store(true, Ordering::Relaxed);
+    }
+
+    /// 扮提權小程式在（或不在）。
+    pub fn set_helper(&self, active: bool) {
+        self.helper.store(active, Ordering::SeqCst);
     }
 
     /// 收到過的動作。
@@ -81,6 +88,14 @@ impl FakeActions {
 }
 
 impl Actions for FakeActions {
+    fn helper_active(&self) -> bool {
+        self.helper.load(Ordering::SeqCst)
+    }
+
+    fn release_helper(&self) {
+        self.set_helper(false);
+    }
+
     fn perform(&self, action: Action) -> Pending<Done> {
         Pending::ready(self.run(action))
     }

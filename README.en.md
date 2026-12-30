@@ -83,17 +83,17 @@ The [user guide](docs/user-guide.html) opens in a browser; after installing, pre
 Starting with 1.1.3, the `.msi` and `-portable.zip` on the Releases page are built from the source in this repository on GitHub's own machines, and come with a build provenance attestation. Install the [GitHub CLI](https://cli.github.com/), sign in with `gh auth login`, then run this in PowerShell from your download folder (replace `1.1.3` with the version you downloaded):
 
 ```powershell
-gh attestation verify .\task-manager-tm-1.1.3-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.1.3 --deny-self-hosted-runners
+gh attestation verify .\task-manager-tm-1.1.5-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.1.5 --deny-self-hosted-runners
 ```
 
-A successful check means this project's release workflow built that exact file from the source at tag `v1.1.3`, and it has not been changed since. If the check fails, do not install it.
+A successful check means this project's release workflow built that exact file from the source at tag `v1.1.5`, and it has not been changed since. If the check fails, do not install it.
 
 It proves where the file came from. It does not prove the program is free of problems, and it is not a Windows code signature, so Windows may still warn you when you run the installer.
 
 Without the GitHub CLI you can compare the SHA-256 with `SHA256SUMS.txt` on the same page (this only shows that the download is not damaged, not where the file came from):
 
 ```powershell
-Get-FileHash .\task-manager-tm-1.1.3-x64.msi
+Get-FileHash .\task-manager-tm-1.1.5-x64.msi
 ```
 
 ## Build it yourself

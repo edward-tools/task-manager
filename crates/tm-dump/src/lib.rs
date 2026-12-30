@@ -2,6 +2,7 @@
 #![cfg(windows)]
 
 use std::fs::{File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
@@ -9,6 +10,9 @@ use tm_core::ProcessKey;
 use tm_core::dump_exit;
 use tm_core::i18n::Localized;
 use windows::Win32::Foundation::*;
+use windows::Win32::Storage::FileSystem::{
+    FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+};
 use windows::Win32::System::Diagnostics::Debug::*;
 use windows::Win32::System::Threading::*;
 
@@ -46,14 +50,29 @@ fn from_windows(what: fn() -> &'static str, error: &windows::core::Error) -> Fai
     }
 }
 
+/// 刪掉開著的這個檔案（控制代碼要有 DELETE 權限），不照路徑再找一次。
+pub fn delete_open_file(file: &File) {
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: 控制代碼在 `file` 活著時有效；結構大小照型別。
+    let _ = unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            std::ptr::from_ref(&info).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    };
+}
+
 /// 只建新檔；寫失敗就把自己建的檔刪掉。回傳大小。
 pub fn write_new(
     path: &Path,
     write: impl FnOnce(&File) -> Result<(), windows::core::Error>,
 ) -> Result<u64, Failure> {
+    // GENERIC_READ | GENERIC_WRITE | DELETE。
     let file = OpenOptions::new()
-        .read(true)
         .write(true)
+        .access_mode(0x8000_0000 | 0x4000_0000 | 0x0001_0000)
         .create_new(true)
         .open(path)
         .map_err(|e| match e.kind() {
@@ -67,7 +86,15 @@ pub fn write_new(
                 tm_core::t!(win::dump::create_failed(&e.to_string()))
             }),
         })?;
-    let result = write(&file)
+    write_into(&file, write)
+}
+
+/// 寫進已經建好的檔案；寫失敗就刪掉它。回傳大小。
+pub fn write_into(
+    file: &File,
+    write: impl FnOnce(&File) -> Result<(), windows::core::Error>,
+) -> Result<u64, Failure> {
+    let result = write(file)
         .map_err(|e| from_windows(|| tm_core::t!(win::dump::dump_failed), &e))
         .and_then(|()| {
             file.metadata().map(|m| m.len()).map_err(|e| {
@@ -76,9 +103,8 @@ pub fn write_new(
                 })
             })
         });
-    drop(file);
     if result.is_err() {
-        let _ = std::fs::remove_file(path);
+        delete_open_file(file);
     }
     result
 }
@@ -122,39 +148,49 @@ fn open(key: ProcessKey) -> Result<Process, Failure> {
 }
 
 /// 內容跟內建的「建立傾印檔案」一樣是完整記憶體。
-pub fn dump(key: ProcessKey, path: &Path) -> Result<u64, Failure> {
-    let process = open(key)?;
-    write_new(path, |file| {
-        let kind = MiniDumpWithFullMemory
-            | MiniDumpWithHandleData
-            | MiniDumpWithUnloadedModules
-            | MiniDumpWithFullMemoryInfo
-            | MiniDumpWithThreadInfo;
-        // SAFETY: 兩個控制代碼在呼叫期間有效。
-        unsafe {
-            MiniDumpWriteDump(
-                process.0,
-                key.pid,
-                HANDLE(file.as_raw_handle()),
-                kind,
-                None,
-                None,
-                None,
-            )
-        }
-    })
+fn minidump(process: &Process, pid: u32, file: &File) -> Result<(), windows::core::Error> {
+    let kind = MiniDumpWithFullMemory
+        | MiniDumpWithHandleData
+        | MiniDumpWithUnloadedModules
+        | MiniDumpWithFullMemoryInfo
+        | MiniDumpWithThreadInfo;
+    // SAFETY: 兩個控制代碼在呼叫期間有效。
+    unsafe {
+        MiniDumpWriteDump(
+            process.0,
+            pid,
+            HANDLE(file.as_raw_handle()),
+            kind,
+            None,
+            None,
+            None,
+        )
+    }
 }
 
-/// `--pid N --created T --out 路徑`。
-pub fn parse(args: impl IntoIterator<Item = String>) -> Option<(ProcessKey, String)> {
+/// 自己建檔（1.1.4 以前開著的 `tm` 這樣叫）。
+pub fn dump(key: ProcessKey, path: &Path) -> Result<u64, Failure> {
+    let process = open(key)?;
+    write_new(path, |file| minidump(&process, key.pid, file))
+}
+
+/// 寫進叫的人建好、經標準輸出交過來的檔案。
+pub fn dump_into(key: ProcessKey, file: &File) -> Result<u64, Failure> {
+    let process = open(key).inspect_err(|_| delete_open_file(file))?;
+    write_into(file, |file| minidump(&process, key.pid, file))
+}
+
+/// `--pid N --created T --out 路徑 [--into stdout]`；第三個值是有沒有最後那一段。
+pub fn parse(args: impl IntoIterator<Item = String>) -> Option<(ProcessKey, String, bool)> {
     let mut args = args.into_iter();
-    let (mut pid, mut created, mut out) = (None, None, None);
+    let (mut pid, mut created, mut out, mut into) = (None, None, None, false);
     while let Some(arg) = args.next() {
         let value = args.next()?;
         match arg.as_str() {
             "--pid" => pid = value.parse().ok(),
             "--created" => created = value.parse().ok(),
             "--out" => out = Some(value),
+            "--into" if value == "stdout" => into = true,
             _ => return None,
         }
     }
@@ -164,5 +200,6 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Option<(ProcessKey, Stri
             created: created?,
         },
         out?,
+        into,
     ))
 }

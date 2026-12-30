@@ -410,4 +410,7 @@ pub mod reply {
     pub fn no_job(id: u64) -> String {
         format!("沒有工作 {id}（「AI 連線」關過就清掉了）。")
     }
+    pub fn path_not_local() -> &'static str {
+        "只能查這台電腦的磁碟與已對應的網路磁碟（X:\\…），網路路徑（\\\\伺服器\\…）不行。"
+    }
 }
