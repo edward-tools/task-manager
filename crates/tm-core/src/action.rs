@@ -481,6 +481,13 @@ pub trait Actions: Send + Sync {
     }
     /// 使用者收回：小程式結束（正在寫傾印的讓它寫完）。
     fn release_helper(&self) {}
+    /// 只收回給 AI 用的那一份（[`Actions::for_ai`]），已經送出、還在排的也不做了。
+    fn revoke_ai_helper(&self) {}
+    /// 給 AI 用的那一份：需要系統管理員權限時自己啟動提權小程式、由 Windows 另外問，
+    /// 不借用畫面上按過的那一次。`None`＝沒有分兩份（假的實作），就用這一份。
+    fn for_ai(&self) -> Option<std::sync::Arc<dyn Actions>> {
+        None
+    }
     /// 有沒有登記偵錯工具（沒有就停用「偵錯」）。
     fn debugger_available(&self) -> bool;
     /// 傾印檔的預設位置（不覆蓋既有檔案）。

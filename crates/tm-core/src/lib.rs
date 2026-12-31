@@ -29,6 +29,7 @@ pub mod redact;
 pub mod rows;
 pub mod screen;
 pub mod search;
+pub mod security;
 pub mod select;
 pub mod settings;
 pub mod slow;

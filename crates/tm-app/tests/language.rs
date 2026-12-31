@@ -42,6 +42,7 @@ fn open(cx: &mut TestAppContext, config_dir: PathBuf, ask: bool) -> App {
         low_memory: false,
         actions: Arc::new(FakeActions::new()),
         elevated: false,
+        security: None,
     };
     cx.background_executor.allow_parking();
     cx.update(tm_app::init);

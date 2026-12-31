@@ -242,6 +242,58 @@ fn loads_elevated_data_into_the_shared_state() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// 數啟動了幾次小程式（正式版一次就是 Windows 問一次）。
+struct Counted(Spawn, Arc<std::sync::atomic::AtomicUsize>);
+
+impl Launcher for Counted {
+    fn launch(&self, arguments: &str) -> Result<Helper> {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.launch(arguments)
+    }
+}
+
+/// 畫面提權過之後，AI 的動作另外問一次；之後兩邊各用各的，收回時兩個都結束。
+#[test]
+fn what_the_ai_asks_for_does_not_borrow_the_screens_elevation() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let folder = folder("ai");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let actions = WinActions::with(
+        Arc::new(WindowsPlatform::default()),
+        AdminClient::new(Box::new(Counted(Spawn(folder.clone()), launches.clone()))),
+        SharedState::new(None),
+        folder.join("none.exe"),
+    );
+    let ai = actions.for_ai().unwrap();
+    let load = |actions: &dyn Actions| actions.perform(Action::LoadElevatedData).wait();
+
+    assert_eq!(load(&actions), Ok(Done::ElevatedDataLoaded));
+    assert_eq!(launches.load(Ordering::SeqCst), 1);
+    assert!(!ai.holds_admin(), "AI 不借用畫面的提權");
+    assert_eq!(load(ai.as_ref()), Ok(Done::ElevatedDataLoaded));
+    assert_eq!(launches.load(Ordering::SeqCst), 2, "AI 另外問一次");
+    // 各自沿用自己的。
+    assert_eq!(load(ai.as_ref()), Ok(Done::ElevatedDataLoaded));
+    assert_eq!(load(&actions), Ok(Done::ElevatedDataLoaded));
+    assert_eq!(launches.load(Ordering::SeqCst), 2);
+
+    // 只有 AI 那邊有提權時，畫面上也看得到、收得回。
+    actions.release_helper();
+    let deadline = Instant::now() + WAIT;
+    while actions.helper_active() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!ai.holds_admin());
+    assert_eq!(load(ai.as_ref()), Ok(Done::ElevatedDataLoaded));
+    assert_eq!(launches.load(Ordering::SeqCst), 3);
+    assert!(actions.helper_active());
+    assert_eq!(actions.helper_pid(), None);
+    drop((actions, ai));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// 自己當管道那一端，直接送原始位元組。
 struct Raw {
     server: pipe::PipeServer,

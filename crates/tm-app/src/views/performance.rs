@@ -760,13 +760,17 @@ impl Main {
                             .child(value),
                     ),
             )
+            // 通常一行；休眠中的顯示卡分兩行。
             .child(
-                line(detail)
-                    .px(px(10.))
-                    .text_size(px(11.5))
-                    .line_height(px(16.))
-                    .text_color(colors.muted)
-                    .when(self.settings.hide_graphs, |this| this.pb(px(7.))),
+                div()
+                    .when(self.settings.hide_graphs, |this| this.pb(px(7.)))
+                    .children(detail.split('\n').map(|text| {
+                        line(text.to_owned())
+                            .px(px(10.))
+                            .text_size(px(11.5))
+                            .line_height(px(16.))
+                            .text_color(colors.muted)
+                    })),
             )
             .children(match device {
                 Device::Disk(number) => Some(self.disk_space(number, color, colors)),
@@ -888,13 +892,7 @@ impl Main {
                 } else {
                     t!(perf::value::shared_memory(&unit.shared_used.text(size)))
                 };
-                let detail = match unit.temperature_c.get() {
-                    Some(t) => format!("{t:.0}°C{}{memory}", t!(perf::gap)),
-                    None if unit.asleep => {
-                        format!("{}{}{memory}", t!(perf::value::asleep), t!(perf::gap))
-                    }
-                    None => memory,
-                };
+                let detail = card_detail(unit, memory);
                 cards.push(self.device_card(
                     cards.len(),
                     if npu { Device::Npu(i) } else { Device::Gpu(i) },
@@ -2062,10 +2060,9 @@ impl Main {
             ),
             stat(
                 t!(perf::label::temperature),
-                &if unit.asleep {
-                    Reading::Value(t!(perf::value::asleep).to_owned())
-                } else {
-                    unit.temperature_c.map(|v| format!("{v:.0} °C"))
+                &match heat(unit, " °C") {
+                    Some(heat) => Reading::Value(heat),
+                    None => unit.temperature_c.map(|v| format!("{v:.0} °C")),
                 },
                 String::clone,
                 colors,
@@ -2717,6 +2714,9 @@ impl Main {
                         unit.dedicated_used.text(size),
                     );
                     add(t!(perf::label::shared_memory), unit.shared_used.text(size));
+                    if let Some(heat) = heat(unit, " °C") {
+                        add(t!(perf::label::temperature), heat);
+                    }
                     add(
                         t!(perf::label::driver_version),
                         unit.driver_version.text(text),
@@ -3201,8 +3201,54 @@ pub(super) fn busy_rows(list: &[Busy], unit: fn(f64) -> String) -> Vec<(String, 
         .collect()
 }
 
+/// 顯示卡卡片的說明。休眠中的字比較長，跟記憶體分兩行才不會截掉。
+fn card_detail(unit: &tm_core::AcceleratorSample, memory: String) -> String {
+    match heat(unit, "°C") {
+        Some(heat) if unit.asleep => format!("{heat}\n{memory}"),
+        Some(heat) => format!("{heat}{}{memory}", t!(perf::gap)),
+        None => memory,
+    }
+}
+
+/// 顯示卡溫度那一格寫什麼；`None`＝沒有溫度可寫、也不是休眠中。
+fn heat(unit: &tm_core::AcceleratorSample, unit_text: &str) -> Option<String> {
+    let celsius = unit
+        .temperature_c
+        .get()
+        .map(|t| format!("{t:.0}{unit_text}"));
+    match celsius {
+        Some(celsius) if unit.asleep => Some(t!(perf::value::asleep_at(&celsius))),
+        None if unit.asleep => Some(t!(perf::value::asleep).to_owned()),
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sleeping_card_shows_its_last_temperature() {
+        use tm_core::Source;
+
+        let mut card = crate::demo::DemoSource::new(0).snapshot(1000).perf.gpus[0].clone();
+        card.temperature_c = Reading::Value(45.);
+        card.asleep = false;
+        assert_eq!(super::heat(&card, "°C").as_deref(), Some("45°C"));
+        card.asleep = true;
+        assert_eq!(super::heat(&card, "°C").as_deref(), Some("45°C（休眠中）"));
+        card.temperature_c = Reading::Unsupported;
+        assert_eq!(super::heat(&card, "°C").as_deref(), Some("休眠中"));
+        card.asleep = false;
+        assert_eq!(super::heat(&card, "°C"), None);
+        // 卡片：沒休眠照舊一行，休眠中分兩行。
+        card.temperature_c = Reading::Value(45.);
+        assert!(!super::card_detail(&card, "記憶體".into()).contains('\n'));
+        card.asleep = true;
+        assert_eq!(
+            super::card_detail(&card, "記憶體".into()),
+            "45°C（休眠中）\n記憶體"
+        );
+    }
+
     use super::{History, Metric, PerfState, Rc, Reading, SPAN_MS, Trace};
     use std::sync::Arc;
     use tm_core::{CpuSample, PerfSample, Snapshot};

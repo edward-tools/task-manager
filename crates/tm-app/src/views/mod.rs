@@ -16,6 +16,7 @@ mod low_memory;
 pub mod mini;
 mod performance;
 mod sampler;
+mod security;
 mod settings;
 mod shelled;
 mod top;
@@ -348,6 +349,7 @@ pub struct Main {
     config: Option<String>,
     ai: ai::AiUi,
     alerts: alerts::AlertUi,
+    security: security::SecurityState,
     curve_drawn: std::cell::RefCell<Option<curveview::Drawn>>,
     curve_open: Option<curveview::Open>,
     curve_areas: [crate::ui::chart::ChartArea; tm_core::curves::METRICS],
@@ -370,6 +372,7 @@ enum Notified {
     /// 那一則通知說的對象。
     Alert(alerts::Target),
     Ai,
+    Security,
 }
 
 /// 多久看一次別的視窗有沒有改 AI 或提醒的開關。
@@ -395,6 +398,7 @@ impl Main {
             low_memory,
             actions: backend,
             elevated,
+            security: security_probe,
         } = options;
         // 假資料不記、也不存。
         let record_file = config_dir
@@ -414,6 +418,7 @@ impl Main {
             .map(|dir| Recorder::role(dir, "efficiency"));
         let mut companion =
             crate::companion::Companion::new(config_dir.as_deref(), is_demo, backend.clone());
+        let security_dir = config_dir.clone();
         let store = config_dir.map(Store::new);
         let mut notice = None;
         let mut settings = Settings::fresh();
@@ -430,6 +435,7 @@ impl Main {
                 }
             }
         }
+        let security_off = settings.security_off;
         // 上次停在「暫停」：開起來就在暫停。
         if settings.speed == UpdateSpeed::Paused {
             companion.pause(now_ms());
@@ -610,6 +616,11 @@ impl Main {
             config: None,
             ai: Default::default(),
             alerts: Default::default(),
+            security: security::SecurityState::new(
+                security_probe,
+                security_dir.as_deref(),
+                security_off,
+            ),
             curve_drawn: Default::default(),
             curve_open: None,
             curve_areas: Default::default(),
@@ -729,7 +740,8 @@ impl Main {
                                         t!(app::main::file_user_unverified)
                                     }
                                 };
-                                t!(app::main::name_pid(name, u.key.pid))
+                                let name = crate::ui::clean(name.to_owned(), false);
+                                t!(app::main::name_pid(&name, u.key.pid))
                             })
                             .collect();
                         t!(app::main::file_users(&lines.join("\n")))
@@ -801,6 +813,7 @@ impl Main {
         }
         self.record_cpu(&snapshot, cx);
         self.check_alerts(&snapshot, recording, cx);
+        self.security_sample(&snapshot, cx);
         self.judge_slow(&snapshot, cx);
         if self.frozen {
             self.held = Some(snapshot);
@@ -1081,6 +1094,7 @@ impl Main {
     pub fn save(&mut self, cx: &mut Context<Self>) {
         // 提醒、收起的卡片改了，要查的東西可能跟著變。
         self.sync_watch();
+        self.security_switch(cx);
         if let Some(store) = &self.store {
             match store.save_changes(&self.saved, &self.settings) {
                 Ok(warning) => {
@@ -1249,6 +1263,7 @@ impl Main {
             snapshot,
             rows,
             details,
+            flagged: self.flagged(),
             scales: if details {
                 columns::ResourceScales::default()
             } else {
@@ -2182,6 +2197,7 @@ impl Render for Main {
                                 .overflow_hidden()
                                 .relative()
                                 .children(self.notice_bar(colors, cx))
+                                .children(self.security_bar(colors, cx))
                                 .children(self.message_bars(colors, cx))
                                 .child(content)
                                 .children(self.frozen.then(|| {

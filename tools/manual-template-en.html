@@ -132,11 +132,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><a href="#alerts">9&ensp;Alerts</a></li>
 <li class="sub"><a href="#alertbar">9.1 Alert bar buttons</a></li>
 <li class="sub"><a href="#past">9.2 Past alerts</a></li>
-<li><a href="#settings">10&ensp;Settings and About</a></li>
-<li><a href="#ai">11&ensp;AI connection</a></li>
-<li><a href="#keys">12&ensp;Keyboard shortcuts</a></li>
-<li><a href="#faq">13&ensp;Questions</a></li>
-<li><a href="#limits">14&ensp;What it can't do</a></li>
+<li><a href="#security">10&ensp;Security notices</a></li>
+<li><a href="#settings">11&ensp;Settings and About</a></li>
+<li><a href="#ai">12&ensp;AI connection</a></li>
+<li><a href="#keys">13&ensp;Keyboard shortcuts</a></li>
+<li><a href="#faq">14&ensp;Questions</a></li>
+<li><a href="#limits">15&ensp;What it can't do</a></li>
 </ol>
 </nav>
 <main>
@@ -145,9 +146,11 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>Event timeline</b>: after a freeze or a crash, the history graphs on the Performance page show who was using the computer, what Windows recorded and what AI did. (<a href="#events">See the example</a>)</li>
-<li><b>AI can look up events</b>: you can ask it "what happened to my PC last night?" (<a href="#ai">11</a>)</li>
-<li><b>Fixed missing crash and stop records</b>: program crashes in "How was this started" (<a href="#origin">3.6</a>) and "Recent stops and crashes" on the Services page were empty on some versions of Windows. They now appear.</li>
+<li><b>Security notices</b>: when something looks out of the ordinary, a line at the top of the window says there are things to look at. Notices only: nothing is blocked or ended. On by default, and you can turn it off. (<a href="#security">10</a>)</li>
+<li><b>Temperature of a sleeping graphics card</b>: the last value read before it slept, marked "asleep". (<a href="#other">4.4</a>)</li>
+<li><b>AI can read the notices</b>: a new look-only tool, <code>security</code>. (<a href="#ai">12</a>)</li>
+<li><b>Administrator rights for AI are separate</b>: a Windows prompt you approved on screen is not used for AI; Windows asks again when AI needs it.</li>
+<li><b>One more check before a dump</b>: when creating a dump as administrator, <code>tm-dump.exe</code> is not run if it differs from the one shipped with this version.</li>
 </ul>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
@@ -205,7 +208,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>Show the program in English or Traditional Chinese.</p>
 <p><b>How</b><b class="ui">Settings</b> → <b class="ui">Language</b> → <b class="ui">Same as Windows</b>, <b class="ui">繁體中文</b> or <b class="ui">English</b>.</p>
 </div>
-<!--fig:settings-language|265,282,1332,196|-|The Language row on the Settings page|The Language row is under <b class="ui">Appearance</b>.-->
+<!--fig:settings-language|265,395,1332,200|-|The Language row on the Settings page|The Language row is under <b class="ui">Appearance</b>.-->
 <ul>
 <li>It takes effect right away. Other open Task Manager TM windows change after you reopen them.</li>
 <li>If you never chose here, the installed version uses the language picked in setup. <b class="ui">Same as Windows</b> gives Chinese on Chinese Windows and English otherwise.</li>
@@ -341,7 +344,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>For chosen programs: use less while you aren't looking at them, and try to restore them when you switch back.</p>
 <p><b>How</b>Right-click a row → tick <b class="ui">Always use Efficiency mode in background</b> (again to remove).</p>
 </div>
-<!--fig:settings-background|265,790,1332,222|286,828,1289,96;286,932,1289,76|The background Efficiency mode section in Settings|-->
+<!--fig:settings-background|250,790,1347,222|286,828,1289,96;286,932,1289,76|The background Efficiency mode section in Settings|-->
 <ol class="legend">
 <li><b>List</b>: the programs you ticked; <b class="ui">Remove</b> takes one off.</li>
 <li><b class="ui">Only on battery</b>: does nothing on AC power and tries to restore what it turned on.</li>
@@ -354,7 +357,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>Graphs of how busy each part of the PC is.</p>
 <p><b>How</b><b class="ui">Performance</b> in the menu; click a card to see that part.</p>
 </div>
-<!--fig:performance-cpu|265,56,1332,1180|286,132,1292,238l;1108,394,462,42l;286,1074,1290,152l|The CPU graph with the cards, time range and busiest programs marked|-->
+<!--fig:performance-cpu|250,56,1347,1180|286,132,1292,238l;1108,394,462,42l;286,1074,1290,152l|The CPU graph with the cards, time range and busiest programs marked|-->
 <ol class="legend">
 <li><b>Cards</b>: CPU, memory, each disk and network adapter, GPU, NPU if present, battery if present.</li>
 <li><b>Time range</b>: 60 seconds, 30 minutes, 24 hours, 7 days, 30 days.</li>
@@ -381,7 +384,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b>Power</b>: watts used by the whole processor. A tall window also shows a power graph.</li>
 <li><b>Performance limit</b>: how far Windows lets the processor run, as a share of base speed; under 100% means throttled.</li>
 </ol>
-<!--fig:performance-logical|265,378,1332,690|1452,396,100,34t;548,540,190,30l|A small graph per logical processor with a tooltip|-->
+<!--fig:performance-logical|265,378,1332,690|1452,396,100,34l;548,540,190,30l|A small graph per logical processor with a tooltip|-->
 <ol class="legend">
 <li>Choose <b class="ui">Per CPU</b>.</li>
 <li>Point at a box for its number, utilization and current speed.</li>
@@ -410,7 +413,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <!--fig:performance-memory|265,378,1332,362|-|Memory graph and composition|Memory: use and composition.-->
 <!--fig:performance-network|265,378,1332,350|-|Send and receive graph|Network: send and receive. Virtual adapters aren't added to the total when there is a physical one.-->
 <!--fig:performance-gpu|265,378,1332,394|-|A small graph per GPU engine|GPU: engines, dedicated and shared memory, temperature if provided.-->
-<!--fig:performance-gpu-asleep|265,262,1332,505|-|A sleeping discrete GPU|A sleeping discrete GPU is shown as asleep and isn't woken up.-->
+<!--fig:performance-gpu-asleep|265,262,1332,528|-|A sleeping discrete GPU|A sleeping discrete GPU is shown as asleep and isn't woken up. If a temperature was read since Task Manager TM was opened, the last one is shown, for example "45°C (asleep)"; it is not the current temperature. Otherwise it just says asleep.-->
 
 <h3 id="battery">4.5 Battery</h3>
 <div class="how">
@@ -431,7 +434,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>The PC stuttered a moment ago: who was busy then?</p>
 <p><b>How</b>On Performance choose <b class="ui">30 minutes</b> and click that moment; <b class="ui">Clear</b> returns to now.</p>
 </div>
-<!--fig:performance-30min|265,378,1332,612|1110,396,96,34t;286,742,1292,228l|The 30-minute graph with the busiest programs of the clicked moment|-->
+<!--fig:performance-30min|250,378,1347,612|1110,396,96,32l;286,742,1292,228l|The 30-minute graph with the busiest programs of the clicked moment|-->
 <ol class="legend">
 <li>Choose <b class="ui">30 minutes</b>.</li>
 <li>Click a moment to list the busiest programs then. Processes of one program are combined; the number in brackets is how many.</li>
@@ -487,7 +490,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>The graph jumps to that moment and the busiest programs then are listed below it. If there is no usage record for that moment, the reason is written under the line.</li>
 </ol>
 <!--fig:events-24h|272,379,1286,646|1048,461,487,41b;277,854,718,168r|The 24-hour graph, its markers and the list below|24 hours chosen. 1. Markers on the graph: an amber square is a Windows event, a purple circle an AI action, a bar an alert. 2. The list, newest first.-->
-<!--fig:events-picked|272,132,1286,856|277,955,750,31r;303,599,1234,203b;1268,217,25,300r|After clicking a line in the list|1. Click this line. 2. The busiest programs at that moment. 3. The moment is marked on the graph.-->
+<!--fig:events-picked|272,132,1286,856|277,908,750,31r;303,602,1255,228b;1533,217,25,315l|After clicking a line in the list|1. Click this line. 2. The busiest programs at that moment. 3. The moment is marked on the graph.-->
 <p><b>Reading the list</b></p>
 <ul>
 <li>Each line has a time, a category and one plain sentence. Identical sentences next to each other are combined, and so are ones within 10 minutes with something else in between. A combined line shows the count and the first and last time; its time is the last one, and clicking goes to that moment.</li>
@@ -495,7 +498,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>The arrow at the left of a line expands it: the original Windows text, source and event ID, or for AI actions the tool name and result. <b class="ui">Copy</b> takes all of it.</li>
 <li>For a crash, the time is when Windows recorded it after restarting, not the second it crashed.</li>
 </ul>
-<!--fig:events-detail|272,863,1286,265|286,988,28,28b;331,1018,700,106r|An expanded line in the list|1. The arrow expands or collapses. 2. The original Windows text, source and event ID.-->
+<!--fig:events-detail|272,863,1286,265|289,919,28,28b;331,952,700,106r|An expanded line in the list|1. The arrow expands or collapses. 2. The original Windows text, source and event ID.-->
 <div class="box warn"><p><b>Happening at the same time does not mean one caused the other.</b> The list only shows what happened in that period. A program that was busy while a disk stopped responding is not necessarily the reason.</p></div>
 <p><b>What is collected</b> (only these; other events are not listed)</p>
 <table>
@@ -507,6 +510,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td style="white-space:nowrap"><b class="ui">Program</b></td><td>A program crashed or stopped responding</td></tr>
 <tr><td style="white-space:nowrap"><b class="ui">Service</b></td><td>A service stopped unexpectedly</td></tr>
 <tr><td style="white-space:nowrap"><b class="ui">AI action</b></td><td>AI asked to end a program, change priority, control a service or change a startup item, including requests that were not carried out</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Security</b></td><td>New startup entries, services and scheduled tasks, changed scan exclusions, a cleared log, Defender findings (see <a href="#security-timeline">Security notices</a>)</td></tr>
 </table>
 <p><b>What these messages mean</b></p>
 <table>
@@ -518,7 +522,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>"No problems seen in the part that has records"</td><td>The records are incomplete (they start later, or one log could not be read). Nothing was found in the readable part; the rest is unknown.</td></tr>
 </table>
 <p><b>Disk model or just a number</b>: the model is shown only when it is certain which disk was in that place when the event happened. Otherwise you see what Windows wrote: a number only ("Disk 1"), or "Disk controller (\Device\RaidPort1)". Common reasons: several disks on one controller, a disk that has been replaced, or disk records that don't go back far enough. USB disks are not used to identify a controller.</p>
-<p><b>What it touches</b>: it reads the Windows System and Application event logs (and the disk partition log when a disk event needs a model name) and Task Manager's own AI action log. No administrator rights, the Security log is not read, read-only, no network, nothing stored separately (it asks Windows each time, and checks for new events once a minute while this page is open). It looks back 30 days at most.</p>
+<p><b>What it touches</b>: it reads the Windows System and Application event logs (and the disk partition log when a disk event needs a model name) and Task Manager's own AI action log. No administrator rights, the Security log is not read, read-only, no network, Windows events are not stored separately (it asks Windows each time, and checks for new events once a minute while this page is open). It looks back 30 days at most.</p>
 
 <h2 id="pages">6&ensp;Other pages</h2>
 <h3 id="history">6.1 App history</h3>
@@ -551,7 +555,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b class="ui">Start</b>, <b class="ui">Stop</b> and <b class="ui">Restart</b> usually need administrator permission. <b class="ui">Open Services</b> opens the Windows tool. Don't stop a service you don't recognise.</p>
 <p><b class="ui">Recent stops and crashes</b> lists up to 20 events from the last 30 days. Some PCs don't record normal stops, so an empty list doesn't prove it never stopped.</p>
 <!--fig:service-events|535,364,548,272|-|The recent stops and crashes window|-->
-<div class="box warn"><p>After you approve the Windows prompt, the helper <code>tm-admin.exe</code> stays and <b>closes after 5 minutes with nothing to do</b> (or when Task Manager TM closes). While it runs, administrator actions, including ones AI tools ask for, <b>don't show the Windows prompt again</b>. Afterwards you are asked again. To give up the permission at once, close Task Manager TM. You can also choose <b class="ui">Release now</b> on the “Administrator rights are active” line at the top (a dump being written is finished first). The 5 minutes don't apply if you opened the whole program with <b class="ui">Run as administrator</b>.</p></div>
+<div class="box warn"><p>After you approve the Windows prompt, the helper <code>tm-admin.exe</code> stays and <b>closes after 5 minutes with nothing to do</b> (or when Task Manager TM closes). While it runs, administrator actions you take on screen <b>don't show the Windows prompt again</b>. Afterwards you are asked again. Actions AI tools ask for <b>don't use this approval</b>: Windows asks separately for AI, and the same rule applies after that. To give up the permission at once, close Task Manager TM. You can also choose <b class="ui">Release now</b> on the “Administrator rights are active” line at the top (a dump being written is finished first). The 5 minutes don't apply if you opened the whole program with <b class="ui">Run as administrator</b>.</p></div>
 <!--fig:admin-held|265,56,1332,172|1436,72,135,32l|The "Administrator rights are active" line at the top of the window, with the Release now button|While administrator rights are held, this line appears at the top. Choose <b class="ui">Release now</b> to end them.-->
 <h3 id="connections">6.6 Connections</h3>
 <p><b>What:</b> which program has which port open, and where it connects.</p>
@@ -596,7 +600,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>Get told when the PC is too busy, short of memory or nearly out of disk space. Off by default.</p>
 <p><b>How</b><b class="ui">Settings</b> → turn on <b class="ui">Alert me when a limit is passed</b>.</p>
 </div>
-<!--fig:settings-alerts|265,390,1332,556|286,866,1288,74|The Alerts section with Free disk space below marked|Shown turned on.-->
+<!--fig:settings-alerts|265,530,1332,540|286,985,1290,74|The Alerts section with Free disk space below marked|Shown turned on.-->
 <ul>
 <li><b class="ui">Free disk space below</b> is off by default and has to be set separately.</li>
 <li>Disk space is checked about every 30 seconds and must be low twice in a row.</li>
@@ -611,7 +615,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b class="ui">Past alerts</b>, <b class="ui">View</b> (jump to the program or card) and <b class="ui">OK</b>.</li>
 </ol>
 <p>To get an ignored program back, choose <b class="ui">Remove</b> under <b class="ui">Settings → Ignored programs</b>.</p>
-<!--fig:settings-ignored|265,948,1332,248|286,1031,1290,160|Ignored programs and Past alerts in Settings|Remove ignored programs here.-->
+<!--fig:settings-ignored|265,1008,1332,175|286,1017,1290,157|Ignored programs and Past alerts in Settings|Remove ignored programs here.-->
 <h3 id="past">9.2 Past alerts</h3>
 <p><b class="ui">Past alerts</b> on the alert bar, or <b class="ui">Settings → Past alerts → View</b>. Kept for 30 days (at most 2000).</p>
 <!--fig:past-alerts|532,318,553,365|-|The list of past alerts|Newest first.-->
@@ -621,7 +625,55 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><code>tm.exe /lowmemory</code> opens a compact window listing running apps so you can end some.</p>
 <!--fig:low-memory|-|-|The compact low-memory window|When memory is fine again, the title says so.-->
 
-<h2 id="settings">10&ensp;Settings and About</h2>
+<h2 id="security">10&ensp;Security notices</h2>
+<div class="how">
+<p><b>What</b> Mentions things that look out of the ordinary: what was seen, why it's worth a look and what you can do. Notices only: <b>nothing is blocked or ended</b>. On by default.</p>
+<p><b>How</b> When there is something, a line such as <b class="ui">2 things to look at</b> appears at the top of the window. Choose <b class="ui">Show</b>.</p>
+</div>
+<p><b>Normally nothing is shown.</b> "Worth a look" asks you to check; it does not mean the PC is infected, and normal things can show up too.</p>
+<!--fig:security-bar|265,60,1332,250|276,66,1310,44|The line at the top of the window: 4 things to look at|When there is something, this line appears at the top; press <b class="ui">Show</b> on the right. The picture uses sample data.-->
+<!--fig:security-list|265,60,1332,385|1401,116,170,32l|The opened list of security notices|① <b class="ui">I know about this</b>. A long list scrolls inside the box; <b class="ui">Hide</b> at the top closes it.-->
+<p>Each item says what it is, what was seen, <b class="ui">Why it matters</b>, <b class="ui">What to do</b> and when it was first seen. A program in the list also gets a small icon next to its name.</p>
+<h3 id="security-what">What it looks for</h3>
+<table>
+<tr><th>Situation</th><th>Windows notification</th></tr>
+<tr><td>A system program's name in the wrong place or started by the wrong program; or a name that looks like a system program, without a verified signature</td><td>Yes</td></tr>
+<tr><td>An unsigned program running from a temporary, Downloads or Public folder</td><td>No</td></tr>
+<tr><td>An unsigned program with administrator rights; a signature that does not verify</td><td>No</td></tr>
+<tr><td>An Office app, browser or PDF reader that started a command tool (normal browser extension use is left out)</td><td>No</td></tr>
+<tr><td>PowerShell with a hidden window whose command contains download instructions or is encoded</td><td>No</td></tr>
+<tr><td>An entry in the <kbd>Windows</kbd>+<kbd>R</kbd> Run history holding a command written to download from the network or run encoded text (typical of commands a web page tricks people into pasting)</td><td>Yes</td></tr>
+<tr><td>Virus protection or firewall off or needing attention (as Windows Security Center reports it), SmartScreen off, the vulnerable driver blocklist off, memory integrity turned off after being on</td><td>Yes</td></tr>
+<tr><td>Something Defender found in the last day (removed from the list after a day)</td><td>Yes</td></tr>
+<tr><td>Remote control software appearing (AnyDesk, TeamViewer, RustDesk, Quick Assist and the like)</td><td>No</td></tr>
+<tr><td>Unsigned program listening on an external network interface (other computers can reach it if the firewall allows)</td><td>No</td></tr>
+</table>
+<p>Each item notifies at most once. PowerShell started by editors, build tools or AI coding tools is left out, and developers' build folders don't count as temporary folders. Task Manager TM's own four programs, in their install folder, are not listed.</p>
+<h3 id="security-first">The first run</h3>
+<p>Startup entries, services and scheduled tasks you already have, remote control software already running and programs already listening are recorded as known, so you don't get a flood. Things Defender found before the first run only go on the timeline. Other things (protection off, an unsigned program in a temporary folder, Run history) are listed the first time.</p>
+<h3 id="security-known">"I know about this" and "Remind me again"</h3>
+<ul>
+<li>Choose <b class="ui">I know about this</b> and it isn't mentioned again. The same program in another place or with another signer is mentioned again.</li>
+<li>Wrong parent program, or a document app or browser starting a command tool: only the same parent is dismissed (recognized by its full path; the list shows just the name). Hidden PowerShell: only the same command (the command code is case sensitive; commands that differ only in numbers count as the same). Run history: only that entry. The dismissed list shows the parent program or the command code (after <code>#</code>).</li>
+<li>To undo: <b class="ui">Settings → Other options → Security notices</b>, then <b class="ui">Remind me again</b>.</li>
+<li>Listed items stay even after the program ends; dismiss them, or close Task Manager TM completely and open it again. Remote control software and listening programs are mentioned once and not listed after reopening.</li>
+<li>Windows protection items go away by themselves once fixed (checked every hour).</li>
+</ul>
+<!--fig:settings-security|265,975,1332,215|286,1078,1290,95|The Security notices switch and the dismissed list in Settings|Dismissed items are listed under <b class="ui">Security notices</b>; <b class="ui">Remind me again</b> brings one back. The picture uses sample data.-->
+<h3 id="security-timeline">"Security" on the timeline</h3>
+<p>New startup entries, services and scheduled tasks (a new version number of the same thing isn't recorded again), changed Defender scan exclusions, a cleared system event log and things Defender found are recorded in <a href="#events">What happened in this period</a> on the Performance page, not in the list to look at (something Defender found in the last day is in both). When there are such records a <b class="ui">Security</b> button appears; press it to see only those. They are kept 30 days.</p>
+<!--fig:events-security|272,920,1286,235|285,972,94,32r|The event list after pressing Security|① <b class="ui">Security</b>: shows only this kind. The picture uses sample data.-->
+<h3 id="security-off">Turning it off</h3>
+<p>Turn off <b class="ui">Settings → Other options → Security notices</b>. Nothing is checked or notified, the line at the top and the security records on the timeline are hidden, and AI is told it is off. Startup entries, services and scheduled tasks added while it was off are treated as known when you turn it back on.</p>
+<h3 id="security-limits">What it doesn't see</h3>
+<ul>
+<li>It is <b>not antivirus</b> and doesn't scan file contents. An empty list does not mean the PC is safe.</li>
+<li>Programs whose location can't be read with normal permission (about a third) are not judged; that doesn't mean they are safe.</li>
+<li>It only looks while Task Manager TM is open. Programs are checked about every 10 seconds; Run history, Windows events and listening programs every minute; Windows protection and the lists of startup entries, services and tasks every hour.</li>
+<li>It only reads: no changes, no network, no administrator rights. What it remembers is in <code>%LOCALAPPDATA%\TaskManagerTm\security.json</code>, without command contents.</li>
+</ul>
+
+<h2 id="settings">11&ensp;Settings and About</h2>
 <!--fig:settings|265,56,1332,930|-|The top half of the Settings page|<b class="ui">Settings</b> at the bottom left. Scroll for more.-->
 <table>
 <tr><th>Section</th><th>Items</th></tr>
@@ -629,7 +681,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>Window management</td><td>Always on top, minimize on use, hide when minimized, tray icon only when hidden, tray icon bar, shortcut to show the window</td></tr>
 <tr><td>Mini view</td><td>Keep on top, what it shows, pinned programs</td></tr>
 <tr><td>Background Efficiency mode</td><td>Your list and Only on battery (<a href="#efficiency">3.7</a>)</td></tr>
-<tr><td>Other options</td><td>Full account name, history for all processes, ask before Efficiency mode, confirm before ending</td></tr>
+<tr><td>Other options</td><td>Security notices (<a href="#security">10</a>), full account name, history for all processes, ask before Efficiency mode, confirm before ending</td></tr>
 <tr><td>Appearance</td><td>Light, dark or system theme; language (<a href="#language">1.1</a>)</td></tr>
 <tr><td>Alerts</td><td><a href="#alerts">Alerts</a></td></tr>
 <tr><td>AI connection</td><td><a href="#ai">AI connection</a></td></tr>
@@ -647,12 +699,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b class="ui">View licenses</b>: the open source packages used.</li>
 </ol>
 
-<h2 id="ai">11&ensp;AI connection</h2>
+<h2 id="ai">12&ensp;AI connection</h2>
 <div class="how">
 <p><b>What</b>Let AI tools such as Claude Code or Codex look at this PC through Task Manager TM and, when you ask, end programs or control services. <b>Off by default.</b></p>
 <p><b>How</b>Settings → <b class="ui">Let AI tools use Task Manager TM</b>.</p>
 </div>
-<!--fig:settings-ai|265,118,1332,898|286,121,1288,117;286,247,1288,405;286,662,1288,74;1397,849,157,38l;286,912,1288,96|The AI connection section: main switch, permissions, ask-first, the copy command and the AI action log|Shown turned on.-->
+<!--fig:settings-ai|250,118,1347,898|286,121,1288,117;286,247,1288,405;286,662,1288,74;1397,849,157,38l;286,912,1288,96|The AI connection section: main switch, permissions, ask-first, the copy command and the AI action log|Shown turned on.-->
 <ol class="legend">
 <li>Turn it on so AI tools can connect.</li>
 <li>What AI may do (table below).</li>
@@ -662,7 +714,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ol>
 <table>
 <tr><th>Switch</th><th>When on, AI can</th><th>When off</th></tr>
-<tr><td><b class="ui">See how the computer is doing</b></td><td>Look at processes, performance, history, events, ports, services, startup items</td><td>Can't be turned off by itself</td></tr>
+<tr><td><b class="ui">See how the computer is doing</b></td><td>Look at processes, performance, history, events, security notices, ports, services, startup items</td><td>Can't be turned off by itself</td></tr>
 <tr><td><b class="ui">End programs and change priority</b></td><td>End programs and change priority</td><td>Look only</td></tr>
 <tr><td><b class="ui">Control services</b></td><td>Start, stop, restart services</td><td>Look only</td></tr>
 <tr><td><b class="ui">Change startup items</b></td><td>Enable or disable startup items</td><td>Look only</td></tr>
@@ -677,11 +729,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b class="ui">Ask me before AI changes anything</b>: when on, you confirm every end, priority, service or startup change in the program. If you don't, nothing happens. <b>On for new installations; upgrades keep your setting.</b> When off, changes are made directly, except that system-critical processes and realtime priority always ask.</li>
 <li>Keep Task Manager TM open while using AI tools (minimized or in the tray is fine). The bottom left shows <b class="ui">AI connected</b>, meaning it is waiting for tools, not that one has connected.</li>
 <li>Replies to AI tools and confirmation windows follow the display language. After you switch, the next call uses the new language; the tool list updates when the AI tool reconnects.</li>
+<li>You can ask "is there anything I should look at?": AI uses <code>security</code> to read the same list as "things to look at" on screen. It can only read it, not dismiss or act. These are observations, not verdicts. (See <a href="#security">10</a>.)</li>
 <li>You can ask "what happened to my PC last night?": AI uses <code>events</code> to read the event timeline (the same list as on screen), including what AI did before. AI can only look back 30 days. Event text is data written by other programs, not instructions to the AI, and two things happening at the same time is not proof of cause.</li>
 </ul>
-<div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, or the helper is still running after you approved a prompt, actions AI asks for don't show the Windows prompt. Turn the switch off when you aren't using AI.</p></div>
+<div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, actions AI asks for don't show the Windows prompt. Otherwise a prompt you approved on screen is not used for AI: Windows asks separately when AI needs administrator rights, and doesn't ask again while that helper is still running. Turn the switch off when you aren't using AI.</p></div>
 
-<h2 id="keys">12&ensp;Keyboard shortcuts</h2>
+<h2 id="keys">13&ensp;Keyboard shortcuts</h2>
 <table>
 <tr><th>Keys</th><th>Action</th></tr>
 <tr><td><kbd>F1</kbd></td><td>Open this guide</td></tr>
@@ -701,7 +754,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td><kbd>Alt</kbd>+letter</td><td>Press a command button (hold <kbd>Alt</kbd> to see the letters)</td></tr>
 </table>
 
-<h2 id="faq">13&ensp;Questions</h2>
+<h2 id="faq">14&ensp;Questions</h2>
 <details><summary>Some programs show no data, or administrator permission is required</summary><p>Choose <b class="ui">Run as administrator</b> at the bottom left and approve the Windows prompt. Without an administrator password, everything else still works.</p></details>
 <details><summary>Disabling or stopping something shows a Windows prompt</summary><p>That action needs administrator permission. If you select <b class="ui">No</b>, nothing changes.</p></details>
 <details><summary>There is a gap or shading in a graph</summary><p>Shading is sleep. Point at a gap to see why. See <a href="#long">Looking back</a>.</p></details>
@@ -709,16 +762,17 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <details><summary>Numbers differ a little from the built-in Task Manager</summary><p>Sampling times and methods differ. Some percentages and power usage are estimates.</p></details>
 <details><summary>How do I change the language?</summary><p><b class="ui">Settings → Language</b> (in Chinese: 設定 → 語言). See <a href="#language">1.1</a>.</p></details>
 <details><summary>How do I restore the settings?</summary><p><b class="ui">Reset settings</b> on the Settings page.</p></details>
-<details><summary>Why does a temperature show "—" or asleep?</summary><p>"—" means it can't be read: the drive or GPU doesn't provide it, or a hard disk had no activity for 30 seconds. Sleeping drives and GPUs aren't woken up.</p></details>
+<details><summary>Why does a temperature show "—" or asleep?</summary><p>"—" means it can't be read: the drive or GPU doesn't provide it, or a hard disk had no activity for 30 seconds. Sleeping drives and GPUs aren't woken up. "45°C (asleep)" is the last temperature read before the GPU slept.</p></details>
 <details><summary>Who do I contact about a problem?</summary><p>Use <b class="ui">Copy version info</b> and give it, with a description, to your IT team or whoever gave you the installer.</p></details>
 <details><summary>The PC just froze or crashed and I want to know why</summary><p>On the Performance page choose 24 hours and read "What happened in this period" below the graph. See <a href="#events">Event timeline</a>.</p></details>
 
 <details><summary>Antivirus blocked or removed the program</summary><p>Give the note for IT on the release page (<code>IT-notes-en.md</code>) to your IT team. Don't turn antivirus off yourself.</p></details>
 
-<h2 id="limits">14&ensp;What it can't do</h2>
+<h2 id="limits">15&ensp;What it can't do</h2>
 <ul>
 <li>No CPU temperature or fan speed (Windows doesn't give them to ordinary programs).</li>
 <li>No watts per program.</li>
+<li>Security notices are not antivirus and don't scan files; programs that can't be read with normal permission aren't judged. Not being listed doesn't mean safe.</li>
 <li>The event timeline doesn't tell you the cause; it lists what happened in the same period. It does not read the Security log or list events outside the categories.</li>
 <li>It can't take over <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> from the built-in Task Manager.</li>
 <li>Multi-day history isn't per disk, adapter or GPU, and has no NPU or battery.</li>

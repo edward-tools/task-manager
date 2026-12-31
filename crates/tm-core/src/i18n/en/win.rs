@@ -313,6 +313,9 @@ pub mod action {
     pub fn dumper_unopened() -> &'static str {
         "Couldn't open tm-dump.exe, so no dump file was created"
     }
+    pub fn dumper_mismatch() -> &'static str {
+        "tm-dump.exe does not belong to this copy of Task Manager (damaged or replaced), so it was not run and no dump file was created. Reinstall Task Manager."
+    }
     pub fn dumper_replaced() -> &'static str {
         "Task Manager TM was updated. Close and reopen it, then create the dump file again."
     }

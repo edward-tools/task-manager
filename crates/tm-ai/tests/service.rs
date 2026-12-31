@@ -880,6 +880,21 @@ fn a_sleeping_card_or_a_stuck_query_says_so_without_holding_up_the_answer() {
             .unwrap()
             .contains("休眠")
     );
+    // 之前查到過：給舊的溫度，並講明是舊的。
+    world.lock().unwrap().gpu_last = Reading::Value(45.0);
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    let perf = data(service.handle(&ask("performance", json!({}))));
+    let card = &perf["gpus"][0];
+    assert_eq!(card["temperature_celsius"], 45.0);
+    assert_eq!(card["sleeping"], true);
+    assert_eq!(card["temperature_is_old"], true);
+    assert!(
+        card["temperature_note"]
+            .as_str()
+            .unwrap()
+            .contains("不是現在的")
+    );
+
     world.lock().unwrap().query_takes = std::time::Duration::from_secs(6);
     let start = std::time::Instant::now();
     let perf = data(service.handle(&ask("performance", json!({}))));
@@ -1151,6 +1166,46 @@ fn events_are_the_same_list_the_screen_shows() {
     let rows = demo.rows(0, u64::MAX, None);
     fake.set_events(demo);
     let service = service(&world, fake.clone(), &Events::default());
+    let folder = std::env::temp_dir().join(format!("tm-ai-security-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    service.log_to(folder.join("ai.log"));
+
+    // 資安提醒從沒查過：清單與安全類都講缺了什麼。
+    for (tool, missing) in [("security", 4), ("events", 2)] {
+        let out = data(service.handle(&ask(tool, json!({}))));
+        assert_eq!(out["complete"], false, "{tool}");
+        assert_eq!(out["notes"].as_array().unwrap().len(), missing, "{tool}");
+    }
+    let disk = data(service.handle(&ask("events", json!({"category": "disk"}))));
+    assert_eq!(disk["complete"], true);
+    let book = tm_core::security::Book {
+        answered: tm_core::security::CATEGORIES
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        ..Default::default()
+    };
+    book.save(&folder.join(tm_core::security::FILE_NAME))
+        .unwrap();
+    let security = data(service.handle(&ask("security", json!({}))));
+    assert_eq!(security["complete"], true);
+    assert_eq!(security.get("notes"), None);
+
+    // 防護與接聽沒查到：時間軸用不到，清單才要講。
+    let timeline_only = tm_core::security::Book {
+        answered: ["entries", "events"].map(str::to_owned).into(),
+        ..Default::default()
+    };
+    timeline_only
+        .save(&folder.join(tm_core::security::FILE_NAME))
+        .unwrap();
+    let events = data(service.handle(&ask("events", json!({}))));
+    assert_eq!(events["complete"], true);
+    let security = data(service.handle(&ask("security", json!({}))));
+    assert_eq!(security["notes"].as_array().unwrap().len(), 2);
+    book.save(&folder.join(tm_core::security::FILE_NAME))
+        .unwrap();
 
     let all = data(service.handle(&ask("events", json!({}))));
     assert_eq!(all["total"], rows.len());
@@ -1183,4 +1238,5 @@ fn events_are_the_same_list_the_screen_shows() {
     let partial = data(service.handle(&ask("events", json!({}))));
     assert_eq!(partial["complete"], false);
     assert!(!partial["notes"].as_array().unwrap().is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
 }

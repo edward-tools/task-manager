@@ -47,6 +47,8 @@ pub struct Options {
     pub actions: Arc<dyn Actions>,
     /// 這個程式本身是系統管理員身分。
     pub elevated: bool,
+    /// 資安提醒要查系統的部分；`None`＝不做資安提醒。
+    pub security: Option<Arc<dyn tm_core::security::Probe>>,
 }
 
 /// 全域初始化：元件與快速鍵。測試也用它。

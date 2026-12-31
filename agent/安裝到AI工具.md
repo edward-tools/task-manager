@@ -2,13 +2,13 @@
 
 AI 工具接上之後，可以看這台電腦哪些程式最忙、CPU／記憶體／磁碟／網路／GPU 的狀態與過去 30 天的紀錄、誰占用連接埠或檔案、服務與開機啟動項目；你要求時也可以結束程式、改優先順序、啟停服務、停用啟動項目。系統關鍵程式與即時（`realtime`）優先順序要你在工作管理員的畫面上確認；需要系統管理員權限時，Windows 的確認視窗要你自己按。
 
-如果工作管理員（`tm.exe`）是以系統管理員身分開著的，或你按過一次確認、提權小程式還沒結束（閒置 5 分鐘才會結束），AI 要求的動作**不會再跳 Windows 的確認視窗**；系統關鍵程式與 `realtime` 仍要你在工作管理員的畫面上同意。
+AI 要系統管理員權限時，Windows **另外問你一次**，不沿用你在工作管理員畫面上按過的；同意後提權小程式還沒結束（閒置 5 分鐘才會結束）的期間不再問。只有工作管理員（`tm.exe`）本身以系統管理員身分開著時，AI 要求的動作不會跳 Windows 的確認視窗；系統關鍵程式與 `realtime` 仍要你在工作管理員的畫面上同意。
 
 想每次都自己確認，在設定打開「AI 要改東西時先問我」：AI 要結束程式、改優先順序、啟停服務、改啟動項目，每次都要你在工作管理員的畫面上同意。全新安裝預設打開；升級的人維持原本的設定。關掉之後，你開放的一般動作 AI 一要求就會做，不會再問。
 
 「AI 連線」打開後還可以分別關掉「結束程式、改優先順序」「控制服務」「改啟動項目」「給 AI 看命令列與視窗標題」，預設都開放。看電腦狀況則是連線打開就有。
 
-在 Windows 的確認視窗同意過一次系統管理員權限之後，提權小程式 `tm-admin.exe` 會留著，**連續 5 分鐘沒有要做的事就自己結束**（工作管理員 TM 關掉時也結束）。它還在的期間需要系統管理員權限的動作（包括 AI 要求的）**不會再跳 Windows 的確認視窗**；結束後再需要時會再問一次。想馬上收回，按畫面上的「立刻收回」；工作管理員 TM 本身就是用系統管理員身分開的，要關掉它才會收回。
+在 Windows 的確認視窗同意過一次系統管理員權限之後，提權小程式 `tm-admin.exe` 會留著，**連續 5 分鐘沒有要做的事就自己結束**（工作管理員 TM 關掉時也結束）。它還在的期間，同一邊需要系統管理員權限的動作**不會再跳 Windows 的確認視窗**（畫面上的動作和 AI 的動作分開算，各問各的）；結束後再需要時會再問一次。想馬上收回，按畫面上的「立刻收回」；工作管理員 TM 本身就是用系統管理員身分開的，要關掉它才會收回。
 
 注意：程式名稱、路徑、命令列與視窗標題會送進 AI 工具。查到的資料會交給你接的 AI 工具；工具用雲端模型的話會送到它的服務。命令列裡看得出是密碼或金鑰的值會換成 `***`，但不保證全部認得出來。
 
@@ -104,6 +104,7 @@ agy mcp add tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
 | `performance` | `tm-ai performance` |
 | `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>]` |
 | `events` | `tm-ai events [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>]` |
+| `security` | `tm-ai security` |
 | `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>]` |
 | `who_locks` | `tm-ai who-locks --path <path>` |
 | `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>]` |

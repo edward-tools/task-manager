@@ -41,6 +41,7 @@ fn open(cx: &mut TestAppContext, events: Events) -> App {
         low_memory: false,
         actions: actions.clone(),
         elevated: false,
+        security: None,
     };
     cx.background_executor.allow_parking();
     cx.update(tm_app::init);

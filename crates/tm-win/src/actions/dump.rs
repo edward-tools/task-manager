@@ -22,6 +22,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::core::PCWSTR;
 
 use super::proc::Result;
+use crate::admin::sha256;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -29,16 +30,25 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub struct Dumper {
     path: PathBuf,
     content: Vec<u8>,
+    /// 記下的就是出版時的那一個（沒有記雜湊的開發版一律算是）。
+    genuine: bool,
 }
 
 impl Dumper {
-    pub fn remember(path: &Path) -> Option<Self> {
+    /// `expected`：出版時 `tm-dump.exe` 的 SHA-256；不符的記下來，之後一律不執行。
+    pub fn remember(path: &Path, expected: Option<[u8; 32]>) -> Option<Self> {
         let mut file = File::open(path).ok()?;
         // 路上的捷徑已經解開的路徑，之後啟動的才是記下的那一個。
-        let path = final_path(&file).ok()?;
+        let real = final_path(&file).ok()?;
         let mut content = Vec::new();
         file.read_to_end(&mut content).ok()?;
-        Some(Self { path, content })
+        let genuine = expected
+            .is_none_or(|expected| sha256(&content) == Some(expected) && is_itself(path, &real));
+        Some(Self {
+            path: real,
+            content,
+            genuine,
+        })
     }
 
     /// 握住、核對、啟動。握到傾印結束（回傳值丟掉）為止：期間別的程式改寫、改名、
@@ -49,6 +59,19 @@ impl Dumper {
         running._held = Some(held);
         Ok(running)
     }
+}
+
+/// `path` 這個檔案本身沒有被換成連到別處的捷徑：真正位置＝資料夾的真正位置加檔名。
+pub(crate) fn is_itself(path: &Path, real: &Path) -> bool {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    open_folder(folder)
+        .and_then(|f| final_path(&f))
+        .is_ok_and(|folder| {
+            folder.join(name).to_string_lossy().to_lowercase()
+                == real.to_string_lossy().to_lowercase()
+        })
 }
 
 /// 開資料夾（只為了問它的真正位置）。
@@ -134,7 +157,14 @@ fn check_held(mut held: File, dumper: &Dumper) -> Result<File> {
     if content != dumper.content {
         return Err(replaced());
     }
+    if !dumper.genuine {
+        return Err(ActionError::failed(|| dumper_mismatch().to_owned()));
+    }
     Ok(held)
+}
+
+pub fn dumper_mismatch() -> &'static str {
+    tm_core::t!(win::action::dumper_mismatch)
 }
 
 pub fn dumper_replaced() -> &'static str {
@@ -474,7 +504,7 @@ mod tests {
     #[test]
     fn the_idle_dumper_can_be_renamed_and_replaced() {
         let (folder, path) = dumper_folder("idle");
-        let dumper = Dumper::remember(&path).unwrap();
+        let dumper = Dumper::remember(&path, None).unwrap();
         std::fs::rename(&path, folder.join("old.exe")).unwrap();
         std::fs::write(&path, b"new").unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -489,7 +519,7 @@ mod tests {
     #[test]
     fn the_held_dumper_cannot_be_replaced_but_still_runs() {
         let (folder, path) = dumper_folder("held");
-        let dumper = Dumper::remember(&path).unwrap();
+        let dumper = Dumper::remember(&path, None).unwrap();
 
         let held = hold_dumper(&dumper).unwrap();
         let written = std::fs::OpenOptions::new().write(true).open(&path).is_ok();
@@ -511,7 +541,7 @@ mod tests {
     #[test]
     fn a_replaced_dumper_is_refused() {
         let (folder, path) = dumper_folder("replaced");
-        let dumper = Dumper::remember(&path).unwrap();
+        let dumper = Dumper::remember(&path, None).unwrap();
         let refused = |dumper: &Dumper| matches!(hold_dumper(dumper), Err(ActionError::Failed(m)) if &*m == dumper_replaced());
         assert!(hold_dumper(&dumper).is_ok());
 
@@ -558,7 +588,7 @@ mod tests {
         let inner = base.join(r"outer\inner");
         std::fs::create_dir_all(&inner).unwrap();
         std::fs::rename(seed, inner.join("tm-dump.exe")).unwrap();
-        let dumper = Dumper::remember(&inner.join("tm-dump.exe")).unwrap();
+        let dumper = Dumper::remember(&inner.join("tm-dump.exe"), None).unwrap();
         let held = hold_dumper(&dumper).unwrap();
         for folder in [inner.as_path(), &base.join("outer"), &base] {
             let moved = folder.with_extension("moved");
@@ -578,7 +608,7 @@ mod tests {
             std::fs::create_dir(folder).unwrap();
             std::fs::copy(&seed, folder.join("tm-dump.exe")).unwrap();
         }
-        let dumper = Dumper::remember(&real.join("tm-dump.exe")).unwrap();
+        let dumper = Dumper::remember(&real.join("tm-dump.exe"), None).unwrap();
 
         std::fs::rename(&real, &parked).unwrap();
         junction(&real, &decoy);
@@ -608,7 +638,7 @@ mod tests {
             std::fs::copy(&seed, folder.join("tm-dump.exe")).unwrap();
         }
         junction(&link, &decoy);
-        let dumper = Dumper::remember(&real.join("tm-dump.exe")).unwrap();
+        let dumper = Dumper::remember(&real.join("tm-dump.exe"), None).unwrap();
         let stop = AtomicBool::new(false);
         let (mut held_times, mut refused_times) = (0, 0);
         std::thread::scope(|scope| {

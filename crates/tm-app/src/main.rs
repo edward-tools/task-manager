@@ -131,7 +131,13 @@ fn main() {
             _ => actions.set_events(tm_core::events::demo(now, false)),
         }
         (
-            DataSource::Demo(Box::new(DemoSource::new(procs))),
+            DataSource::Demo(Box::new(
+                if std::env::var_os("TM_DEMO_SECURITY").is_some_and(|v| v == "none") {
+                    DemoSource::new(procs)
+                } else {
+                    DemoSource::new(procs).with_security_sample()
+                },
+            )),
             Arc::new(actions),
         )
     } else {
@@ -140,8 +146,17 @@ fn main() {
             Arc::new(tm_win::actions::WinActions::installed(
                 // black_box：這串字要原樣留在執行檔裡，打包腳本會找它。
                 tm_win::admin::admin_hash(std::hint::black_box(env!("TM_ADMIN_SHA256_MARK"))),
+                tm_win::admin::dump_hash(std::hint::black_box(env!("TM_DUMP_SHA256_MARK"))),
             )),
         )
+    };
+    // 示範模式放幾件假的；`TM_DEMO_SECURITY=none` 不放（截別的圖用）。
+    let security: Option<Arc<dyn tm_core::security::Probe>> = if !demo {
+        Some(Arc::new(tm_win::security::WinProbe))
+    } else if std::env::var_os("TM_DEMO_SECURITY").is_some_and(|v| v == "none") {
+        None
+    } else {
+        Some(Arc::new(tm_app::demo::DemoProbe::default()))
     };
     let options = Options {
         source,
@@ -155,6 +170,7 @@ fn main() {
         low_memory,
         actions,
         elevated: tm_win::window::elevated(),
+        security,
     };
     tm_app::run(options, context);
 }

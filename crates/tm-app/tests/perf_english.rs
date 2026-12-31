@@ -58,6 +58,7 @@ fn open(cx: &mut TestAppContext, dimensions: Size<Pixels>) -> App {
         low_memory: false,
         actions: Arc::new(FakeActions::new()),
         elevated: false,
+        security: None,
     };
     cx.background_executor.allow_parking();
     cx.update(tm_app::init);

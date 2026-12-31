@@ -298,7 +298,9 @@ pub fn run_until_idle(
     };
     let me = std::env::current_exe().unwrap_or_default();
     // 一啟動就記下內容：之後提權執行的只能是這一個。
-    let dumper = Dumper::remember(&me.with_file_name("tm-dump.exe"));
+    // 正式版另外要跟出版時的雜湊相符（black_box：打包腳本要在執行檔裡找這串字）。
+    let published = tm_win::admin::dump_hash(std::hint::black_box(env!("TM_DUMP_SHA256_MARK")));
+    let dumper = Dumper::remember(&me.with_file_name("tm-dump.exe"), published);
     let parent_image = proc::image_of(&parent).map(PathBuf::from);
     if !parent_image.is_some_and(|image| same_folder(&image, &me)) {
         return exit::BAD_PARENT;
@@ -447,7 +449,7 @@ mod tests {
                 boot: "none".into(),
             },
             user_sid: None,
-            dumper: Dumper::remember(&path),
+            dumper: Dumper::remember(&path, None),
             dumps: Arc::default(),
             bilingual: false,
         };

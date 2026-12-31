@@ -313,6 +313,9 @@ pub mod action {
     pub fn dumper_unopened() -> &'static str {
         "開不了 tm-dump.exe，沒有建立傾印檔"
     }
+    pub fn dumper_mismatch() -> &'static str {
+        "tm-dump.exe 跟這個工作管理員不是同一套（壞了或被換過），沒有執行它，也沒有建立傾印檔。請重新安裝工作管理員。"
+    }
     pub fn dumper_replaced() -> &'static str {
         "工作管理員已經更新，請關掉再重新開啟後再建立傾印檔。"
     }

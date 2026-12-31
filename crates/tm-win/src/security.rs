@@ -1,0 +1,487 @@
+//! 資安提醒要另外查的東西。全部只讀、一般使用者權限、不連網；查不到就留空。
+//! 判斷在 `tm_core::security`。
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use tm_core::security::{
+    ChangeKind, Entry, Listening, Logged, Places, Probe, Protection, SystemState,
+};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
+};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
+use windows::Win32::System::Registry::*;
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+use windows::Win32::System::TaskScheduler::{
+    IExecAction, ITaskFolder, ITaskService, TASK_ACTION_EXEC, TASK_ENUM_HIDDEN, TaskScheduler,
+};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Shell::{
+    FOLDERID_CommonStartup, FOLDERID_Downloads, FOLDERID_Public, FOLDERID_Startup, KF_FLAG_DEFAULT,
+    SHGetKnownFolderPath,
+};
+use windows::core::{BSTR, GUID, Interface, PCSTR, PCWSTR, w};
+
+use crate::ports;
+use crate::power_log;
+use crate::startup::expand;
+use crate::sys::{Key, from_wide};
+
+const RUN_KEYS: [&str; 2] = [
+    r"Software\Microsoft\Windows\CurrentVersion\Run",
+    r"Software\Microsoft\Windows\CurrentVersion\RunOnce",
+];
+const RUN_HISTORY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU";
+const SERVICES: &str = r"SYSTEM\CurrentControlSet\Services";
+
+/// 這台電腦上的查詢。
+pub struct WinProbe;
+
+fn lower(path: &Path) -> String {
+    let text = path.to_string_lossy().to_lowercase();
+    text.trim_end_matches('\\').to_owned()
+}
+
+fn known_folder(id: &GUID) -> Option<String> {
+    // SAFETY: 成功時回傳的字串由呼叫端用 CoTaskMemFree 釋放。
+    unsafe {
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0 as *const _));
+        text
+    }
+}
+
+fn windows_folder() -> String {
+    let mut buffer = [0u16; 260];
+    // SAFETY: 長度即陣列長度。
+    let length = unsafe { GetSystemWindowsDirectoryW(Some(&mut buffer)) } as usize;
+    if length == 0 || length >= buffer.len() {
+        return r"c:\windows".to_owned();
+    }
+    String::from_utf16_lossy(&buffer[..length]).to_lowercase()
+}
+
+fn places() -> Places {
+    let windows = windows_folder();
+    // 短檔名換成長的，才比得到程序回報的路徑。
+    let temp = std::env::temp_dir();
+    let temp = temp
+        .canonicalize()
+        .map_or(temp, |full| crate::actions::dump::plain_path(&full));
+    let mut risky = vec![lower(&temp), format!("{windows}\\temp")];
+    risky.extend(
+        [FOLDERID_Downloads, FOLDERID_Public]
+            .iter()
+            .filter_map(known_folder)
+            .map(|p| p.to_lowercase()),
+    );
+    let own = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(lower))
+        .unwrap_or_default();
+    Places {
+        windows,
+        risky,
+        own,
+    }
+}
+
+/// 在對外介面接聽（TCP）的程序。
+fn listening() -> Option<Listening> {
+    let (mut buffer, mut rows) = (Vec::new(), Vec::new());
+    let complete = ports::rows(true, &mut buffer, &mut rows);
+    // 1601 年起的 100 奈秒：跟程序的建立時間同一種。
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| (d.as_nanos() / 100) as u64 + 116_444_736_000_000_000);
+    (complete || !rows.is_empty()).then(|| {
+        let mut found = Listening::new();
+        for row in rows
+            .iter()
+            .filter(|r| !r.udp && !r.local.is_loopback() && r.pid > 4)
+        {
+            // 通訊埠開的時刻；擁有它的程序一定在那之前就在了。
+            let until = if row.created > 0 { row.created } else { now };
+            let at = found.entry(row.pid).or_insert(until);
+            *at = (*at).max(until);
+        }
+        found
+    })
+}
+
+fn registry_text(kind: u32, data: &[u8]) -> Option<String> {
+    (kind == REG_SZ.0 || kind == REG_EXPAND_SZ.0).then(|| {
+        let wide: Vec<u16> = data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
+        from_wide(&wide)
+    })
+}
+
+fn number(root: HKEY, path: &str, name: &str) -> Option<u32> {
+    let (kind, data) = Key::open(root, path, KEY_WOW64_64KEY)?.value(name)?;
+    (kind == REG_DWORD.0)
+        .then(|| data.get(..4)?.try_into().ok().map(u32::from_le_bytes))
+        .flatten()
+}
+
+/// Windows 安全中心對某一類（防火牆 1、防毒 4）的看法：`false`＝關著或需要處理。
+/// 伺服器版 Windows 沒有 `wscapi.dll`，所以用到才載入。
+fn security_center(provider: u32) -> Option<bool> {
+    type Health = unsafe extern "system" fn(u32, *mut i32) -> i32;
+    // SAFETY: 只從 System32 載入；函式簽章照 `WscGetSecurityProviderHealth`。模組不卸載。
+    unsafe {
+        let module = LoadLibraryExW(w!("wscapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+        let found = GetProcAddress(
+            module,
+            PCSTR(c"WscGetSecurityProviderHealth".as_ptr().cast()),
+        )?;
+        let health: Health = std::mem::transmute(found);
+        let mut value = -1;
+        // 服務沒開時回 S_FALSE：當作不知道。
+        if health(provider, &mut value) != 0 {
+            return None;
+        }
+        // 0 良好、1 沒在看、2 不良、3 暫停。
+        match value {
+            0 => Some(true),
+            2 | 3 => Some(false),
+            _ => None,
+        }
+    }
+}
+
+fn smartscreen() -> Option<bool> {
+    let policy = number(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Policies\Microsoft\Windows\System",
+        "EnableSmartScreen",
+    );
+    if let Some(value) = policy {
+        return Some(value != 0);
+    }
+    let set = Key::open(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer",
+        KEY_WOW64_64KEY,
+    )?
+    .value("SmartScreenEnabled")
+    .and_then(|(kind, data)| registry_text(kind, &data));
+    // 沒有值是預設：開。
+    Some(!set.is_some_and(|v| v.eq_ignore_ascii_case("off")))
+}
+
+fn protection() -> Protection {
+    let control = r"SYSTEM\CurrentControlSet\Control";
+    Protection {
+        antivirus: security_center(4),
+        firewall: security_center(1),
+        smartscreen: smartscreen(),
+        // 沒有值是預設，不下結論。
+        driver_blocklist: number(
+            HKEY_LOCAL_MACHINE,
+            &format!(r"{control}\CI\Config"),
+            "VulnerableDriverBlocklistEnable",
+        )
+        .map(|v| v != 0),
+        memory_integrity: number(
+            HKEY_LOCAL_MACHINE,
+            &format!(r"{control}\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity"),
+            "Enabled",
+        )
+        .map(|v| v != 0),
+    }
+}
+
+/// 開機啟動：Run、RunOnce、兩個啟動資料夾。
+fn startup_entries(found: &mut Vec<Entry>) {
+    let mut add = |name: String| {
+        found.push(Entry {
+            kind: ChangeKind::Startup,
+            name,
+        });
+    };
+    for (root, view) in [
+        (HKEY_CURRENT_USER, KEY_WOW64_64KEY),
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY),
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY),
+    ] {
+        for path in RUN_KEYS {
+            if let Some(key) = Key::open(root, path, view) {
+                for (name, _, _) in key.values().items {
+                    add(name);
+                }
+            }
+        }
+    }
+    for folder in [FOLDERID_Startup, FOLDERID_CommonStartup] {
+        let files = known_folder(&folder).and_then(|p| std::fs::read_dir(p).ok());
+        for file in files.into_iter().flatten().flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            if !name.eq_ignore_ascii_case("desktop.ini") {
+                add(name);
+            }
+        }
+    }
+}
+
+/// Win32 服務（不含驅動程式）。
+fn service_entries(found: &mut Vec<Entry>) -> bool {
+    let Some(all) = Key::open(HKEY_LOCAL_MACHINE, SERVICES, KEY_WOW64_64KEY) else {
+        return false;
+    };
+    for name in all.subkeys() {
+        let kind = number(HKEY_LOCAL_MACHINE, &format!(r"{SERVICES}\{name}"), "Type");
+        if kind.is_some_and(|k| k & 0x30 != 0) {
+            found.push(Entry {
+                kind: ChangeKind::Service,
+                name,
+            });
+        }
+    }
+    true
+}
+
+/// 使用者寫得進去的位置上的程式。
+fn user_writable(program: &str, windows: &str) -> bool {
+    let program = expand(program.trim().trim_matches('"')).to_lowercase();
+    program.contains('\\')
+        && !program.starts_with(&format!("{windows}\\"))
+        && !program.contains(r":\program files")
+}
+
+/// 一個工作資料夾與它底下的。Windows 自己的（`\Microsoft\`）更新很常增加，
+/// 只看指到使用者寫得進去位置的。
+fn walk_tasks(at: &ITaskFolder, windows: &str, found: &mut Vec<Entry>) {
+    // SAFETY: COM 呼叫；索引照集合的數量（從 1 開始）。
+    unsafe {
+        if let Ok(list) = at.GetTasks(TASK_ENUM_HIDDEN.0) {
+            for index in 1..=list.Count().unwrap_or(0) {
+                let Ok(task) = list.get_Item(&VARIANT::from(index)) else {
+                    continue;
+                };
+                let Ok(name) = task.Path() else { continue };
+                let name = name.to_string();
+                let system = name.to_lowercase().starts_with(r"\microsoft\");
+                let outside = || -> Option<bool> {
+                    let actions = task.Definition().ok()?.Actions().ok()?;
+                    let mut count = 0;
+                    actions.Count(&mut count).ok()?;
+                    Some((1..=count).any(|i| {
+                        let Ok(action) = actions.get_Item(i) else {
+                            return false;
+                        };
+                        let mut kind = Default::default();
+                        if action.Type(&mut kind).is_err() || kind != TASK_ACTION_EXEC {
+                            return false;
+                        }
+                        let Ok(exec) = action.cast::<IExecAction>() else {
+                            return false;
+                        };
+                        let mut program = BSTR::new();
+                        exec.Path(&mut program).is_ok()
+                            && user_writable(&program.to_string(), windows)
+                    }))
+                };
+                if !system || outside() == Some(true) {
+                    found.push(Entry {
+                        kind: ChangeKind::Task,
+                        name,
+                    });
+                }
+            }
+        }
+        if let Ok(list) = at.GetFolders(0) {
+            for index in 1..=list.Count().unwrap_or(0) {
+                if let Ok(child) = list.get_Item(&VARIANT::from(index)) {
+                    walk_tasks(&child, windows, found);
+                }
+            }
+        }
+    }
+}
+
+fn task_entries(found: &mut Vec<Entry>) -> bool {
+    // SAFETY: 成功才對應地 CoUninitialize；COM 物件都在那之前釋放。
+    unsafe {
+        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let done = (|| {
+            let service: ITaskService =
+                CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).ok()?;
+            let empty = VARIANT::default();
+            service.Connect(&empty, &empty, &empty, &empty).ok()?;
+            let root = service.GetFolder(&BSTR::from("\\")).ok()?;
+            walk_tasks(&root, &windows_folder(), found);
+            Some(())
+        })()
+        .is_some();
+        if initialized {
+            CoUninitialize();
+        }
+        done
+    }
+}
+
+fn entries() -> Option<Vec<Entry>> {
+    let mut found = Vec::new();
+    startup_entries(&mut found);
+    // 有一類查不到就整批不算，免得之後查到時全部當成新增的。
+    (service_entries(&mut found) && task_entries(&mut found)).then_some(found)
+}
+
+/// 「執行」對話框的紀錄。
+fn run_history() -> Vec<String> {
+    let Some(key) = Key::open(HKEY_CURRENT_USER, RUN_HISTORY, KEY_WOW64_64KEY) else {
+        return Vec::new();
+    };
+    key.values()
+        .items
+        .into_iter()
+        .filter(|(name, _, _)| !name.eq_ignore_ascii_case("MRUList"))
+        .filter_map(|(_, kind, data)| registry_text(kind, &data))
+        .collect()
+}
+
+fn unix_ms(filetime: u64) -> u64 {
+    (filetime / 10_000).saturating_sub(11_644_473_600_000)
+}
+
+/// 排除清單的機碼值（`…\Exclusions\Paths\X = 0x0`）裡的那一段。
+fn exclusion(value: &str) -> Option<String> {
+    let (_, rest) = value.split_once(r"\Exclusions\")?;
+    Some(
+        rest.rsplit_once(" = ")
+            .map_or(rest, |(name, _)| name)
+            .to_owned(),
+    )
+}
+
+/// 30 天內：Defender 抓到的、新增的掃描排除、系統記錄被清除。
+fn logged() -> (Vec<Logged>, bool) {
+    const DEFENDER: PCWSTR = w!("Microsoft-Windows-Windows Defender/Operational");
+    const LIMIT: usize = 500;
+    let mut found = Vec::new();
+    let mut failed = false;
+    type Pick<'a> = &'a dyn Fn(&[String]) -> Option<(ChangeKind, String)>;
+    let mut read = |channel, filter, values: &[PCWSTR], each: Pick<'_>| {
+        let rows = power_log::fields(channel, filter, values, LIMIT);
+        failed |= rows.is_none();
+        for (at, data) in rows.unwrap_or_default() {
+            if let Some((kind, name)) = each(&data) {
+                found.push(Logged {
+                    at_ms: unix_ms(at),
+                    kind,
+                    name,
+                });
+            }
+        }
+    };
+    read(
+        DEFENDER,
+        w!("*[System[EventID=1116 and TimeCreated[timediff(@SystemTime) <= 2592000000]]]"),
+        &[w!("Event/EventData/Data[@Name='Threat Name']")],
+        &|data| Some((ChangeKind::Detection, data.first()?.clone())),
+    );
+    read(
+        DEFENDER,
+        w!("*[System[EventID=5007 and TimeCreated[timediff(@SystemTime) <= 2592000000]]]"),
+        &[w!("Event/EventData/Data[@Name='New Value']")],
+        &|data| Some((ChangeKind::Exclusion, exclusion(data.first()?)?)),
+    );
+    read(
+        w!("System"),
+        w!(
+            "*[System[Provider[@Name='Microsoft-Windows-Eventlog'] and EventID=104 and \
+             TimeCreated[timediff(@SystemTime) <= 2592000000]]]"
+        ),
+        &[],
+        &|_| Some((ChangeKind::LogCleared, String::new())),
+    );
+    found.sort_by_key(|l| l.at_ms);
+    (found, failed)
+}
+
+impl Probe for WinProbe {
+    fn places(&self) -> Places {
+        places()
+    }
+
+    fn quick(&self) -> SystemState {
+        let (logged, logs_failed) = logged();
+        SystemState {
+            listening: listening(),
+            run_dialog: run_history(),
+            logged,
+            logs_failed,
+            ..SystemState::default()
+        }
+    }
+
+    fn slow(&self) -> SystemState {
+        SystemState {
+            protection: Some(protection()),
+            entries: entries(),
+            ..self.quick()
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    /// 這台電腦查得到（只讀）。只印個數。
+    #[test]
+    fn this_machine_answers() {
+        let probe = WinProbe;
+        let started = Instant::now();
+        let state = probe.slow();
+        let protection = state.protection.unwrap();
+        println!(
+            "{:?}：清單 {:?}、接聽 {:?}、執行紀錄 {} 筆（像貼上的 {}）、事件 {:?}",
+            started.elapsed(),
+            state.entries.as_ref().map(Vec::len),
+            state.listening.as_ref().map(|l| l.len()),
+            state.run_dialog.len(),
+            state
+                .run_dialog
+                .iter()
+                .filter(|e| tm_core::security::pasted_command(e).is_some())
+                .count(),
+            [
+                ChangeKind::Detection,
+                ChangeKind::Exclusion,
+                ChangeKind::LogCleared
+            ]
+            .map(|k| state.logged.iter().filter(|l| l.kind == k).count()),
+        );
+        println!("{protection:?}");
+        assert!(state.entries.is_some_and(|e| e.len() > 20));
+        assert!(protection.firewall.is_some());
+        let places = probe.places();
+        assert!(places.windows.ends_with("windows") && places.risky.len() >= 4);
+    }
+
+    #[test]
+    fn exclusion_names_come_from_the_registry_value() {
+        let value = r"HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths\C:\x y = 0x0";
+        assert_eq!(exclusion(value).as_deref(), Some(r"Paths\C:\x y"));
+        assert_eq!(exclusion(r"HKLM\SOFTWARE\Other = 0x1"), None);
+    }
+}

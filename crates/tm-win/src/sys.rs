@@ -5,12 +5,36 @@ use windows::Win32::Foundation::{
     WIN32_ERROR,
 };
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_ACCESS_RIGHTS};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows::core::{PCWSTR, PWSTR};
 
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+/// `…\System32`。問 Windows 拿，不看環境變數（那是改得了的）。
+pub fn system_directory() -> String {
+    // 接在後面而不用 GetSystemDirectoryW：那個回小寫的 system32，畫面上的路徑會跟原本不同。
+    format!(r"{}\System32", windows_directory())
+}
+
+/// Windows 資料夾，同上。
+pub fn windows_directory() -> String {
+    // SAFETY: 長度跟著緩衝區走。
+    directory(
+        |buffer| unsafe { GetSystemWindowsDirectoryW(Some(buffer)) },
+        r"C:\Windows",
+    )
+}
+
+fn directory(ask: impl FnOnce(&mut [u16]) -> u32, fallback: &str) -> String {
+    let mut buffer = [0u16; 260];
+    match ask(&mut buffer) as usize {
+        n if n > 0 && n < buffer.len() => String::from_utf16_lossy(&buffer[..n]),
+        _ => fallback.to_owned(),
+    }
 }
 
 /// 到第一個 0 為止。
@@ -346,4 +370,23 @@ fn registry_enum_retries_large_value_and_skips_failure_without_losing_later_valu
             .collect::<Vec<_>>(),
         [("a", 80 * 1024), ("c", 1)]
     );
+}
+
+#[cfg(test)]
+mod directory_tests {
+    #[test]
+    fn system_folders_come_from_windows() {
+        let system = super::system_directory();
+        assert!(
+            std::path::Path::new(&system).join("kernel32.dll").is_file(),
+            "{system}"
+        );
+        let windows = super::windows_directory();
+        assert!(
+            std::path::Path::new(&windows)
+                .join("explorer.exe")
+                .is_file(),
+            "{windows}"
+        );
+    }
 }

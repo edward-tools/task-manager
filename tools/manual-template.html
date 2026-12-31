@@ -132,11 +132,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><a href="#alerts">9　提醒</a></li>
 <li class="sub"><a href="#alertbar">9.1 提醒列的按鈕</a></li>
 <li class="sub"><a href="#past">9.2 過去的提醒</a></li>
-<li><a href="#settings">10　設定、說明與關於</a></li>
-<li><a href="#ai">11　AI 連線</a></li>
-<li><a href="#keys">12　快捷鍵</a></li>
-<li><a href="#faq">13　常見問題</a></li>
-<li><a href="#limits">14　做不到的事</a></li>
+<li><a href="#security">10　資安提醒</a></li>
+<li><a href="#settings">11　設定、說明與關於</a></li>
+<li><a href="#ai">12　AI 連線</a></li>
+<li><a href="#keys">13　快捷鍵</a></li>
+<li><a href="#faq">14　常見問題</a></li>
+<li><a href="#limits">15　做不到的事</a></li>
 </ol>
 </nav>
 <main>
@@ -145,9 +146,11 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">這一版更新了什麼</h2>
 <ul>
-<li><b>事件時間軸</b>：電腦卡住或當掉之後，在效能頁的歷史圖上同時看到那時誰在吃資源、Windows 記了什麼、AI 做了什麼。（<a href="#events">看例子</a>）</li>
-<li><b>AI 可以查事件</b>：可以問它「昨天晚上電腦怎麼了」。（<a href="#ai">11</a>）</li>
-<li><b>修正當掉與停止的紀錄對不到</b>：「這是怎麼啟動的」（<a href="#origin">3.6</a>）裡的程式當掉紀錄、服務頁的「最近停止或當掉的紀錄」，之前在部分 Windows 版本是空的，現在會出現。</li>
+<li><b>資安提醒</b>：看到不尋常的狀況時，視窗上方提一下「有 N 件要看」。只提醒，不擋、不結束任何程式。預設開著，可以整個關掉。（<a href="#security">10</a>）</li>
+<li><b>休眠中的顯示卡也看得到溫度</b>：寫休眠前最後一次查到的，後面標「休眠中」。（<a href="#other">4.4</a>）</li>
+<li><b>AI 可以查資安提醒</b>：多一個只能看的工具 <code>security</code>。（<a href="#ai">12</a>）</li>
+<li><b>AI 的管理員權限分開算</b>：你在畫面上按過的 Windows 確認，不會給 AI 用；AI 要用時 Windows 另外問一次。</li>
+<li><b>建傾印檔前多核對一次</b>：以系統管理員身分建傾印檔時，<code>tm-dump.exe</code> 跟這一版出版時的不一樣就不執行。</li>
 </ul>
 
 <h2 id="install">1　安裝、升級、移除</h2>
@@ -205,7 +208,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>畫面用繁體中文或英文。</p>
 <p><b>怎麼按</b><b class="ui">設定</b> → <b class="ui">語言</b> → <b class="ui">跟 Windows 一樣</b>、<b class="ui">繁體中文</b> 或 <b class="ui">English</b>。</p>
 </div>
-<!--fig:settings-language|265,282,1332,196|-|設定頁的語言列|語言那一列在 <b class="ui">外觀</b> 底下。-->
+<!--fig:settings-language|265,395,1332,200|-|設定頁的語言列|語言那一列在 <b class="ui">外觀</b> 底下。-->
 <ul>
 <li>選了立刻生效，不用重開。另外開著的工作管理員 TM 視窗要重開才會換。</li>
 <li>沒選過的話：安裝版照安裝時選的語言；<b class="ui">跟 Windows 一樣</b> 是中文的 Windows 用繁體中文，其他語言用英文。</li>
@@ -349,7 +352,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>指定幾個程式：你沒在看它時讓它少占資源，切回來時嘗試還原。</p>
 <p><b>怎麼按</b>在一列上按右鍵 → 勾 <b class="ui">在背景時一律使用效率模式</b>（再按一次取消）。</p>
 </div>
-<!--fig:settings-background|265,790,1332,222|286,828,1289,96;286,932,1289,76|設定頁的背景效率模式區段，列出勾選的程式|-->
+<!--fig:settings-background|250,790,1347,222|286,828,1289,96;286,932,1289,76|設定頁的背景效率模式區段，列出勾選的程式|-->
 <ol class="legend">
 <li><b>清單</b>：勾過的程式，按 <b class="ui">移除</b> 拿掉。</li>
 <li><b class="ui">只在用電池時</b>：接上電源時不做，自己開過的會嘗試還原。</li>
@@ -365,7 +368,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>看整台電腦各個零件忙不忙，畫成曲線。</p>
 <p><b>怎麼按</b>左邊選單 <b class="ui">效能</b>；上面的卡片點哪一張，下面就看哪一個。</p>
 </div>
-<!--fig:performance-cpu|265,56,1332,1180|286,132,1292,238l;1108,394,462,42l;286,1074,1290,152l|效能頁的 CPU 圖，框出裝置卡片、時間範圍與最耗資源的程式|-->
+<!--fig:performance-cpu|250,56,1347,1180|286,132,1292,238l;1108,394,462,42l;286,1074,1290,152l|效能頁的 CPU 圖，框出裝置卡片、時間範圍與最耗資源的程式|-->
 <ol class="legend">
 <li><b>卡片</b>：CPU、記憶體、每顆磁碟、每張網路卡、GPU、NPU（有裝才有）、電池（有電池的電腦才有；圖裡的示範電腦有）。</li>
 <li><b>時間範圍</b>：60 秒、30 分鐘、24 小時、7 天、30 天。</li>
@@ -392,7 +395,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b>功耗</b>：整顆處理器現在用多少瓦。卡片上也看得到。視窗夠高時，還會多一條功耗曲線。</li>
 <li><b>效能上限</b>：Windows 目前允許處理器跑到基本速度的百分之幾；低於 100% 代表被限速。</li>
 </ol>
-<!--fig:performance-logical|265,378,1332,690|1452,396,100,34t;548,540,190,30l|每顆 CPU 的小圖，停在一顆上顯示使用率與時脈|-->
+<!--fig:performance-logical|265,378,1332,690|1452,396,100,34l;548,540,190,30l|每顆 CPU 的小圖，停在一顆上顯示使用率與時脈|-->
 <ol class="legend">
 <li>按 <b class="ui">每顆 CPU</b>。</li>
 <li>滑鼠停在一格上：第幾顆、使用率、現在幾 GHz（核心被系統暫停時寫「已暫止」）。</li>
@@ -421,7 +424,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <!--fig:performance-memory|265,378,1332,362|-|記憶體圖與記憶體組合|記憶體：使用量與組合。-->
 <!--fig:performance-network|265,378,1332,350|-|Wi-Fi 的傳送與接收圖|網路：傳送與接收。整台的網路總量，有實體網路卡時不把虛擬網路卡加進去。-->
 <!--fig:performance-gpu|265,378,1332,394|-|GPU 各引擎的小圖|顯示卡：各引擎、專屬與共用記憶體、溫度（有提供才有）。-->
-<!--fig:performance-gpu-asleep|265,262,1332,505|-|獨立顯示卡休眠中的畫面|獨立顯示卡睡著時，卡片與溫度寫「休眠中」，不為了查數字把它叫醒。-->
+<!--fig:performance-gpu-asleep|265,262,1332,528|-|獨立顯示卡休眠中的畫面|獨立顯示卡睡著時寫「休眠中」，不為了查數字把它叫醒。開著以來查到過溫度的，寫最後一次的值，例如「45°C（休眠中）」；那不是現在的溫度。還沒查到過就只寫「休眠中」。-->
 
 <h3 id="battery">4.5 電池（筆電）</h3>
 <div class="how">
@@ -445,7 +448,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>剛剛卡了一下，看那一刻是誰在忙。</p>
 <p><b>怎麼按</b>效能頁選 <b class="ui">30 分鐘</b>，在圖上點那一刻；按 <b class="ui">清除</b> 回到現在。</p>
 </div>
-<!--fig:performance-30min|265,378,1332,612|1174,396,86,32t;286,742,1292,228l|30 分鐘的圖，點一刻後下面列出最忙的程式|-->
+<!--fig:performance-30min|250,378,1347,612|1174,396,86,32l;286,742,1292,228l|30 分鐘的圖，點一刻後下面列出最忙的程式|-->
 <ol class="legend">
 <li>選 <b class="ui">30 分鐘</b>。</li>
 <li>點圖上一刻，這裡是 <b class="ui">最忙的程式</b>：那一刻用 CPU 與記憶體最多的幾個。同一個程式併成一列、顯示合計，例如「Google Chrome (23) 38%」，括號裡是它有幾個行程（只有一個行程的不寫括號）。</li>
@@ -503,7 +506,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>圖會跳到那一刻，圖下面列出那時最忙的程式。那一刻沒有用量紀錄的話，那一列下面寫原因。</li>
 </ol>
 <!--fig:events-24h|272,379,1286,646|1048,461,487,41b;277,854,574,168r|24 小時的圖、記號與下面的清單|範圍選 24 小時。① 圖上方的記號：琥珀色方形是 Windows 事件、紫色圓形是 AI 動作、直條是提醒。② 清單，新的在前面。-->
-<!--fig:events-picked|272,132,1286,856|277,955,740,31r;303,599,1234,203b;1268,217,25,300r|點清單一列後的畫面|① 點這一列。② 那一刻最忙的程式。③ 圖上標出那一刻。-->
+<!--fig:events-picked|272,132,1286,856|277,908,740,31r;303,602,1255,228b;1533,217,25,315l|點清單一列後的畫面|① 點這一列。② 那一刻最忙的程式。③ 圖上標出那一刻。-->
 <p><b>清單怎麼看</b></p>
 <ul>
 <li>每一列是時間、類別、一句白話。連在一起的同一句話合成一列；中間夾了別的事，10 分鐘內的同一句也算同一列。合成的列寫幾次和從何時到何時，列上的時間是最後一次，點下去也是跳到那一刻。</li>
@@ -511,7 +514,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>每列左邊的箭頭展開，看 Windows 的原文、來源與事件編號，AI 動作看工具名稱與結果；<b class="ui">複製</b> 可以整段帶走。</li>
 <li>當機那一列的時間，是 Windows 重新開機後記下的時間，不是當機的那一秒。</li>
 </ul>
-<!--fig:events-detail|272,863,1286,265|286,988,28,28b;331,1018,700,106r|展開清單的一列|① 箭頭展開或收合。② Windows 的原文、來源與事件編號。-->
+<!--fig:events-detail|272,863,1286,265|289,919,28,28b;331,952,700,106r|展開清單的一列|① 箭頭展開或收合。② Windows 的原文、來源與事件編號。-->
 <div class="box warn"><p><b>同一時間發生，不代表是誰造成的。</b>清單只把那段時間的事列出來。磁碟沒回應時剛好某個程式很忙，不代表是那個程式弄的。</p></div>
 <p><b>收哪幾類</b>（只收這些，其他事件不列）</p>
 <table>
@@ -523,6 +526,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td><b class="ui">程式</b></td><td>某個程式當掉、沒有回應</td></tr>
 <tr><td><b class="ui">服務</b></td><td>服務意外停止</td></tr>
 <tr><td><b class="ui">AI 動作</b></td><td>AI 要求結束程式、改優先順序、控制服務、改啟動項目，包括沒做成的</td></tr>
+<tr><td><b class="ui">安全</b></td><td>新的啟動項目、服務、排程工作，掃描排除變動，記錄被清除，Defender 抓到（見 <a href="#security-timeline">資安提醒</a>）</td></tr>
 </table>
 <p><b>看到這些字是什麼意思</b></p>
 <table>
@@ -534,7 +538,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>「有紀錄的那段沒有看到問題」</td><td>紀錄不全（只留到某一天，或有一邊讀不到）。讀得到的部分沒有問題，其他部分不知道。</td></tr>
 </table>
 <p><b>磁碟寫型號還是編號</b>：要確定事件當時那個位置上是哪一顆，才寫型號。對不準就照 Windows 寫：只有編號（「磁碟 1」），或「磁碟控制器（\Device\RaidPort1）」。常見原因：同一個控制器接了好幾顆、換過磁碟、Windows 的磁碟紀錄不夠舊。USB 磁碟不會拿來對控制器。</p>
-<p><b>它碰什麼</b>：讀 Windows 的「系統」「應用程式」事件記錄（磁碟事件要對型號時，再讀磁碟分割記錄），以及工作管理員自己的 AI 動作紀錄。不需要系統管理員權限、不讀「安全性」記錄、只讀不寫、不連網、不另外存檔（每次看的時候向 Windows 讀，開著這一頁時每分鐘看一次有沒有新的）。最多看 30 天。</p>
+<p><b>它碰什麼</b>：讀 Windows 的「系統」「應用程式」事件記錄（磁碟事件要對型號時，再讀磁碟分割記錄），以及工作管理員自己的 AI 動作紀錄。不需要系統管理員權限、不讀「安全性」記錄、只讀不寫、不連網、Windows 事件不另外存檔（每次看的時候向 Windows 讀，開著這一頁時每分鐘看一次有沒有新的）。最多看 30 天。</p>
 
 <h2 id="pages">6　其他頁面</h2>
 
@@ -574,7 +578,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b class="ui">啟動</b>、<b class="ui">停止</b>、<b class="ui">重新啟動</b> 多半要系統管理員權限，會跳確認視窗。<b class="ui">開啟服務</b> 打開 Windows 的服務管理畫面。不確定是什麼的服務不要停。</p>
 <p>右鍵的 <b class="ui">最近停止或當掉的紀錄</b> 列出這個服務最近 30 天的啟動失敗、非預期終止等（讀 Windows 的事件記錄，最多 20 筆）。有些電腦的 Windows 不記正常的停止；事件紀錄也只往回看一定數量，太久以前的可能沒列。所以沒列出來不代表沒停過。</p>
 <!--fig:service-events|535,364,548,272|-|服務最近停止或當掉的紀錄視窗|-->
-<div class="box warn"><p>在 Windows 的確認視窗同意之後，提權小程式 <code>tm-admin.exe</code> 會留著，<b>連續 5 分鐘沒有要做的事就自己結束</b>（工作管理員 TM 關掉時也結束）。它還在的期間，需要系統管理員權限的動作（包括 AI 工具要求的）<b>不會再跳 Windows 確認視窗</b>；結束後再需要時會再問一次。想馬上收回權限，就把工作管理員 TM 整個關掉。也可以按畫面上方「目前有系統管理員權限」那一行的 <b class="ui">立刻收回</b>（正在寫傾印檔的寫完才結束）。用「以系統管理員身分執行」打開整個工作管理員的不受這 5 分鐘影響。</p></div>
+<div class="box warn"><p>在 Windows 的確認視窗同意之後，提權小程式 <code>tm-admin.exe</code> 會留著，<b>連續 5 分鐘沒有要做的事就自己結束</b>（工作管理員 TM 關掉時也結束）。它還在的期間，你在畫面上做的、需要系統管理員權限的動作<b>不會再跳 Windows 確認視窗</b>；結束後再需要時會再問一次。AI 工具要求的動作<b>不借用這一次</b>：Windows 會為 AI 另外問一次，AI 那一次同意後的規則一樣。想馬上收回權限，就把工作管理員 TM 整個關掉。也可以按畫面上方「目前有系統管理員權限」那一行的 <b class="ui">立刻收回</b>（正在寫傾印檔的寫完才結束）。用「以系統管理員身分執行」打開整個工作管理員的不受這 5 分鐘影響。</p></div>
 <!--fig:admin-held|265,56,1332,172|1449,72,123,32l|視窗上方的「目前有系統管理員權限」那一行與立刻收回按鈕|有系統管理員權限時，畫面上方多這一行；按 <b class="ui">立刻收回</b> 就結束。-->
 
 <h3 id="connections">6.6 連線</h3>
@@ -622,7 +626,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>太忙、記憶體不夠、磁碟快滿時告訴你。預設關閉。</p>
 <p><b>怎麼按</b><b class="ui">設定</b> → 打開 <b class="ui">超過門檻時提醒我</b>。</p>
 </div>
-<!--fig:settings-alerts|265,390,1332,556|286,866,1288,74|設定頁的提醒區段，框出磁碟剩不到|框起來的 <b class="ui">磁碟剩不到</b>：任何一個磁碟代號的剩餘空間比設定值少就提醒。圖裡是打開後的樣子。-->
+<!--fig:settings-alerts|265,530,1332,540|286,985,1290,74|設定頁的提醒區段，框出磁碟剩不到|框起來的 <b class="ui">磁碟剩不到</b>：任何一個磁碟代號的剩餘空間比設定值少就提醒。圖裡是打開後的樣子。-->
 <ul>
 <li><b class="ui">磁碟剩不到</b> 預設是 <b class="ui">不看</b>，只打開總開關不會提醒，這一列要另外打開。</li>
 <li>磁碟剩餘空間大約 30 秒查一次，連續兩次都低於門檻才提醒。所以持續時間選 10 秒，也要大約 30 秒後才收到；提醒裡寫的是實際隔了幾秒。</li>
@@ -642,7 +646,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ol>
 <p>程式已經結束時，前兩個按鈕會變淡、按了沒有作用。程式已經在效率模式時，第一顆會寫「效率模式：已開啟」，不能再按；查不到程式路徑時，「這個程式別再提醒」不能按。</p>
 <p><b>拿回不再提醒的程式：</b><b class="ui">設定 → 不再提醒的程式</b> 按 <b class="ui">移除</b>。</p>
-<!--fig:settings-ignored|265,948,1332,248|286,1031,1290,160|設定頁的不再提醒的程式與過去的提醒|不再提醒的程式在這裡移除。-->
+<!--fig:settings-ignored|265,1008,1332,175|286,1017,1290,157|設定頁的不再提醒的程式與過去的提醒|不再提醒的程式在這裡移除。-->
 
 <h3 id="past">9.2 過去的提醒</h3>
 <div class="how">
@@ -658,7 +662,55 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p>用 <code>tm.exe /lowmemory</code> 開啟，會顯示簡化畫面，列出開著的應用程式，讓你挑了按 <b class="ui">結束工作</b>。</p>
 <!--fig:low-memory|-|-|記憶體不足時的簡化畫面|記憶體已經夠用時，標題會寫「您的電腦已不再處於記憶體不足狀態」。-->
 
-<h2 id="settings">10　設定、說明與關於</h2>
+<h2 id="security">10　資安提醒</h2>
+<div class="how">
+<p><b>做什麼</b>看到不尋常的狀況時提一下，告訴你看到什麼、為什麼值得看、建議怎麼做。只提醒，<b>不擋、不結束任何程式</b>。預設開著。</p>
+<p><b>怎麼按</b>有事時視窗上方多一行 <b class="ui">有 N 件要看</b>，按 <b class="ui">看看</b>。</p>
+</div>
+<p><b>平常什麼都不顯示。</b>「值得看一下」是請你確認，不是說中毒了；正常的東西也可能被提到。</p>
+<!--fig:security-bar|265,60,1332,250|276,66,1310,44|視窗上方的「有 4 件要看」|有事時視窗上方多這一行，按右邊的 <b class="ui">看看</b>。圖裡是示範資料。-->
+<!--fig:security-list|265,60,1332,385|1449,116,122,32l|展開的資安提醒清單|① <b class="ui">這個我知道</b>。清單比較長時在框裡捲；按上面的 <b class="ui">收起</b> 收回去。-->
+<p>清單裡每一件寫：是什麼事、看到什麼、<b class="ui">為什麼值得看</b>、<b class="ui">建議</b>、第一次看到的時間。被點到的程式，名稱旁邊也有一個小圖示。</p>
+<h3 id="security-what">看哪些</h3>
+<table>
+<tr><th>狀況</th><th>Windows 通知</th></tr>
+<tr><td>名稱跟系統程式一樣，但位置不對或上層程式不對；或名稱很像系統程式、又沒有驗證過的簽章</td><td>會</td></tr>
+<tr><td>沒簽章的程式從暫存、下載或公用資料夾執行</td><td>不會</td></tr>
+<tr><td>沒簽章的程式有系統管理員權限；簽章驗不過</td><td>不會</td></tr>
+<tr><td>Office、瀏覽器、PDF 程式開出命令列工具（瀏覽器擴充功能的正常用法不算）</td><td>不會</td></tr>
+<tr><td>看不見視窗的 PowerShell，指令裡有從網路下載的寫法，或指令經過編碼</td><td>不會</td></tr>
+<tr><td><kbd>Windows</kbd>+<kbd>R</kbd> 的「執行」紀錄裡，有一筆指令的寫法是從網路下載或經過編碼（常見於被網頁騙著貼上的指令）</td><td>會</td></tr>
+<tr><td>防毒或防火牆沒開或需要處理（照 Windows 安全中心）、SmartScreen 關著、有漏洞驅動程式的封鎖清單關著、記憶體完整性原本開著被關掉</td><td>會</td></tr>
+<tr><td>Defender 最近一天抓到東西（滿一天就從清單拿掉）</td><td>會</td></tr>
+<tr><td>出現遠端控制軟體（例如 AnyDesk、TeamViewer、RustDesk、快速助手）</td><td>不會</td></tr>
+<tr><td>沒簽章的程式在對外接聽（防火牆允許的話，別的電腦連得到它）</td><td>不會</td></tr>
+</table>
+<p>每一件最多通知一次。從編輯器、建置工具、AI 寫程式工具開出的 PowerShell 不提；開發時的編譯資料夾不算「暫存資料夾」。工作管理員自己的四個程式（在自己的安裝位置）不列。</p>
+<h3 id="security-first">第一次開</h3>
+<p>本來就有的開機啟動項目、服務、排程工作、正在跑的遠端控制軟體、已經在對外接聽的程式，都先記成認得的，不會一次跳一堆。第一次開之前 Defender 抓到的只進時間軸。其他的（例如防護沒開、暫存資料夾裡的未簽章程式、「執行」紀錄）第一次就會列出來。</p>
+<h3 id="security-known">這個我知道、再提醒</h3>
+<ul>
+<li>認得的事按 <b class="ui">這個我知道</b>，以後不再提。同一個程式換了位置或簽署者，會再提。</li>
+<li>上層程式不對、文件或瀏覽器開出命令列工具：只略過同一個上層程式開的（連它的完整路徑一起認，清單上只顯示名稱）。看不見視窗的 PowerShell：只略過同一個指令（指令代號分大小寫，只差數字算同一個）。「執行」紀錄：只略過那一筆。清單裡看得到上層程式或指令代號（<code>#</code> 後面那串）。</li>
+<li>拿回來：<b class="ui">設定 → 其他選項 → 資安提醒</b> 下面的清單，按 <b class="ui">再提醒</b>。</li>
+<li>列出來的項目，程式結束了也還在清單上；按「這個我知道」，或把工作管理員整個關掉再開。遠端控制軟體和對外接聽的程式只提一次，重開後不再列。</li>
+<li>Windows 防護類的，修好之後會自己消失（一小時查一次）。</li>
+</ul>
+<!--fig:settings-security|265,975,1332,215|286,1078,1290,95|設定頁的資安提醒開關與略過清單|略過的項目列在 <b class="ui">資安提醒</b> 下面，按 <b class="ui">再提醒</b> 拿回來。圖裡是示範資料。-->
+<h3 id="security-timeline">時間軸上的「安全」</h3>
+<p>新增的開機啟動項目、服務、排程工作（同一個東西只是改版號，不再記一次）、Defender 掃描排除項目有變動、系統事件記錄被清除、Defender 抓到東西，會記在效能頁的 <a href="#events">這段時間發生的事</a>，不放在「要看」清單（最近一天內 Defender 抓到的兩邊都有）。有這類紀錄時多一顆 <b class="ui">安全</b> 按鈕，按了只看這一類。留 30 天。</p>
+<!--fig:events-security|272,920,1286,300|285,972,63,32r|按下「安全」後的事件清單|① <b class="ui">安全</b>：按了只看這一類。圖裡是示範資料。-->
+<h3 id="security-off">整個關掉</h3>
+<p><b class="ui">設定 → 其他選項 → 資安提醒</b> 關掉。關掉後不查、不通知，視窗上方的提示和時間軸的「安全」紀錄都不顯示，AI 查到的是「已關閉」。關著的期間新增的啟動項目、服務、排程工作，重新打開後直接當成認得的。</p>
+<h3 id="security-limits">它看不到什麼</h3>
+<ul>
+<li>它<b>不是防毒軟體</b>，不掃描檔案內容。清單是空的，不代表電腦一定安全。</li>
+<li>一般權限讀不到位置的程式（大約三分之一）不判斷，也不代表它安全。</li>
+<li>只在工作管理員開著時看。程式大約每 10 秒看一次；「執行」紀錄、Windows 事件、對外接聽的程式每分鐘查一次；Windows 防護與啟動項目、服務、排程清單每小時查一次。</li>
+<li>只讀不改、不連網、不需要系統管理員。記住的東西放在 <code>%LOCALAPPDATA%\TaskManagerTm\security.json</code>，不存指令內容。</li>
+</ul>
+
+<h2 id="settings">11　設定、說明與關於</h2>
 <!--fig:settings|265,56,1332,930|-|設定頁上半部|左下角的 <b class="ui">設定</b>。往下捲還有更多。-->
 <table>
 <tr><th>區段</th><th>項目</th></tr>
@@ -666,7 +718,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>視窗管理</td><td><b class="ui">一律在最上層</b>、<b class="ui">使用時最小化</b>、<b class="ui">最小化之後隱藏</b>、<b class="ui">系統匣圖示只在視窗藏起來時顯示</b>、<b class="ui">系統匣圖示的長條</b>、<b class="ui">叫出視窗的快捷鍵</b></td></tr>
 <tr><td>小視窗</td><td><b class="ui">小視窗固定在最上層</b>、<b class="ui">小視窗顯示哪些</b>（同一列有 <b class="ui">開啟小視窗</b> 按鈕）、<b class="ui">釘住的程式</b></td></tr>
 <tr><td>背景效率模式</td><td>勾選的程式清單、<b class="ui">只在用電池時</b>（見 <a href="#efficiency">3.7</a>）</td></tr>
-<tr><td>其他選項</td><td><b class="ui">顯示完整的帳戶名稱</b>、<b class="ui">顯示所有處理程序的歷程記錄</b>、<b class="ui">套用效率模式前先詢問我</b>、<b class="ui">結束前確認</b></td></tr>
+<tr><td>其他選項</td><td><b class="ui">資安提醒</b>（見 <a href="#security">10</a>）、<b class="ui">顯示完整的帳戶名稱</b>、<b class="ui">顯示所有處理程序的歷程記錄</b>、<b class="ui">套用效率模式前先詢問我</b>、<b class="ui">結束前確認</b></td></tr>
 <tr><td>外觀</td><td><b class="ui">淺色</b>、<b class="ui">深色</b>、<b class="ui">使用系統設定</b>；<b class="ui">語言</b>（見 <a href="#language">1.1</a>）</td></tr>
 <tr><td>提醒</td><td>見 <a href="#alerts">提醒</a></td></tr>
 <tr><td>AI 連線</td><td>見 <a href="#ai">AI 連線</a></td></tr>
@@ -690,12 +742,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b class="ui">看套件授權</b>：用到的開放原始碼套件與授權。</li>
 </ol>
 
-<h2 id="ai">11　AI 連線</h2>
+<h2 id="ai">12　AI 連線</h2>
 <div class="how">
 <p><b>做什麼</b>讓 Claude Code、Codex 這類 AI 工具透過工作管理員看這台電腦，你要求時也能結束程式、啟停服務。<b>預設關閉。</b></p>
 <p><b>怎麼按</b>設定頁打開 <b class="ui">讓 AI 工具使用工作管理員</b>。</p>
 </div>
-<!--fig:settings-ai|265,122,1332,895|286,165,1288,95;286,269,1288,406;286,685,1288,74;1436,871,118,38l;286,934,1288,74|設定頁的 AI 連線區段：總開關、各類權限、先問我、複製指令與 AI 動作紀錄|打開後的樣子。-->
+<!--fig:settings-ai|250,122,1347,895|286,165,1288,95;286,269,1288,406;286,685,1288,74;1436,871,118,38l;286,934,1288,74|設定頁的 AI 連線區段：總開關、各類權限、先問我、複製指令與 AI 動作紀錄|打開後的樣子。-->
 <ol class="legend">
 <li>打開開關，AI 工具才連得到。</li>
 <li>AI 可以做哪些事（下表）。</li>
@@ -705,7 +757,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ol>
 <table>
 <tr><th>開關</th><th>開著時 AI 可以</th><th>關掉之後</th></tr>
-<tr><td><b class="ui">看電腦狀況</b></td><td>查程式、效能、紀錄、事件、連接埠、服務、啟動項目</td><td>不能單獨關，AI 連線打開就有</td></tr>
+<tr><td><b class="ui">看電腦狀況</b></td><td>查程式、效能、紀錄、事件、資安提醒、連接埠、服務、啟動項目</td><td>不能單獨關，AI 連線打開就有</td></tr>
 <tr><td><b class="ui">結束程式、改優先順序</b></td><td>結束程式、改優先順序</td><td>只能看，不能做</td></tr>
 <tr><td><b class="ui">控制服務</b></td><td>啟動、停止、重新啟動服務</td><td>只能看，不能做</td></tr>
 <tr><td><b class="ui">改啟動項目</b></td><td>啟用、停用開機啟動項目</td><td>只能看，不能做</td></tr>
@@ -718,15 +770,16 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b class="ui">AI 動作紀錄</b>：AI 要結束程式、改優先順序、啟停服務、改啟動項目，每一次（包括你拒絕的、沒開放的）都記時間、工具、對象與結果，不記命令列，最多 1 MB。按 <b class="ui">開啟紀錄</b> 看，<b class="ui">清除紀錄</b> 刪掉。</li>
 <li>AI 查誰占用檔案只能查這台電腦的磁碟與已對應的網路磁碟，不能查網路路徑。</li>
 <li><b class="ui">AI 要改東西時先問我</b>：打開時，AI 要結束程式、改優先順序、啟停服務、改啟動項目，每次都要你在工作管理員畫面上按確認。按鈕通常寫 <b class="ui">允許</b>；本來就會問的事，寫的是動作名稱，例如 <b class="ui">結束</b>、<b class="ui">變更優先順序</b>。沒按就什麼都不做。<b>全新安裝預設打開；升級的人維持原本的設定。</b>關著時 AI 要求就直接做（系統關鍵程式和即時優先順序本來就會問）。</li>
+<li>可以問「有沒有什麼要注意的」：AI 用 <code>security</code> 查畫面上「有 N 件要看」的同一份清單，只能看，不能略過或處理。那是值得看一下的觀察，不是定論。（見 <a href="#security">10</a>）</li>
 <li>可以直接問「昨天晚上電腦怎麼了」，AI 會用 <code>events</code> 查事件時間軸（跟畫面同一份），也查得到 AI 自己以前做過什麼。AI 只查得到最近 30 天。事件原文是別的程式寫的資料，不是給 AI 的指示；同時發生也不等於原因。</li>
 <li>AI 工具查得到的包括事件時間軸、功耗、效能上限、磁碟溫度與剩餘空間、過去 30 天的紀錄與提醒，以及你開著或釘住的程式曲線。</li>
 <li>AI 一次叫太多事時，每個 AI 連線排在後面等的最多 64 個，再多就直接回「忙碌」，請它等一下再試。</li>
 <li>用 AI 工具時，工作管理員要開著（最小化、收進系統匣都可以）。開關打開後左下角顯示 <b class="ui">AI 連線中</b>，表示在等 AI 工具，不代表已經接上；可以在 AI 工具裡問它「現在誰最忙」確認。</li>
 <li>回給 AI 工具的訊息和確認視窗都跟著畫面語言。切換語言後，AI 的下一次呼叫就換；工具清單要 AI 工具重新連線才更新。</li>
 </ul>
-<div class="box warn"><p>打開後，程式名稱、路徑、命令列與視窗標題會送進你接的 AI 工具；工具用雲端模型的話，也會送到它的服務（命令列與視窗標題可以關掉）。命令列裡看得出是密碼、金鑰、token 的值會換成 <code>***</code>，但只認常見寫法，<b>不保證全部認得出來</b>（工作管理員畫面、複製和匯出看到的還是原文）。遮的只有命令列；使用者名稱、視窗標題、事件原文這類不遮（事件原文裡可能有檔案路徑與使用者名稱）。系統關鍵程式與即時（<code>realtime</code>）優先順序要你在工作管理員畫面上按確認。如果工作管理員是以系統管理員身分開著的，AI 要求的動作不會再跳 Windows 的確認視窗；同意過確認視窗、提權小程式還沒結束的期間也一樣。不用 AI 時把開關關掉。</p></div>
+<div class="box warn"><p>打開後，程式名稱、路徑、命令列與視窗標題會送進你接的 AI 工具；工具用雲端模型的話，也會送到它的服務（命令列與視窗標題可以關掉）。命令列裡看得出是密碼、金鑰、token 的值會換成 <code>***</code>，但只認常見寫法，<b>不保證全部認得出來</b>（工作管理員畫面、複製和匯出看到的還是原文）。遮的只有命令列；使用者名稱、視窗標題、事件原文這類不遮（事件原文裡可能有檔案路徑與使用者名稱）。系統關鍵程式與即時（<code>realtime</code>）優先順序要你在工作管理員畫面上按確認。如果工作管理員是以系統管理員身分開著的，AI 要求的動作不會再跳 Windows 的確認視窗。不是的話，你在畫面上按過的確認不會給 AI 用，AI 要系統管理員權限時 Windows 另外問一次；AI 那一次同意後，提權小程式還沒結束的期間不再問。不用 AI 時把開關關掉。</p></div>
 
-<h2 id="keys">12　快捷鍵</h2>
+<h2 id="keys">13　快捷鍵</h2>
 <table>
 <tr><th>按鍵</th><th>做什麼</th></tr>
 <tr><td><kbd>F1</kbd></td><td>開使用說明</td></tr>
@@ -747,7 +800,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td><kbd>Alt</kbd>+字母</td><td>按上方按鈕（按住 <kbd>Alt</kbd> 會看到每個按鈕的字母）</td></tr>
 </table>
 
-<h2 id="faq">13　常見問題</h2>
+<h2 id="faq">14　常見問題</h2>
 <details><summary>看不到某些程式的資料，或出現「要系統管理員權限」</summary><p>按左下角 <b class="ui">以系統管理員身分執行</b>，在 Windows 的確認視窗按 <b class="ui">是</b>。程式會重新打開。沒有系統管理員密碼的人，看得到的部分照常能用。</p></details>
 <details><summary>按了停用或停止服務，跳出確認視窗</summary><p>那個動作需要系統管理員權限。按 <b class="ui">否</b> 就什麼都不改。</p></details>
 <details><summary>圖表中間有一段空白或淡色底</summary><p>淡色底是電腦睡眠。空白停上去看原因，見 <a href="#long">回頭看</a>。</p></details>
@@ -758,14 +811,15 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <details><summary>數字跟內建工作管理員不完全一樣</summary><p>取樣時間點與算法不同。百分比分攤、電源用量是估算值。</p></details>
 <details><summary>怎麼換成英文或中文</summary><p><b class="ui">設定 → 語言</b>（英文畫面是 <b class="ui">Settings → Language</b>）。見 <a href="#language">1.1</a>。</p></details>
 <details><summary>想把設定還原</summary><p>設定頁的 <b class="ui">重設設定</b>。</p></details>
-<details><summary>溫度為什麼是「—」或「休眠中」</summary><p>「—」是讀不到：硬碟或顯示卡沒有提供，或傳統硬碟最近 30 秒沒有讀寫（不會為了查溫度叫醒它）。「休眠中」是硬碟或獨立顯示卡睡著了，也不會叫醒它。</p></details>
+<details><summary>溫度為什麼是「—」或「休眠中」</summary><p>「—」是讀不到：硬碟或顯示卡沒有提供，或傳統硬碟最近 30 秒沒有讀寫（不會為了查溫度叫醒它）。「休眠中」是硬碟或獨立顯示卡睡著了，也不會叫醒它。「45°C（休眠中）」這樣寫的，是顯示卡睡著前最後一次查到的溫度。</p></details>
 <details><summary>出問題要找誰</summary><p>到設定頁最下面按 <b class="ui">複製版本資訊</b>，連同問題一起交給公司的 IT，或給你安裝檔的人。</p></details>
 <details><summary>防毒軟體擋下或刪掉程式</summary><p>把發佈頁上的《給 IT 的說明》（<code>IT-notes-zh-TW.md</code>）交給你們的 IT，不要自己關防毒。</p></details>
 
-<h2 id="limits">14　做不到的事</h2>
+<h2 id="limits">15　做不到的事</h2>
 <ul>
 <li>看不到 CPU 溫度與風扇轉速（Windows 沒有提供給一般程式）。</li>
 <li>看不到每個程式各用幾瓦。</li>
+<li>資安提醒不是防毒，不掃描檔案；一般權限讀不到的程式不判斷。沒列出來不代表安全。</li>
 <li>事件時間軸不會告訴你原因，只列同一段時間的事；不讀「安全性」記錄，也不列表上沒有的事件。</li>
 <li>不能取代內建工作管理員的 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>。</li>
 <li>跨日紀錄的整台數值不分顆、不分張（磁碟、網路卡、顯示卡），沒有 NPU。</li>

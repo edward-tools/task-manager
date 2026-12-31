@@ -218,7 +218,7 @@ impl Main {
         let pending = self.backend.affinity(key);
         let name = self
             .process(key)
-            .map(|p| p.info.display_name().into_owned())
+            .map(|p| crate::ui::clean(p.info.display_name().into_owned(), false))
             .unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             let result = pending.await;
@@ -315,10 +315,8 @@ impl Main {
         let Some(process) = self.process(key) else {
             return;
         };
-        let about = t!(app::dialogs::about_pid(
-            &process.info.display_name(),
-            key.pid
-        ));
+        let name = crate::ui::clean(process.info.display_name().into_owned(), false);
+        let about = t!(app::dialogs::about_pid(&name, key.pid));
         let services: Vec<String> = process
             .services
             .iter()
@@ -363,7 +361,10 @@ impl Main {
                         .collect(),
                     _ => vec![t!(app::dialogs::events_unreadable).to_owned()],
                 };
-                let about = t!(app::dialogs::events_about(&name, &display));
+                let about = t!(app::dialogs::events_about(
+                    &crate::ui::clean(name.to_string(), false),
+                    &crate::ui::clean(display.to_string(), false)
+                ));
                 main.lines_dialog(t!(app::dialogs::events_title), about, lines, window, cx);
             });
         })
@@ -379,7 +380,7 @@ impl Main {
         let pending = self.backend.wait_chain(key);
         let name = self
             .process(key)
-            .map(|p| p.info.display_name().into_owned())
+            .map(|p| crate::ui::clean(p.info.display_name().into_owned(), false))
             .unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             let result = pending.await;

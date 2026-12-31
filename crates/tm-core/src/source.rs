@@ -30,6 +30,7 @@ pub struct Watch {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GpuReading {
+    /// `asleep` 時是休眠前最後一次查到的（沒查到過就沒有）。
     pub temperature_c: Reading<f32>,
     /// 休眠中：沒有去查。
     pub asleep: bool,

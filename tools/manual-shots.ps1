@@ -6,8 +6,10 @@
 # Coordinates are logical pixels in the client window. ASCII only.
 # Per shot: page, steps, theme, width/height, extra (tm.exe arguments), history (true: fill the
 # config folder with made-up long-term records first, see manual-history.py), settings
-# (written as settings.json before the start), env (name of a variable to set), en (object with
-# any of the above that replaces the value for -Lang en).
+# (written as settings.json before the start), env (name, or name=value, of a variable to set),
+# security (true: keep the security notices; otherwise TM_DEMO_SECURITY=none), book (written as
+# security.json; "ago_min" in changes becomes at_ms), en (object with any of the above that
+# replaces the value for -Lang en).
 param([ValidateSet('zh', 'en')][string]$Lang = 'zh',
     [Parameter(ValueFromRemainingArguments)][string[]]$Only)
 
@@ -71,12 +73,21 @@ foreach ($shot in $shots) {
     $settings = if ($shot.settings) { $shot.settings } else { [pscustomobject]@{} }
     if (-not $shot.ask) { $settings | Add-Member -Force language $(if ($Lang -eq 'zh') { 'Zh' } else { 'En' }) }
     $settings | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 (Join-Path $config 'settings.json')
+    if ($shot.book) {
+        $book = $shot.book | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        foreach ($c in $book.changes) { $c | Add-Member -Force at_ms ($now - [long]$c.ago_min * 60000); $c.PSObject.Properties.Remove('ago_min') }
+        [IO.File]::WriteAllText((Join-Path $config 'security.json'), ($book | ConvertTo-Json -Depth 6))
+    }
     $arguments = "--$theme", '--no-activate', '--lang', $Lang, '--page', $shot.page, '--config-dir', "`"$config`"", '--demo', '--prefill', '1800'
     if ($shot.extra) { $arguments += $shot.extra }
     # "env": a variable only the screenshot build reads (see manual-patched-exe.py).
-    if ($shot.env) { Set-Item "env:$($shot.env)" '1' }
+    $variables = @{}
+    if (-not $shot.security) { $variables['TM_DEMO_SECURITY'] = 'none' }
+    if ($shot.env) { $name, $value = $shot.env -split '=', 2; $variables[$name] = if ($value) { $value } else { '1' } }
+    foreach ($v in $variables.GetEnumerator()) { Set-Item "env:$($v.Key)" $v.Value }
     $process = Start-Process $exe -ArgumentList $arguments -PassThru
-    if ($shot.env) { Remove-Item "env:$($shot.env)" }
+    foreach ($v in $variables.Keys) { Remove-Item "env:$v" }
     try {
         $window = Wait-Window $process
         # Always the same size: the menu positions below depend on it.

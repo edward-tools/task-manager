@@ -85,10 +85,9 @@ fn resolve(program: &str) -> String {
     } else {
         program.to_owned()
     };
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
     [
-        format!(r"{root}\System32\{name}"),
-        format!(r"{root}\{name}"),
+        format!(r"{}\{name}", crate::sys::system_directory()),
+        format!(r"{}\{name}", crate::sys::windows_directory()),
     ]
     .into_iter()
     .find(|p| Path::new(p).is_file())

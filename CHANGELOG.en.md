@@ -2,6 +2,26 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.2.1 (2026-12-31)
+
+**New**
+
+- **Security notices**: when something looks out of the ordinary, a line at the top of the window says there are things to look at, with what was seen, why it is worth a look and what you can do. Notices only: nothing is blocked or ended. On by default; you can turn it off in Settings. It is not antivirus and does not scan files.
+- **"Security" on the timeline**: new startup entries, services and scheduled tasks, changed Defender scan exclusions and the like are recorded on the event timeline.
+- **AI tool `security`**: AI can read the same list. Read-only.
+- **A sleeping graphics card shows the last temperature read**, marked "asleep".
+
+**Security fixes**
+
+- When AI needs administrator rights it no longer uses the approval you gave on screen; Windows asks separately (not when Task Manager TM itself runs as administrator).
+- Before creating a dump as administrator, `tm-dump.exe` is checked against the one shipped with this version and is not run if it differs.
+- System tool locations are asked from Windows instead of environment variables; names containing line breaks can no longer add a line to confirmation dialogs.
+
+**Upgrading**
+
+- Your settings stay as they are. Security notices are on by default; on the first run the startup entries, services and scheduled tasks you already have are treated as known.
+- If you copied the skill file, copy the new `agent\en\SKILL.md` (Chinese: `agent\SKILL.md`) over it.
+
 ## 1.2.0 (2026-12-31)
 
 **New**

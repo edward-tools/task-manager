@@ -1,5 +1,6 @@
 //! 兩張程式表（處理程序、詳細資料）的欄位、格子內容與熱度。
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use tm_core::t;
@@ -349,6 +350,7 @@ fn numeric_cell(
         leaf: false,
         check: false,
         note: None,
+        warn: None,
     }
 }
 
@@ -357,6 +359,8 @@ pub struct ProcessCells {
     pub rows: Rc<Vec<Row>>,
     /// 詳細資料頁：第一欄是檔名、狀態寫「執行中」。
     pub details: bool,
+    /// 資安提醒的程式（小寫路徑 → 停上去的字）。
+    pub flagged: Rc<HashMap<String, SharedString>>,
     pub(super) scales: ResourceScales,
 }
 
@@ -412,6 +416,14 @@ pub(super) fn process_row_alive(snapshot: &Snapshot, key: &RowKey) -> bool {
 }
 
 impl ProcessCells {
+    fn warning(&self, process: &tm_core::Process) -> Option<SharedString> {
+        if self.flagged.is_empty() {
+            return None;
+        }
+        let path = process.info.path.get()?.to_lowercase();
+        self.flagged.get(&path).cloned()
+    }
+
     fn cell(&self, row: usize, column: &'static str) -> CellData {
         let Some(row) = self.rows.get(row) else {
             return CellData::default();
@@ -450,7 +462,12 @@ impl ProcessCells {
                 let processes = members.iter().map(|&i| &self.snapshot.processes[i]);
                 if field == Field::Image {
                     let first = &self.snapshot.processes[members[0]];
-                    CellData::text(format!("{} ({})", first.info.image, members.len()))
+                    CellData {
+                        warn: members
+                            .iter()
+                            .find_map(|&i| self.warning(&self.snapshot.processes[i])),
+                        ..CellData::text(format!("{} ({})", first.info.image, members.len()))
+                    }
                 } else if let Some(total) = totals.get(field) {
                     numeric_cell(
                         field,
@@ -513,6 +530,7 @@ impl ProcessCells {
                     }
                     return CellData {
                         note: process_note(process),
+                        warn: self.warning(process),
                         ..CellData::text(name)
                     };
                 }
@@ -550,6 +568,7 @@ impl ProcessCells {
                     heat: None,
                     leaf: false,
                     note: None,
+                    warn: None,
                 }
             }
         }

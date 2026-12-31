@@ -33,10 +33,11 @@ pub enum Category {
     Program,
     Service,
     Ai,
+    Security,
 }
 
 impl Category {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Crash,
         Self::Disk,
         Self::Display,
@@ -44,6 +45,7 @@ impl Category {
         Self::Program,
         Self::Service,
         Self::Ai,
+        Self::Security,
     ];
 
     /// 給 AI 與程式判斷用的固定代號。
@@ -56,6 +58,7 @@ impl Category {
             Self::Program => "program",
             Self::Service => "service",
             Self::Ai => "ai",
+            Self::Security => "security",
         }
     }
 
@@ -68,6 +71,7 @@ impl Category {
             Self::Program => t!(events::category::program),
             Self::Service => t!(events::category::service),
             Self::Ai => t!(events::category::ai),
+            Self::Security => t!(security::filter),
         }
     }
 }
@@ -136,6 +140,8 @@ pub enum Happened {
     ProgramHang(String),
     Service(String),
     Ai(AiAction),
+    /// 資安提醒記下的變動（新的啟動項目、排除清單…）。
+    Security(crate::security::Change),
 }
 
 impl Happened {
@@ -148,6 +154,7 @@ impl Happened {
             Self::ProgramCrash(_) | Self::ProgramHang(_) => Category::Program,
             Self::Service(_) => Category::Service,
             Self::Ai(_) => Category::Ai,
+            Self::Security(_) => Category::Security,
         }
     }
 
@@ -173,6 +180,7 @@ impl Happened {
             Self::ProgramHang(name) => t!(events::text::program_hang(name)),
             Self::Service(name) => t!(events::text::service(name)),
             Self::Ai(action) => ai_text(action),
+            Self::Security(change) => change.text(),
         }
     }
 }
@@ -308,7 +316,8 @@ impl Events {
     ) -> Vec<String> {
         let mut notes = Vec::new();
         let wanted = |log: fn(Category) -> bool| category.is_none_or(log);
-        let system = wanted(|c| !matches!(c, Category::Program | Category::Ai));
+        let system =
+            wanted(|c| !matches!(c, Category::Program | Category::Ai | Category::Security));
         let application = wanted(|c| c == Category::Program);
         let logs = [
             (system, self.system, t!(events::note::system)),

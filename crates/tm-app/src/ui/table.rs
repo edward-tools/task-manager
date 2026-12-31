@@ -93,6 +93,8 @@ pub struct CellData {
     pub missing: Option<&'static str>,
     /// 停在格子上看的補充說明。
     pub note: Option<SharedString>,
+    /// 名稱後面的小盾牌（資安提醒），停上去看原因。
+    pub warn: Option<SharedString>,
 }
 
 impl CellData {
@@ -750,6 +752,14 @@ impl DataTable {
                     None => text.into_any_element(),
                 }
             });
+        let name_cell = name_cell.children(name.warn.clone().map(|why| {
+            div()
+                .id(("warn", index))
+                .test_support()
+                .flex_shrink_0()
+                .tooltip(tip(why))
+                .child(icon(IconName::Shield, 12., colors.warning))
+        }));
         let mut cells = div().flex_shrink_0().h_full().flex().ml(px(-self.hscroll));
         for column in self.columns.iter().skip(1).filter(|c| c.visible) {
             let data = (self.cell)(index, column.id);

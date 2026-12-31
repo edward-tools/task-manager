@@ -998,3 +998,18 @@ fn exports_csv_and_deleting_history_only_moves_the_start() {
     );
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn actions_queued_before_the_ai_was_cut_off_never_ask_for_rights() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let admin = AdminClient::new(Box::new(SaysNo(asked.clone())));
+    let before = std::time::Instant::now();
+    admin.revoke();
+    let command = tm_core::admin::Command::ElevatedData;
+    assert_eq!(admin.call(&command, before), Err(ActionError::Cancelled));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    // 重新打開之後送的照樣問。
+    std::thread::sleep(Duration::from_millis(20));
+    let _ = admin.call(&command, std::time::Instant::now());
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}

@@ -65,6 +65,7 @@ fn open_sized(
         low_memory: false,
         actions: actions.clone(),
         elevated: false,
+        security: None,
     };
     let mut app = open_window(cx, options, dimensions);
     app.actions = actions;
@@ -1033,6 +1034,7 @@ fn fixture(
         low_memory: false,
         actions: Arc::new(FakeActions::new()),
         elevated: false,
+        security: None,
     };
     (options, revision, receiver)
 }
@@ -3323,7 +3325,7 @@ fn settings_shows_a_command_to_paste_into_the_ai_tool(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn settings_opens_the_manual_and_copies_the_version(cx: &mut TestAppContext) {
-    let tall = size(px(1280.), px(2800.));
+    let tall = size(px(1280.), px(3200.));
     let mut app = open_sized(cx, Page::Settings, None, Some(tall));
     let program = config("about");
     let main = app.main.clone();

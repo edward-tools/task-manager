@@ -33,14 +33,18 @@ use state::SharedState;
 
 struct Inner {
     platform: Arc<dyn Platform>,
-    admin: AdminClient,
+    /// 這一份的提權小程式。
+    admin: Arc<AdminClient>,
+    /// 畫面那一份另外拿著 AI 那一份的（交給 [`Actions::for_ai`]、畫面上一起看與收回）；
+    /// AI 那一份是 `None`。
+    ai_admin: Option<Arc<AdminClient>>,
     state: Arc<SharedState>,
-    dumper: LocalDumper,
+    dumper: Arc<LocalDumper>,
     /// 套用效率模式前的優先順序。
-    original: Mutex<HashMap<ProcessKey, Priority>>,
+    original: Arc<Mutex<HashMap<ProcessKey, Priority>>>,
     elevated: bool,
     /// 背景效率模式；清單第一次有東西才開執行緒。
-    keeper: Mutex<Option<EcoKeeper>>,
+    keeper: Arc<Mutex<Option<EcoKeeper>>>,
 }
 
 /// 自己啟動 `tm-dump.exe` 的方式。
@@ -52,9 +56,9 @@ enum LocalDumper {
 }
 
 impl LocalDumper {
-    fn new(path: PathBuf, elevated: bool) -> Self {
+    fn new(path: PathBuf, elevated: bool, sha256: Option<[u8; 32]>) -> Self {
         if elevated {
-            Self::Checked(dump::Dumper::remember(&path))
+            Self::Checked(dump::Dumper::remember(&path, sha256))
         } else {
             Self::Plain(path)
         }
@@ -88,17 +92,20 @@ impl Default for WinActions {
 
 impl WinActions {
     pub fn new() -> Self {
-        Self::installed(None)
+        Self::installed(None, None)
     }
 
-    /// 同 [`WinActions::new`]；提權前先核對 `tm-admin.exe` 是這個 SHA-256。
-    pub fn installed(admin_sha256: Option<[u8; 32]>) -> Self {
+    /// 同 [`WinActions::new`]；提權前先核對 `tm-admin.exe` 是這個 SHA-256，自己是系統管理員時
+    /// 執行 `tm-dump.exe` 前也核對（`dump_sha256`）。
+    pub fn installed(admin_sha256: Option<[u8; 32]>, dump_sha256: Option<[u8; 32]>) -> Self {
         let folder = own_folder();
-        Self::with(
+        Self::build(
             Arc::new(WindowsPlatform::default()),
             AdminClient::elevated(&folder, admin_sha256),
             SharedState::global(),
             folder.join("tm-dump.exe"),
+            proc::self_elevated(),
+            dump_sha256,
         )
     }
 
@@ -109,7 +116,7 @@ impl WinActions {
         state: Arc<SharedState>,
         dumper: PathBuf,
     ) -> Self {
-        Self::build(platform, admin, state, dumper, proc::self_elevated())
+        Self::build(platform, admin, state, dumper, proc::self_elevated(), None)
     }
 
     fn build(
@@ -118,14 +125,16 @@ impl WinActions {
         state: Arc<SharedState>,
         dumper: PathBuf,
         elevated: bool,
+        dump_sha256: Option<[u8; 32]>,
     ) -> Self {
         Self(Arc::new(Inner {
             platform,
-            admin,
+            ai_admin: Some(Arc::new(admin.separate())),
+            admin: Arc::new(admin),
             state,
-            dumper: LocalDumper::new(dumper, elevated),
-            original: Mutex::new(HashMap::new()),
-            keeper: Mutex::new(None),
+            dumper: Arc::new(LocalDumper::new(dumper, elevated, dump_sha256)),
+            original: Arc::default(),
+            keeper: Arc::default(),
             elevated,
         }))
     }
@@ -496,11 +505,25 @@ fn export(path: String, header: &[String], rows: &[Vec<String>]) -> Result<Done>
 
 impl Actions for WinActions {
     fn helper_active(&self) -> bool {
-        self.0.admin.active()
+        self.0.admin.active() || self.0.ai_admin.as_ref().is_some_and(|a| a.active())
     }
 
     fn holds_admin(&self) -> bool {
-        self.0.elevated || self.0.admin.active()
+        self.0.elevated || self.helper_active()
+    }
+
+    fn for_ai(&self) -> Option<Arc<dyn Actions>> {
+        let inner = &self.0;
+        Some(Arc::new(Self(Arc::new(Inner {
+            platform: inner.platform.clone(),
+            admin: inner.ai_admin.clone()?,
+            ai_admin: None,
+            state: inner.state.clone(),
+            dumper: inner.dumper.clone(),
+            original: inner.original.clone(),
+            keeper: inner.keeper.clone(),
+            elevated: inner.elevated,
+        }))))
     }
 
     fn event_log(&self, ai_log: Option<&std::path::Path>, now_ms: u64) -> tm_core::events::Events {
@@ -508,9 +531,23 @@ impl Actions for WinActions {
     }
 
     fn release_helper(&self) {
-        // 小程式正在做別的事時要等它做完：不在畫面那條執行緒等。
-        let inner = self.0.clone();
-        std::thread::spawn(move || inner.admin.release());
+        // 小程式正在做別的事時要等它做完：不在畫面那條執行緒等。兩邊各等各的。
+        for admin in [Some(&self.0.admin), self.0.ai_admin.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            let admin = admin.clone();
+            std::thread::spawn(move || admin.release());
+        }
+    }
+
+    fn revoke_ai_helper(&self) {
+        if let Some(admin) = &self.0.ai_admin {
+            // 先記下收回的時刻（不用等鎖），關管道另外做。
+            admin.revoke();
+            let admin = admin.clone();
+            std::thread::spawn(move || admin.release());
+        }
     }
 
     fn perform(&self, action: Action) -> Pending<Done> {
@@ -664,6 +701,7 @@ mod tests {
                 SharedState::global(),
                 dumper.clone(),
                 elevated,
+                None,
             )
         };
         let (elevated, normal) = (actions(true), actions(false));
@@ -696,6 +734,47 @@ mod tests {
 
         assert!(
             matches!(&refused, Err(ActionError::Failed(m)) if &**m == dump::dumper_replaced()),
+            "{refused:?}"
+        );
+        assert!(
+            matches!(&launched, Err(ActionError::Failed(m)) if m.starts_with("無法啟動 tm-dump.exe")),
+            "{launched:?}"
+        );
+        assert!(!output.exists());
+
+        // 啟動前就被換掉：跟出版時的雜湊不符，系統管理員身分的不執行；相符的照常啟動。
+        let built = |expected: &[u8]| {
+            let actions = WinActions::build(
+                Arc::new(WindowsPlatform::default()),
+                AdminClient::elevated(&folder, None),
+                SharedState::global(),
+                dumper.clone(),
+                true,
+                crate::admin::sha256(expected),
+            );
+            let mut child = std::process::Command::new("ping")
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let key = ProcessKey {
+                pid: child.id(),
+                created: crate::query::creation_time(HANDLE(child.as_raw_handle())).unwrap(),
+            };
+            let result = actions.0.dump(
+                key,
+                &output.to_string_lossy(),
+                &AtomicU64::new(0),
+                &Arc::default(),
+                Instant::now(),
+            );
+            child.kill().unwrap();
+            child.wait().unwrap();
+            result
+        };
+        let (refused, launched) = (built(b"old"), built(b"new"));
+        assert!(
+            matches!(&refused, Err(ActionError::Failed(m)) if &**m == dump::dumper_mismatch()),
             "{refused:?}"
         );
         assert!(

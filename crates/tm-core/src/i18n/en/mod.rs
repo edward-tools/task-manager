@@ -6,4 +6,5 @@ pub mod app;
 pub mod core;
 pub mod events;
 pub mod perf;
+pub mod security;
 pub mod win;

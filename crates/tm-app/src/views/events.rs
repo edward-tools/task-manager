@@ -8,7 +8,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tm_core::events::{Events, Happened, Row, Source};
+use tm_core::events::{Category, Events, Happened, Row, Source};
 use tm_core::t;
 use tm_core::timeline::{Blank, Range};
 
@@ -38,6 +38,10 @@ pub struct EventState {
     read_at: u64,
     generation: u64,
     rows: RefCell<Cached>,
+    /// 清單只看「安全」那一類。
+    security_only: bool,
+    /// 讀到一半又要重讀：讀完再讀一次。
+    again: bool,
     /// 展開的列（用那一列第一筆的時刻與那句話認）。
     open: HashSet<(u64, String)>,
     /// 按過「顯示全部」的範圍、要列幾筆。
@@ -47,6 +51,12 @@ pub struct EventState {
     jumped_what: Option<Happened>,
     /// 效能頁的捲軸：點清單後捲回圖。
     pub(super) scroll: ScrollHandle,
+}
+
+fn without_security(events: &mut Events) {
+    events
+        .events
+        .retain(|e| !matches!(e.what, Happened::Security(_)));
 }
 
 impl Main {
@@ -68,25 +78,61 @@ impl Main {
         self.events.tried = Some(now);
         let backend = self.backend.clone();
         let file = self.ai_log_file();
-        let read = cx
-            .background_executor()
-            .spawn(async move { backend.event_log(file.as_deref(), now) });
+        let read = cx.background_executor().spawn(async move {
+            let mut events = backend.event_log(file.as_deref(), now);
+            tm_core::security::add_to(&mut events, file.as_deref());
+            events
+        });
         cx.spawn(async move |this, cx| {
             let events = read.await;
             let _ = this.update(cx, |main, cx| {
+                let mut events = events;
+                if main.settings.security_off {
+                    without_security(&mut events);
+                }
                 main.events.loading = false;
                 main.events.data = Some(Rc::new(events));
                 main.events.read_at = now;
                 main.events.generation += 1;
+                if std::mem::take(&mut main.events.again) {
+                    main.reload_events(cx);
+                }
                 cx.notify();
             });
         })
         .detach();
     }
 
+    /// 資安提醒開關改了。關掉：手上的安全事件立刻拿掉（還在讀的那份回來時也照開關濾）；
+    /// 開回來：重讀。
+    pub(super) fn security_events_changed(&mut self, cx: &mut Context<Self>) {
+        if self.settings.security_off {
+            self.events.security_only = false;
+        }
+        self.events.generation += 1;
+        self.reload_events(cx);
+        cx.notify();
+    }
+
+    #[doc(hidden)]
+    pub fn security_events(&self) -> usize {
+        self.events.data.as_ref().map_or(0, |data| {
+            data.events
+                .iter()
+                .filter(|e| matches!(e.what, Happened::Security(_)))
+                .count()
+        })
+    }
+
     /// 語言換了、AI 紀錄清掉了：下次重讀。
     pub(super) fn reload_events(&mut self, cx: &mut Context<Self>) {
         self.events.tried = None;
+        self.events.again = self.events.loading;
+        if self.settings.security_off
+            && let Some(data) = &mut self.events.data
+        {
+            without_security(Rc::make_mut(data));
+        }
         self.load_events(cx);
     }
 
@@ -198,7 +244,27 @@ impl Main {
         };
         let end = right.unwrap_or(self.events.read_at);
         let from = end.saturating_sub(range.span_ms());
+        let only = self.events.security_only;
+        let has_security = data
+            .events
+            .iter()
+            .any(|e| matches!(e.what, Happened::Security(_)));
         let mut frame = frame.child(small("events-remark", t!(events::list::remark).into()));
+        // 有資安的變動才出現這顆。
+        if only || has_security {
+            frame = frame.child(
+                div().flex().child(
+                    segment("events-security", t!(security::filter), only, colors)
+                        .test_support()
+                        .tab_index(0)
+                        .on_click(cx.listener(|m, _, _, cx| {
+                            m.events.security_only = !m.events.security_only;
+                            m.events.generation += 1;
+                            cx.notify();
+                        })),
+                ),
+            );
+        }
         let notes = data.notes(from, None, date);
         let complete = notes.is_empty();
         for (index, note) in notes.into_iter().enumerate() {
@@ -220,7 +286,8 @@ impl Main {
             match &*cached {
                 Some((held, rows)) if *held == key => rows.clone(),
                 _ => {
-                    let rows = Rc::new(data.rows(from, end, None));
+                    let category = only.then_some(Category::Security);
+                    let rows = Rc::new(data.rows(from, end, category));
                     *cached = Some((key, rows.clone()));
                     rows
                 }

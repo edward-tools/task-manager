@@ -76,6 +76,8 @@ pub struct World {
     /// 那次查詢要多久。
     pub query_takes: std::time::Duration,
     pub gpu_asleep: bool,
+    /// 休眠中的卡回的舊溫度（沒查到過就是沒有）。
+    pub gpu_last: Reading<f32>,
     /// 模仿真的來源：顯示卡在背景查，重新取樣後第幾次才拿得到（0：沒有顯示卡）。
     pub gpu_after: usize,
     since_restart: usize,
@@ -216,7 +218,7 @@ impl Source for Fake {
             std::thread::sleep(delay);
             let card = tm_core::source::GpuReading {
                 temperature_c: if asleep {
-                    Reading::Unsupported
+                    world.lock().unwrap().gpu_last
                 } else {
                     Reading::Value(41.0)
                 },

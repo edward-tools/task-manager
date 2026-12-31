@@ -24,6 +24,7 @@ use tm_core::i18n::{self, Lang, Localized};
 use tm_core::rate::MAX_GAP_MS;
 use tm_core::redact::redact;
 use tm_core::search::Query;
+use tm_core::security::Book;
 use tm_core::settings::AiAllow;
 use tm_core::source::Readings;
 use tm_core::t;
@@ -868,6 +869,7 @@ impl Service {
             "history" => self.history(&args),
             "events" => self.events(&args),
             "ports" => self.ports(&args),
+            "security" => self.security(),
             "who_locks" => self.who_locks(&args),
             "services" => self.services(&args),
             "startup" => self.startup(&args),
@@ -1225,6 +1227,11 @@ impl Service {
             let asleep = now.map_or(a.asleep, |n| n.asleep);
             row.read("temperature_celsius", &temperature.map(f64::from))
                 .set("sleeping", asleep);
+            if asleep && temperature.get().is_some() {
+                // 不是現在的溫度。
+                row.set("temperature_is_old", true)
+                    .set("temperature_note", t!(ai::reply::card_old_temperature));
+            }
             if temperature.get().is_none() {
                 if asleep {
                     row.missing("temperature_celsius", t!(ai::reply::card_asleep));
@@ -1260,7 +1267,12 @@ impl Service {
         let category = word(args, "category")
             .and_then(|code| EventKind::ALL.into_iter().find(|c| c.code() == code));
         let file = lock(&self.log).clone();
-        let events = self.actions.event_log(file.as_deref(), now);
+        let mut events = self.actions.event_log(file.as_deref(), now);
+        tm_core::security::add_to(&mut events, file.as_deref());
+        // 安全類要靠資安提醒那份紀錄：它缺什麼要講。
+        let security_notes = category
+            .is_none_or(|c| c == EventKind::Security)
+            .then(|| security_book(file.as_deref()).timeline_notes());
         let rows = events.rows(from, to, category);
         let mut out = page("events", &rows, args, 50, 200, |row| {
             let sources: Vec<Value> = row
@@ -1300,11 +1312,45 @@ impl Service {
         if asked < kept {
             notes.push(t!(events::note::only_30_days).to_owned());
         }
+        notes.extend(security_notes.into_iter().flatten());
         out.insert("complete".into(), notes.is_empty().into());
         if !notes.is_empty() {
             out.insert("notes".into(), notes.into());
         }
         Ok(Value::Object(out))
+    }
+
+    /// 畫面上「有 N 件要看」的同一份清單（畫面那邊寫在設定資料夾）。沒有命令列內容。
+    fn security(&self) -> Reply {
+        let book = security_book(lock(&self.log).as_deref());
+        let notes = book.notes();
+        let findings: Vec<Value> = book
+            .current
+            .iter()
+            .filter(|f| !book.off && !book.is_ignored(&f.key()))
+            .map(|f| {
+                json!({
+                    "kind": f.kind.code(),
+                    "title": f.kind.title(),
+                    "fact": f.fact(),
+                    "why": f.kind.why(),
+                    "advice": f.kind.advice(),
+                    "name": f.subject,
+                    "path": f.path,
+                    "first_seen_unix_ms": f.first_seen_ms,
+                })
+            })
+            .collect();
+        let mut out = json!({
+            "enabled": !book.off,
+            "findings": findings,
+            "dismissed": book.ignored.len(),
+            "complete": notes.is_empty(),
+        });
+        if !notes.is_empty() {
+            out["notes"] = notes.into();
+        }
+        Ok(out)
     }
 
     fn history(&self, args: &Map<String, Value>) -> Reply {
@@ -2066,4 +2112,9 @@ fn history_at(near: Option<Minute>, folder: Option<&Path>, at: u64) -> Reply {
         out["warning"] = warning.into();
     }
     Ok(out)
+}
+/// 資安提醒那份紀錄（在事件紀錄旁邊）；沒有或讀不到就是什麼都沒查過的空紀錄。
+fn security_book(log: Option<&Path>) -> Book {
+    log.and_then(|log| Book::read(&log.with_file_name(tm_core::security::FILE_NAME)))
+        .unwrap_or_default()
 }

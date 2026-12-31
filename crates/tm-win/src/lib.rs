@@ -30,6 +30,7 @@ mod power_state;
 mod process;
 mod query;
 pub mod recorder;
+pub mod security;
 mod services;
 mod startup;
 mod sys;

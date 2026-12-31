@@ -156,6 +156,8 @@ pub struct Settings {
     pub background_efficiency_battery_only: bool,
     /// 超過門檻提醒。預設關。
     pub alerts: AlertSettings,
+    /// 關掉資安提醒（預設開著）。
+    pub security_off: bool,
     /// 系統匣圖示只在視窗藏起來時顯示（預設跟內建一樣：開著就顯示）。
     pub tray_only_when_hidden: bool,
     pub tray_icon: TrayIcon,
@@ -434,7 +436,7 @@ impl Store {
 const EXTRA_FILE: &str = "settings-new.json";
 
 /// 1.1 之後加的欄位：(上一層, 欄位)。
-const ADDED: [(&str, &str); 13] = [
+const ADDED: [(&str, &str); 14] = [
     ("", "language"),
     ("", "ai_ask_first"),
     ("", "ai_block_processes"),
@@ -445,6 +447,7 @@ const ADDED: [(&str, &str); 13] = [
     ("", "background_efficiency_battery_only"),
     ("", "tray_icon"),
     ("", "pinned"),
+    ("", "security_off"),
     ("alerts", "ignored"),
     ("mini", "top"),
     ("mini", "pinned"),

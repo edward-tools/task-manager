@@ -86,15 +86,25 @@ try {
 
     Write-Host '[1/4] cargo build --release' -ForegroundColor Cyan
     Remove-Item Env:TM_ADMIN_SHA256 -ErrorAction SilentlyContinue
-    Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs")
-    # tm.exe checks tm-admin.exe before asking for elevation. The helper is built (and signed)
-    # first, then its SHA-256 goes into tm.exe: the second build only recompiles tm-app.
+    Remove-Item Env:TM_DUMP_SHA256 -ErrorAction SilentlyContinue
+    # Elevated code is checked against the published file before it runs, so the order is
+    # tm-dump, then tm-admin (carries the tm-dump hash), then tm.exe (carries both). Each one
+    # is copied to the stage folder and signed right after its build; that copy is packed.
     $stage = Join-Path $root 'target\package-stage'
     New-Item -ItemType Directory -Force $stage | Out-Null
-    Copy-Item -Force (Join-Path $root 'target\release\tm-admin.exe') (Join-Path $stage 'tm-admin.exe')
-    Invoke-Sign (Join-Path $stage 'tm-admin.exe')
-    $adminHash = (Get-FileHash -LiteralPath (Join-Path $stage 'tm-admin.exe') -Algorithm SHA256).Hash.ToLower()
-    $env:TM_ADMIN_SHA256 = $adminHash
+    function Publish-Stage([string]$exe) {
+        Copy-Item -Force (Join-Path $root "target\release\$exe") (Join-Path $stage $exe)
+        Invoke-Sign (Join-Path $stage $exe)
+    }
+    function Get-StageHash([string]$exe) {
+        (Get-FileHash -LiteralPath (Join-Path $stage $exe) -Algorithm SHA256).Hash.ToLower()
+    }
+    Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs", '-p', 'tm-dump')
+    Publish-Stage 'tm-dump.exe'
+    $env:TM_DUMP_SHA256 = Get-StageHash 'tm-dump.exe'
+    Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs", '-p', 'tm-admin')
+    Publish-Stage 'tm-admin.exe'
+    $env:TM_ADMIN_SHA256 = Get-StageHash 'tm-admin.exe'
     Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs")
     Invoke-Checked $cargo @('build', '--release', '--locked', '-j', "$Jobs",
         '--manifest-path', 'tools\mkmsi\Cargo.toml')
@@ -102,15 +112,17 @@ try {
 
     Write-Host '[2/4] stage and sign executables' -ForegroundColor Cyan
     # Sign copies, so cargo's own output stays as it was built.
-    foreach ($exe in 'tm.exe', 'tm-dump.exe', 'tm-ai.exe') {
-        Copy-Item -Force (Join-Path $root "target\release\$exe") (Join-Path $stage $exe)
-        Invoke-Sign (Join-Path $stage $exe)
-    }
-    # The hash built into tm.exe is the hash of the tm-admin.exe that gets packed.
-    $packed = (Get-FileHash -LiteralPath (Join-Path $stage 'tm-admin.exe') -Algorithm SHA256).Hash.ToLower()
-    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $stage 'tm.exe')))
-    if (-not $text.Contains("tm-admin-sha256=$packed")) {
-        throw 'the tm-admin.exe hash built into tm.exe does not match the tm-admin.exe being packed'
+    Publish-Stage 'tm.exe'
+    Publish-Stage 'tm-ai.exe'
+    # The hashes built into the executables are the hashes of the files that get packed.
+    foreach ($check in @(
+            @('tm.exe', 'tm-admin'), @('tm.exe', 'tm-dump'), @('tm-admin.exe', 'tm-dump'))) {
+        $holder, $name = $check
+        $packed = Get-StageHash "$name.exe"
+        $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $stage $holder)))
+        if (-not $text.Contains("$name-sha256=$packed")) {
+            throw "the $name.exe hash built into $holder does not match the $name.exe being packed"
+        }
     }
     # tm.exe and tm-ai.exe must not import memory access or dump functions. Import names are
     # plain ASCII in the file, so a text search is a strict check.
@@ -182,5 +194,6 @@ try {
 finally {
     Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
     Remove-Item Env:TM_ADMIN_SHA256 -ErrorAction SilentlyContinue
+    Remove-Item Env:TM_DUMP_SHA256 -ErrorAction SilentlyContinue
     Pop-Location
 }

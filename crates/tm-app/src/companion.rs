@@ -80,7 +80,7 @@ impl Companion {
             recorder: history_dir.clone().filter(|_| !demo).map(Recorder::new),
             history_dir,
             config_dir: config_dir.map(Path::to_path_buf),
-            actions,
+            actions: actions.for_ai().unwrap_or(actions),
             feed: None,
             server: None,
             closing: Arc::default(),

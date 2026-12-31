@@ -111,6 +111,7 @@ fn open(cx: &mut TestAppContext, page: Page) -> App {
         low_memory: false,
         actions: actions.clone(),
         elevated: false,
+        security: None,
     };
     cx.background_executor.allow_parking();
     cx.update(tm_app::init);
@@ -367,12 +368,14 @@ fn ai_requests_wait_their_turn_and_never_swap_the_open_dialog(cx: &mut TestAppCo
     let next = app.title().unwrap();
     assert!(next.contains(&format!("PID {}", second.pid)), "{next}");
 
+    assert_eq!(app.actions.ai_revoked(), 0);
     // 關掉 AI 連線：排隊與畫面上的都作廢，什麼都沒做。
     let main = app.main.clone();
     app.cx
         .update(|window, cx| main.update(cx, |main, cx| main.set_ai_connection(false, window, cx)));
     app.settle();
     assert_eq!(app.title(), None);
+    assert_eq!(app.actions.ai_revoked(), 1);
     assert!(app.actions.performed().is_empty());
 }
 

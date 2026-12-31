@@ -523,11 +523,9 @@ impl Main {
                 let mut body = t!(app::actions::tree_members(&warning.body, members.len()));
                 for member in &members {
                     let indent = t!(app::actions::indent).repeat(member.depth.min(8) as usize);
-                    body.push_str(&t!(app::actions::member(
-                        &indent,
-                        &member.name,
-                        member.key.pid
-                    )));
+                    // 名稱是別人取的：含換行的話會在內文多出一行假的字。
+                    let name = crate::ui::clean(member.name.clone(), false);
+                    body.push_str(&t!(app::actions::member(&indent, &name, member.key.pid)));
                 }
                 let mut dialog =
                     Dialog::new(warning.title, body, warning.confirm, Command::Do(actions));

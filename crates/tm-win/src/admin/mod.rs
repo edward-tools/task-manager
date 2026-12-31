@@ -70,7 +70,15 @@ fn helper(process: Handle) -> Result<Helper> {
 /// 安裝的執行檔裡記的 `tm-admin.exe` SHA-256（`tm-app` 的 build.rs 寫成
 /// `tm-admin-sha256=<64 個十六進位字>`）。開發時的一般編譯沒有，回 `None`。
 pub fn admin_hash(mark: &str) -> Option<[u8; 32]> {
-    let hex = mark.strip_prefix("tm-admin-sha256=")?;
+    built_hash(mark.strip_prefix("tm-admin-sha256=")?)
+}
+
+/// 同上，`tm-dump.exe` 的（`tm-app` 與 `tm-admin` 的 build.rs 寫成 `tm-dump-sha256=…`）。
+pub fn dump_hash(mark: &str) -> Option<[u8; 32]> {
+    built_hash(mark.strip_prefix("tm-dump-sha256=")?)
+}
+
+fn built_hash(hex: &str) -> Option<[u8; 32]> {
     if hex.len() != 64 || !hex.is_ascii() {
         return None;
     }
@@ -131,14 +139,7 @@ fn hold(path: &Path, expected: [u8; 32]) -> Result<(File, PathBuf)> {
         .map_err(unopened)?;
     let real = final_path(&held).map_err(unopened)?;
     // 檔案本身是連到別處的捷徑：路徑跟「資料夾的真正位置加檔名」對不起來。
-    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(mismatch());
-    };
-    let folder = dump::open_folder(folder)
-        .and_then(|f| final_path(&f))
-        .map_err(unopened)?;
-    let same =
-        folder.join(name).to_string_lossy().to_lowercase() == real.to_string_lossy().to_lowercase();
+    let same = dump::is_itself(path, &real);
     let mut content = Vec::new();
     held.read_to_end(&mut content).map_err(unopened)?;
     if !same || sha256(&content) != Some(expected) {
@@ -223,6 +224,8 @@ struct Connection {
     last: Instant,
     /// 小程式回報的、讀歷程用的身分。
     user_sid: String,
+    /// 什麼時候啟動的：早於收回時刻的不再用。
+    born: Instant,
 }
 
 impl Connection {
@@ -245,12 +248,14 @@ struct State {
 }
 
 pub struct AdminClient {
-    launcher: Box<dyn Launcher>,
+    launcher: Arc<dyn Launcher>,
     state: Arc<Mutex<State>>,
-    clock: Box<dyn Fn() -> Instant + Send + Sync>,
+    clock: Arc<dyn Fn() -> Instant + Send + Sync>,
     /// 手上有沒有能用的小程式。畫面每次畫都問，不能去等上面那把鎖
     /// （按 Windows 確認視窗的時候一直鎖著）。
     active: Arc<AtomicBool>,
+    /// 上次整個收回的時刻：在那之前送出的指令不做了。
+    revoked: Arc<Mutex<Option<Instant>>>,
 }
 
 /// 交給小程式寫的一個傾印；丟掉表示不再問它了。
@@ -340,16 +345,28 @@ fn moved_by_update() -> bool {
 impl AdminClient {
     pub fn new(launcher: Box<dyn Launcher>) -> Self {
         Self {
-            launcher,
+            launcher: launcher.into(),
             state: Arc::default(),
-            clock: Box::new(Instant::now),
+            clock: Arc::new(Instant::now),
             active: Arc::default(),
+            revoked: Arc::default(),
+        }
+    }
+
+    /// 同一支小程式的另一個用戶端：各自啟動、各自跳確認視窗，不共用提權。
+    pub fn separate(&self) -> Self {
+        Self {
+            launcher: self.launcher.clone(),
+            state: Arc::default(),
+            clock: self.clock.clone(),
+            active: Arc::default(),
+            revoked: Arc::default(),
         }
     }
 
     /// 測試換掉算閒置用的時鐘。
     pub fn with_clock(mut self, clock: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
-        self.clock = Box::new(clock);
+        self.clock = Arc::new(clock);
         self
     }
 
@@ -371,6 +388,7 @@ impl AdminClient {
             .then(current_user_sid)
             .transpose()?;
         let mut server = PipeServer::create(&name, user.as_deref()).map_err(fail)?;
+        let born = Instant::now();
         let helper = self.launcher.launch(&arguments(&name)?)?;
         accept(&server, &helper).map_err(|error| {
             if moved_by_update() {
@@ -397,6 +415,7 @@ impl AdminClient {
                     helper,
                     last: (self.clock)(),
                     user_sid,
+                    born,
                 })
             }
             _ => Err(lost(said(|| tm_core::t!(win::action::bad_reply)))),
@@ -443,6 +462,18 @@ impl AdminClient {
         self.active.store(false, Ordering::SeqCst);
     }
 
+    /// 已經送出、還沒做的指令作廢（正在按 Windows 確認視窗的也一樣）。不等鎖。
+    pub fn revoke(&self) {
+        *self.revoked.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    }
+
+    fn revoked_since(&self, submitted: Instant) -> bool {
+        self.revoked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some_and(|at| at >= submitted)
+    }
+
     /// 有沒有還能接指令的小程式。不等鎖。
     pub fn active(&self) -> bool {
         self.active.load(Ordering::SeqCst)
@@ -454,6 +485,16 @@ impl AdminClient {
         command: &Command,
         submitted: Instant,
     ) -> Result<Reply> {
+        if self.revoked_since(submitted) {
+            return Err(ActionError::Cancelled);
+        }
+        // 收回之前啟動的那個：丟掉重開（正在寫傾印的讓它寫完）。
+        if let Some(old) = state.connection.take_if(|c| self.revoked_since(c.born)) {
+            self.active.store(false, Ordering::SeqCst);
+            if state.dumps.contains_key(&old.helper.pid) {
+                state.retiring.push(old);
+            }
+        }
         let now = (self.clock)();
         if state
             .connection
@@ -469,6 +510,8 @@ impl AdminClient {
                 return Err(ActionError::Cancelled);
             }
             match self.connect() {
+                // 等使用者按確認的時候被收回了：剛啟動的直接關掉。
+                Ok(_) if self.revoked_since(submitted) => return Err(ActionError::Cancelled),
                 Ok(connection) => {
                     watch(&self.state, &self.active, &connection.helper);
                     state.connection = Some(connection);
@@ -771,5 +814,22 @@ mod tests {
         assert_eq!(result, Err(ActionError::Cancelled));
         // 5＝存取被拒。
         assert_eq!(tried.recv().unwrap(), [Some(5), Some(5)], "[連線, 改權限]");
+    }
+
+    #[test]
+    fn a_helper_started_before_the_ai_was_cut_off_is_not_reused() {
+        let (closed, gone) = channel();
+        let admin = AdminClient::new(Box::new(Obedient(closed)));
+        let call = || admin.call(&Command::Ping, Instant::now());
+        call().unwrap();
+        call().unwrap();
+        assert!(gone.try_recv().is_err(), "一直用同一個");
+        std::thread::sleep(Duration::from_millis(20));
+        admin.revoke();
+        std::thread::sleep(Duration::from_millis(20));
+        // 還沒來得及關管道就有新動作：舊的丟掉、另外啟動。
+        call().unwrap();
+        gone.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(gone.try_recv().is_err(), "新的那個留著");
     }
 }

@@ -148,10 +148,10 @@ def main():
     demo = SRC / "crates" / "tm-app" / "src" / "demo.rs"
     patch(demo, "integrated: Reading::Value(gpu),", "integrated: Reading::Value(false),")
     patch(demo, "        let mut list = Vec::with_capacity(engines.len());\n",
-          "        let asleep = name == \"GPU 0\";\n        let load = if asleep { 0.0 } else { load };\n"
+          "        let load = if name.starts_with(\"GPU\")\n"
+          "            && std::env::var_os(\"TM_DEMO_GPU\").is_some_and(|v| v == \"asleep\")\n"
+          "        {\n            0.0\n        } else {\n            load\n        };\n"
           "        let mut list = Vec::with_capacity(engines.len());\n")
-    patch(demo, "asleep: false,\n            temperature_c: if gpu {",
-          "asleep,\n            temperature_c: if asleep {\n                Reading::Unsupported\n            } else if gpu {")
     patch(demo, "\"AMD Radeon 8060S Graphics\",", "\"NVIDIA GeForce RTX 4070 Laptop GPU\",")
     # 「為什麼慢」那一行：示範資料的記憶體不會不夠，設了這個變數才假裝快滿。
     patch(demo, "let memory_percent = self.memory.next(&mut self.random);",

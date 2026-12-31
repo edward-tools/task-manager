@@ -363,6 +363,10 @@ pub mod value {
     pub fn asleep() -> &'static str {
         "休眠中"
     }
+    /// 休眠中的顯示卡：`celsius` 是休眠前最後一次查到的。
+    pub fn asleep_at(celsius: &str) -> String {
+        format!("{celsius}（休眠中）")
+    }
     pub fn parked() -> &'static str {
         "已暫止"
     }

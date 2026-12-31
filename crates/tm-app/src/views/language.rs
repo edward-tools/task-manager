@@ -142,6 +142,7 @@ impl Main {
         cx: &mut Context<Self>,
     ) {
         language::apply(lang);
+        self.security_language();
         // 舊語言組好的訊息收掉。
         self.notice = None;
         self.menu = None;

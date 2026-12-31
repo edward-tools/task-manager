@@ -322,12 +322,28 @@ fn read_card(
 /// 一張卡：（LUID, 裝置節點）。
 type Card = (u64, Vec<u32>);
 
-fn read_cards(cards: &[Card]) -> HashMap<u64, GpuReading> {
+/// 開著以來每張卡最後一次查到的溫度。
+type LastSeen = Arc<Mutex<HashMap<u64, f32>>>;
+
+/// 睡著的卡補上最後一次查到的溫度（`asleep` 讓用的人知道那是舊的）；沒查到過就維持沒有。
+fn remember(last: &mut HashMap<u64, f32>, luid: u64, mut found: GpuReading) -> GpuReading {
+    if let Some(&now) = found.temperature_c.get() {
+        last.insert(luid, now);
+    } else if found.asleep
+        && let Some(&before) = last.get(&luid)
+    {
+        found.temperature_c = Reading::Value(before);
+    }
+    found
+}
+
+fn read_cards(cards: &[Card], last: &LastSeen) -> HashMap<u64, GpuReading> {
     cards
         .iter()
         .map(|(luid, nodes)| {
             let found = read_card(nodes, power_state, || temperature(*luid));
-            (*luid, found)
+            let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+            (*luid, remember(&mut last, *luid, found))
         })
         .collect()
 }
@@ -530,6 +546,7 @@ pub struct Devices {
     worker: Worker<Vec<u64>, DeviceUpdate>,
     adapters: Vec<Adapter>,
     temperatures: HashMap<u64, GpuReading>,
+    seen: LastSeen,
     pending: bool,
     last: Option<Instant>,
     /// 畫面上看得到溫度的卡。
@@ -560,7 +577,10 @@ fn cards(adapters: &[Adapter]) -> Vec<Card> {
 
 impl Devices {
     pub fn new() -> Self {
-        let worker = Worker::new(1, 1, || {
+        let seen = LastSeen::default();
+        let by_worker = seen.clone();
+        let worker = Worker::new(1, 1, move || {
+            let seen = by_worker.clone();
             let mut last_enum: Option<Instant> = None;
             let mut all = Vec::new();
             move |watching: Vec<u64>| {
@@ -570,7 +590,7 @@ impl Devices {
                     last_enum = Some(Instant::now());
                     DeviceUpdate::Adapters(found)
                 } else {
-                    DeviceUpdate::Temperatures(read_cards(&watched(&all, &watching)))
+                    DeviceUpdate::Temperatures(read_cards(&watched(&all, &watching), &seen))
                 }
             }
         });
@@ -578,6 +598,7 @@ impl Devices {
             worker,
             adapters: Vec::new(),
             temperatures: HashMap::new(),
+            seen,
             pending: false,
             last: None,
             watching: Vec::new(),
@@ -601,7 +622,8 @@ impl Devices {
         if let Some(only) = only {
             asked = watched(&asked, only);
         }
-        move || read_cards(&asked)
+        let seen = self.seen.clone();
+        move || read_cards(&asked, &seen)
     }
 
     pub fn assemble(&mut self, counts: Counts, keys: &HashMap<u32, ProcessKey>) -> Frame {
@@ -870,6 +892,27 @@ mod tests {
             assert!(!found.asleep && found.temperature_c == Reading::Value(40.));
         }
         assert_eq!(asked.get(), 3);
+    }
+
+    #[test]
+    fn a_sleeping_card_keeps_its_last_temperature() {
+        let mut last = HashMap::new();
+        let read = |celsius: Reading<f32>, asleep| GpuReading {
+            temperature_c: celsius,
+            asleep,
+        };
+        let asleep = read(Reading::Unsupported, true);
+        // 沒查到過：維持沒有。
+        assert_eq!(remember(&mut last, 1, asleep), asleep);
+        remember(&mut last, 1, read(Reading::Value(45.), false));
+        assert_eq!(
+            remember(&mut last, 1, asleep),
+            read(Reading::Value(45.), true)
+        );
+        // 別張卡不借用；醒著查不到時不拿舊的充數。
+        assert_eq!(remember(&mut last, 2, asleep), asleep);
+        let awake = read(Reading::Unsupported, false);
+        assert_eq!(remember(&mut last, 1, awake), awake);
     }
 
     #[test]

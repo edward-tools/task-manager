@@ -28,6 +28,8 @@ pub struct FakeActions {
     refused: AtomicBool,
     /// 扮提權小程式還在。
     helper: AtomicBool,
+    /// 收回過幾次 AI 的提權。
+    ai_revoked: std::sync::atomic::AtomicUsize,
     /// 扮事件記錄。
     events: Mutex<crate::events::Events>,
 }
@@ -48,6 +50,10 @@ impl FakeActions {
     /// 之後要系統管理員的查詢都當作按了「否」。
     pub fn refuse_power_requests(&self) {
         self.refused.store(true, Ordering::Relaxed);
+    }
+
+    pub fn ai_revoked(&self) -> usize {
+        self.ai_revoked.load(Ordering::SeqCst)
     }
 
     /// 扮提權小程式在（或不在）。
@@ -108,6 +114,10 @@ impl Actions for FakeActions {
 
     fn release_helper(&self) {
         self.set_helper(false);
+    }
+
+    fn revoke_ai_helper(&self) {
+        self.ai_revoked.fetch_add(1, Ordering::SeqCst);
     }
 
     fn perform(&self, action: Action) -> Pending<Done> {

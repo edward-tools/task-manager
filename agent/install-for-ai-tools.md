@@ -2,13 +2,13 @@
 
 Once connected, an AI tool can see which programs on this PC are busiest, the state of CPU, memory, disk, network and GPU, the past 30 days of history, which program holds a port or file, and the services and startup items. When you ask, it can also end programs, change priority, start or stop services and disable startup items. For system-critical processes and `realtime` priority you have to confirm inside Task Manager TM. When administrator permission is needed, you answer the Windows prompt yourself.
 
-If Task Manager TM (`tm.exe`) is running as administrator, or the helper you approved is still running (it closes after 5 minutes with nothing to do), actions requested by AI **don't show the Windows prompt**. System-critical processes and `realtime` still need your approval inside Task Manager TM.
+When AI needs administrator rights, Windows **asks you separately**; an approval you gave on screen in Task Manager TM is not used. After you approve, it doesn't ask again while that helper is running (it closes after 5 minutes with nothing to do). Only when Task Manager TM (`tm.exe`) itself runs as administrator do actions requested by AI show no Windows prompt. System-critical processes and `realtime` still need your approval inside Task Manager TM.
 
 To confirm every change yourself, turn on "Ask me before AI changes anything" in Settings. Ending programs, changing priority, controlling services and changing startup items then each need your approval. It is on for new installations; upgrades keep your previous setting. With it off, the ordinary actions you allow are done as soon as the AI asks, without asking you again.
 
 With the AI connection on, you can turn off "End programs and change priority", "Control services", "Change startup items" and "Show AI command lines and window titles" separately. All are allowed by default. Looking at the computer is always available while the connection is on.
 
-After you approve a Windows administrator prompt, the helper `tm-admin.exe` stays running and **closes after 5 minutes with nothing to do** (or when Task Manager TM closes). While it runs, administrator actions, including ones requested by AI, **don't show the Windows prompt again**; afterwards you are asked again. To give up the permission at once, select "Release now" in the window; if Task Manager TM itself was started as administrator, close it instead.
+After you approve a Windows administrator prompt, the helper `tm-admin.exe` stays running and **closes after 5 minutes with nothing to do** (or when Task Manager TM closes). While it runs, administrator actions from the same side **don't show the Windows prompt again** (actions on screen and actions from AI are approved separately); afterwards you are asked again. To give up the permission at once, select "Release now" in the window; if Task Manager TM itself was started as administrator, close it instead.
 
 Note: program names, paths, command lines and window titles are sent to the AI tool. What it looks up is given to the AI tool you connect; if the tool uses a cloud model, it is sent to that service. Values in command lines that look like passwords or keys are replaced with `***`, but not all of them may be recognized.
 
@@ -104,6 +104,7 @@ Add a standard input/output (stdio) MCP server: name `tm`, command the full path
 | `performance` | `tm-ai performance` |
 | `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>]` |
 | `events` | `tm-ai events [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>]` |
+| `security` | `tm-ai security` |
 | `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>]` |
 | `who_locks` | `tm-ai who-locks --path <path>` |
 | `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>]` |

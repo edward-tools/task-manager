@@ -318,8 +318,7 @@ pub fn search_url(query: &str) -> String {
 }
 
 pub fn system_file(name: &str) -> String {
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
-    format!(r"{root}\System32\{name}")
+    format!(r"{}\{name}", crate::sys::system_directory())
 }
 
 pub fn tool(platform: &dyn Platform, tool: Tool) -> Result<Done> {
@@ -350,7 +349,7 @@ pub fn restart_shell(platform: &dyn Platform, key: ProcessKey) -> Result<Done> {
     if platform.wait_shell(Duration::from_secs(5)) {
         return Ok(Done::Ok);
     }
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+    let root = crate::sys::windows_directory();
     // 檔案總管沒回來，沒有人能代開。
     platform.open(&Open {
         file: format!(r"{root}\explorer.exe"),

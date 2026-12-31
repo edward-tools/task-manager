@@ -252,6 +252,7 @@ impl Main {
                 colors,
             ))
             .child(heading(t!(app::settings::other)))
+            .child(self.security_card(colors, cx))
             .child(card(
                 t!(app::settings::full_name),
                 t!(app::settings::full_name_note),
@@ -457,6 +458,70 @@ impl Main {
             rows,
             colors,
         )
+    }
+
+    /// 資安提醒的開關，下面列出按過「這個我知道」的。
+    fn security_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
+        let on = !self.settings.security_off;
+        let ignored = &self.security.book.ignored;
+        let title = if ignored.is_empty() {
+            t!(security::ignored_none).to_owned()
+        } else {
+            t!(security::ignored_title(ignored.len()))
+        };
+        let mut rows = div()
+            .id("security-ignored")
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .w_full()
+            .max_h(px(200.))
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .id("security-ignored-count")
+                    .test_support()
+                    .text_size(px(SMALL))
+                    .text_color(colors.muted)
+                    .child(title),
+            );
+        for (index, item) in ignored.iter().enumerate() {
+            let key = item.key.clone();
+            let line = t!(security::line(item.kind.title(), &item.label()));
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(crate::ui::clean(line, false)),
+                    )
+                    .child(
+                        popup::button(
+                            ("security-restore", index),
+                            t!(security::restore),
+                            false,
+                            colors,
+                        )
+                        .h(px(24.))
+                        .min_w(px(56.))
+                        .tab_index(0)
+                        .test_support()
+                        .on_click(cx.listener(move |m, _, _, cx| m.restore_finding(&key, cx))),
+                    ),
+            );
+        }
+        let toggle = self.toggle("security", on, |s, v| s.security_off = !v, cx);
+        card(
+            t!(security::setting),
+            t!(security::setting_note),
+            toggle,
+            colors,
+        )
+        .child(rows)
     }
 
     fn background_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {

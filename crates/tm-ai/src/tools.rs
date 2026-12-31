@@ -86,11 +86,11 @@ pub const PRIORITIES: &[&str] = &[
 pub const SERVICE_OPS: &[&str] = &["start", "stop", "restart"];
 /// 跟 `tm_core::events::Category::code` 同一組。
 pub const EVENT_CATEGORIES: &[&str] = &[
-    "crash", "disk", "display", "memory", "program", "service", "ai",
+    "crash", "disk", "display", "memory", "program", "service", "ai", "security",
 ];
 pub const SERVICE_STATES: &[&str] = &["running", "stopped"];
 
-pub static TOOLS: [Tool; 14] = [
+pub static TOOLS: [Tool; 15] = [
     Tool {
         name: "processes",
         effect: Effect::Look,
@@ -149,6 +149,12 @@ pub static TOOLS: [Tool; 14] = [
             OFFSET,
         ],
         description: || t!(ai::tool::events),
+    },
+    Tool {
+        name: "security",
+        effect: Effect::Look,
+        params: &[],
+        description: || t!(ai::tool::security),
     },
     Tool {
         name: "ports",

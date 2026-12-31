@@ -152,6 +152,8 @@ pub(super) struct AiUi {
     notes: Vec<Note>,
     unfinished: bool,
     ticking: bool,
+    /// 上次看到「AI 連線」是開著的。
+    wanted: bool,
     /// 別人改設定檔要放寬、使用者還沒回答的。
     loosen: Option<Looser>,
     /// 使用者按了不套用、但寫不回設定檔的：同一組不再問。
@@ -473,6 +475,11 @@ impl Main {
 
     /// 開關、重試、讓位：照現在的設定讓管道開著或關著。
     pub(super) fn sync_ai(&mut self, cx: &mut Context<Self>) {
+        // 使用者關掉 AI 連線：給 AI 用的提權小程式收回、排著的作廢（畫面那一份不動）。
+        if self.ai.wanted && !self.settings.ai_connection {
+            self.backend.revoke_ai_helper();
+        }
+        self.ai.wanted = self.settings.ai_connection;
         let before = self.companion.ai_state();
         self.companion.set_ask_first(self.settings.ai_ask_first);
         self.companion.set_allow(self.settings.ai_allow());
@@ -539,6 +546,11 @@ impl Main {
         // 原本在做背景效率模式的視窗關掉了：上面讀過最新清單才接手。
         if self.efficiency_role_changed() {
             self.apply_background_efficiency();
+        }
+        if found.security_off != self.saved.security_off {
+            self.settings.security_off = found.security_off;
+            self.saved.security_off = found.security_off;
+            self.security_switch(cx);
         }
         if found.alerts != self.saved.alerts {
             self.settings.alerts = found.alerts.clone();

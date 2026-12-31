@@ -292,6 +292,10 @@ impl Main {
                 self.go_to_alert(target, window, cx);
             }
             Some(Notified::Ai) => self.pump_ai(window, cx),
+            Some(Notified::Security) => {
+                self.security.open = true;
+                cx.notify();
+            }
             _ => {}
         }
     }

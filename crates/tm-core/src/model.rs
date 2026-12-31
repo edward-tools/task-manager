@@ -494,6 +494,7 @@ pub struct AcceleratorSample {
     pub dedicated_total: Reading<u64>,
     pub shared_used: Reading<u64>,
     pub shared_total: Reading<u64>,
+    /// `asleep` 時是休眠前最後一次查到的（沒查到過就沒有）。
     pub temperature_c: Reading<f32>,
     /// 獨立顯示卡休眠中：沒有去查溫度。
     pub asleep: bool,
