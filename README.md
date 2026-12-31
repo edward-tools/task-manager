@@ -16,6 +16,7 @@
 
 - **連線與連接埠**：哪個程式開著哪個埠、連到哪裡。
 - **30 天紀錄**：內建的圖只看得到最近 60 秒，這裡可以往回看 30 天；在圖上點某一刻，看當時誰用最多 CPU、記憶體、磁碟、網路或 GPU，可以匯出（磁碟、網路與 GPU 的排行從 1.1.1 才開始記）；睡眠的時段有底色；滑鼠移到空白的地方，會說明是關機還是程式沒開，判斷不出來就寫「沒有紀錄」。
+- **事件時間軸**：歷史圖上標出當機、磁碟、顯示卡、記憶體、程式、服務事件和 AI 動作，點一下看當時誰最忙（只讀 Windows 事件記錄，不需要系統管理員；同一時間發生不代表誰造成誰）。
 - **磁碟剩餘空間與溫度**、**CPU 瓦數、限速與每顆核心的速度**：不裝驅動程式，讀不到就顯示「—」。
 - **誰占用檔案**：檔案刪不掉時，看是哪個程式開著。
 - **誰讓電腦不能睡眠**：列出是哪個程式或驅動程式、理由是什麼。
@@ -42,6 +43,7 @@
 
 - 「電腦好慢，誰在吃 CPU？」「記憶體被誰用掉？」
 - 「昨天下午三點電腦在忙什麼？」
+- 「昨天晚上電腦怎麼了？」
 - 「8080 被誰占用？」「這個檔案為什麼刪不掉？」
 - 「開機會自動啟動哪些程式？把某某關掉。」
 - 「把那個程式結束掉」「重新啟動某某服務」
@@ -55,6 +57,7 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 | `processes`、`process` | 列出程式（照 CPU、記憶體等排序、用名稱找）；看一個程式的詳細資料；你正在看或釘住它的曲線時，也附上曲線 |
 | `performance` | CPU、記憶體、磁碟、網路、GPU、NPU 現在的狀態 |
 | `history` | 過去 30 天的用量、當時最忙的程式與那段時間的提醒 |
+| `events` | 事件時間軸：當機、磁碟、程式、服務等 Windows 事件與 AI 動作 |
 | `ports` | 哪個程式開著哪個連接埠、連到哪裡 |
 | `who_locks` | 哪些程式正開著某個檔案 |
 | `services`、`startup` | 服務清單；開機啟動項目 |
@@ -70,7 +73,7 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 
 | 開關 | 包含 | 關掉之後 |
 |---|---|---|
-| 看電腦狀況 | 查程式、效能、紀錄、連接埠、服務、啟動項目 | 不能單獨關 |
+| 看電腦狀況 | 查程式、效能、紀錄、事件、連接埠、服務、啟動項目 | 不能單獨關 |
 | 結束程式、改優先順序 | `end_process`、`set_priority` | AI 只能看 |
 | 控制服務 | `service_control` | AI 只能看 |
 | 改啟動項目 | `startup_set` | AI 只能看 |
@@ -85,7 +88,7 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 
 做不到的：讀別的程式的記憶體、建立傾印檔、幫你開啟程式、改其他 Windows 設定。
 
-查到的資料會交給你接的 AI 工具，用雲端模型的話，可能會送到它的服務。裡面有程式名稱、路徑、命令列、視窗標題、Windows 使用者名稱與連線位址。命令列裡看得出是密碼或金鑰的值會遮成 `***`，但不保證全部認得出來。
+查到的資料會交給你接的 AI 工具，用雲端模型的話，可能會送到它的服務。裡面有程式名稱、路徑、命令列、視窗標題、Windows 使用者名稱、連線位址與 Windows 事件原文（事件原文不遮）。命令列裡看得出是密碼或金鑰的值會遮成 `***`，但不保證全部認得出來。
 
 ### 範例
 
@@ -167,20 +170,20 @@ claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-a
 
 ## 怎麼驗證安裝檔
 
-從 1.1.3 起，發佈頁上的 `.msi` 與 `-portable.zip` 是 GitHub 的機器從這裡的原始碼編譯的，並附有「來源證明」。裝好 [GitHub CLI](https://cli.github.com/)、用 `gh auth login` 登入後，在下載的資料夾開 PowerShell（把 `1.1.3` 換成你下載的版本）：
+從 1.1.3 起，發佈頁上的 `.msi` 與 `-portable.zip` 是 GitHub 的機器從這裡的原始碼編譯的，並附有「來源證明」。裝好 [GitHub CLI](https://cli.github.com/)、用 `gh auth login` 登入後，在下載的資料夾開 PowerShell（把 `1.2.0` 換成你下載的版本）：
 
 ```powershell
-gh attestation verify .\task-manager-tm-1.1.5-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.1.5 --deny-self-hosted-runners
+gh attestation verify .\task-manager-tm-1.2.0-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.2.0 --deny-self-hosted-runners
 ```
 
-顯示驗證成功，代表這個檔案是這個專案的發佈流程從標籤 `v1.1.5` 的原始碼編出來的，之後沒有被改過。失敗就不要安裝。
+顯示驗證成功，代表這個檔案是這個專案的發佈流程從標籤 `v1.2.0` 的原始碼編出來的，之後沒有被改過。失敗就不要安裝。
 
 它證明的是「檔案從哪裡來」，不代表程式沒有問題，也不是 Windows 的數位簽章，所以安裝時仍可能顯示「已保護您的電腦」。
 
 不想裝 GitHub CLI，可以只核對 SHA-256（跟同一頁的 `SHA256SUMS.txt` 比對，只能確認下載過程沒有壞掉，不能證明檔案從哪裡來）：
 
 ```powershell
-Get-FileHash .\task-manager-tm-1.1.5-x64.msi
+Get-FileHash .\task-manager-tm-1.2.0-x64.msi
 ```
 
 ## 自己編譯

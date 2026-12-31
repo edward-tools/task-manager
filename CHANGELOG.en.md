@@ -2,6 +2,22 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.2.0 (2026-12-31)
+
+**New**
+
+- **Event timeline**: the 30-minute, 24-hour, 7-day and 30-day graphs on the Performance page now mark crash, disk, graphics, memory, program and service events and AI actions. The "What happened in this period" list below lets you click a line to jump to that moment and see the busiest programs. It only reads the Windows event logs, needs no administrator rights and does not read the Security log. Happening at the same time does not mean one caused the other.
+- **AI tool `events`**: AI can read the same timeline, so you can ask "what happened to my PC last night?"
+
+**Fixed**
+
+- Program crashes in "How was this started", and "Recent stops and crashes" on the Services page, were empty on some versions of Windows. They now appear.
+
+**Upgrading**
+
+- Settings stay as they are. If the AI connection is on, AI tools get `events` after they reconnect, and it lets them see the text of Windows events.
+- If you copied the skill file, copy the new `agent\en\SKILL.md` (Chinese: `agent\SKILL.md`) over it.
+
 ## 1.1.5 (2026-12-31)
 
 The fixes in this version come from an external security review. **Reported by Edward.dw.Hsieh**. Thank you.

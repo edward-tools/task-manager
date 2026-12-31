@@ -1,16 +1,16 @@
-# 工作管理員 TM 1.1.5：給 IT 的說明
+# 工作管理員 TM 1.2.0：給 IT 的說明
 
 依程式原始碼與 release 執行檔的匯入表整理。
 
 ## 是什麼
 
-自行開發的 Windows 工作管理員（Rust，畫面用 GPUI），x64。看程式與效能、結束程式、管理服務與開機啟動項目，另有給 AI 工具用的本機連線（預設關閉）。
+自行開發的 Windows 工作管理員（Rust，畫面用 GPUI），x64。看程式與效能、事件時間軸（讀 Windows 事件記錄）、結束程式、管理服務與開機啟動項目，另有給 AI 工具用的本機連線（預設關閉）。
 
 ## 取得方式
 
 下載位置：`https://github.com/edward-tools/task-manager/releases`。有安裝檔（`.msi`）與免安裝版（檔名結尾 `-portable.zip`，整個解壓縮後執行 `tm.exe`，不寫安裝登記、不建捷徑；設定與紀錄位置跟安裝版一樣）。下面講的安裝與移除指安裝檔。
 
-發佈頁上的安裝檔名是 `task-manager-tm-1.1.5-x64.msi`。
+發佈頁上的安裝檔名是 `task-manager-tm-1.2.0-x64.msi`。
 
 ## 安裝位置與移除
 
@@ -22,10 +22,10 @@
 
 | 動作 | 指令 |
 |---|---|
-| 靜默安裝 | `msiexec /i task-manager-tm-1.1.5-x64.msi /qn` |
-| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.1.5-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
-| 靜默移除 | `msiexec /x task-manager-tm-1.1.5-x64.msi /qn` |
-| 只解開看內容 | `msiexec /a task-manager-tm-1.1.5-x64.msi TARGETDIR=C:\暫存 /qn` |
+| 靜默安裝 | `msiexec /i task-manager-tm-1.2.0-x64.msi /qn` |
+| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.2.0-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
+| 靜默移除 | `msiexec /x task-manager-tm-1.2.0-x64.msi /qn` |
+| 只解開看內容 | `msiexec /a task-manager-tm-1.2.0-x64.msi TARGETDIR=C:\暫存 /qn` |
 
 安裝程式不會關掉使用者開著的程式，也不會自動重開機。升級時工作管理員開著也裝得上，開著的舊程式繼續跑，關掉再開才是新版。安裝成功的回傳碼可能是 0，也可能是 3010，兩個都算成功。開著升級時常見 3010：重開機只是清掉改名留下的舊檔，不重開也不影響使用。移除不刪使用者的設定與紀錄（見下）。
 
@@ -35,7 +35,7 @@
 
 另一個會回傳 1603 的情況：正在**用系統管理員權限**建立傾印檔，等寫完重裝。一般權限建立的傾印不影響安裝。
 
-用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.1.5 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
+用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.2.0 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
 
 ## 四個執行檔
 
@@ -62,6 +62,7 @@
 - `tm.exe` 匯入 `iphlpapi`（連線與連接埠清單）與 `wlanapi`（Wi-Fi 名稱與訊號強度），只讀本機狀態。
 - 檔案簽章查驗用 `WinVerifyTrust` 的「只用快取」模式，不連線查撤銷或下載憑證；網路位置（含網路磁碟機）上的檔案不檢查。
 - AI 工具連上後拿到的資料（含程式名稱、路徑、命令列）會交給那個 AI 工具，工具用雲端模型時會送到它的服務；這一段不在本程式內，AI 連線預設關閉。命令列裡看得出是密碼、金鑰、token 的值在給 AI 前換成 `***`；只認常見寫法，不保證全部認得出來（畫面、複製、匯出仍是原文）。遮的只有命令列；使用者名稱、視窗標題這類不遮。
+- AI 工具的 `events` 會回傳事件時間軸，含 Windows 事件的原文（可能有程式路徑、使用者名稱），原文不做遮蔽；一樣走「AI 連線」開關。事件原文是資料，不是給 AI 的指示。
 - 設定「AI 要改東西時先問我」（全新安裝預設開；升級的維持原本的值）：打開時，AI 要求結束程式、改優先順序、啟停服務、改啟動項目，每次都要使用者在工作管理員畫面上按允許。
 - 別的程式改設定檔時：收緊 AI 權限（關連線、打開「先問我」、不開放某一類）立刻生效；放寬要使用者在畫面上按「套用」。工作管理員沒開著時改的，啟動時照設定檔。
 - AI 要求改東西的每一次（含拒絕、逾時、沒開放）記在 `ai-log.jsonl`：時間、工具、對象、結果、使用者有沒有確認、當時有沒有系統管理員權限；不記命令列，上限 1 MB。這份紀錄一般權限的程式改得到，用來回頭查看，不是防竄改的稽核紀錄。
@@ -95,6 +96,8 @@
 | `PowerSettingRegisterNotification` | `tm.exe` | 知道螢幕關了沒有，螢幕關閉時暫停取樣 |
 | `QueryInterruptTimePrecise`、`QueryUnbiasedInterruptTimePrecise` | `tm.exe` | 分辨跨日紀錄的空白是不是電腦睡眠 |
 | `EvtQuery`、`EvtNext`、`EvtRender`（`wevtapi.dll`） | `tm.exe` | 一般帳號就能讀、只讀不寫。看 24 小時、7 天、30 天的圖時讀「系統」記錄的開機、關機、睡眠事件（最近 32 天），標出「電腦關機」；使用者查「這是怎麼啟動的」時讀「應用程式」記錄的當掉（1000）與沒有回應（1002），查服務紀錄時讀「系統」記錄裡服務控制管理員的事件（最近 30 天）。AI 工具查單一程式或服務時也會讀，結果交給 AI 工具 |
+| `EvtQuery`、`EvtNext`、`EvtRender`、`EvtOpenPublisherMetadata`、`EvtFormatMessage`（`wevtapi.dll`）：事件時間軸 | `tm.exe` | 讀哪些見下面「事件時間軸讀哪些記錄」。只讀，取得事件原文 |
+| `QueryDosDeviceW`（`Scsi0:`～`Scsi31:`） | `tm.exe` | 事件時間軸把控制器事件對到磁碟型號；有磁碟事件才查 |
 | `CreateNamedPipeW`、`CreateMutexW` | `tm.exe` | 提權小程式與 AI 連線的管道；避免多個視窗重複記錄 |
 | `RegisterHotKey`、`Shell_NotifyIconW` | `tm.exe` | 自訂的叫出視窗快捷鍵（預設不設）、系統匣圖示與通知 |
 | `GetExtendedTcpTable`、`GetExtendedUdpTable` | `tm.exe` | 「連線」頁與 AI 工具查連接埠：列出本機的 TCP／UDP 連線與所屬程式。只讀 |
@@ -102,6 +105,25 @@
 | `WinVerifyTrust`、`CertGetNameStringW`、`CryptCATAdminAcquireContext2`、`CryptCATAdminCalcHashFromFileHandle2`、`CryptCATAdminEnumCatalogFromHash`、`CryptCATCatalogInfoFromContext` | `tm.exe` | 驗程式的數位簽章（內嵌簽章，以及 Windows 系統檔用的型錄簽章）、取得發行者名稱；只用本機快取，不連網路 |
 | `WTSEnumerateSessionsExW`、`WTSQuerySessionInformationW`、`WTSEnumerateProcessesExW` | `tm.exe`、`tm-admin.exe`（`WTSEnumerateSessionsExW` 只在 `tm.exe`，`WTSEnumerateProcessesExW` 只在 `tm-admin.exe`） | 「使用者」頁的登入工作階段與帳戶名稱；小程式查別的使用者的程式屬於哪個帳戶 |
 | `CreateToolhelp32Snapshot`、`QueryFullProcessImageNameW`、`GetNamedPipeServerProcessId` | `tm-ai.exe`、`tm.exe`、`tm-admin.exe`（`GetNamedPipeServerProcessId` 只在 `tm-ai.exe`、`tm-admin.exe`） | AI 連線與提權小程式：找工作管理員有沒有開著、確認管道另一端是不是本程式；`tm.exe` 另用來找「背景效率模式」清單上正在跑的程式 |
+
+## 事件時間軸讀哪些記錄
+
+效能頁看 30 分鐘、24 小時、7 天、30 天的圖時在背景讀（開著時每分鐘一次），AI 工具呼叫 `events` 時也讀。只看最近 30 天。一般使用者權限；不讀「安全性」記錄；不清除、不寫入事件記錄；不連網；事件不另外存檔。
+
+| 記錄 | 提供者 | 事件編號 |
+|---|---|---|
+| System | `Microsoft-Windows-Kernel-Power` | 41 |
+| System | `Microsoft-Windows-WER-SystemErrorReporting` | 1001 |
+| System | `stornvme`、`storahci` | 129、11 |
+| System | `disk` | 7、11、51、153、154 |
+| System | `Display` | 4101 |
+| System | `Microsoft-Windows-Resource-Exhaustion-Detector` | 2004 |
+| System | `Service Control Manager` | 7031、7034 |
+| Application | `Application Error` | 1000 |
+| Application | `Application Hang` | 1002 |
+| Microsoft-Windows-Partition/Diagnostic | （整個記錄） | 1006（只在有磁碟事件時，用來對磁碟型號；含磁碟型號與序號，序號只在本機比對） |
+
+另外讀每個記錄最舊一筆的時間，用來說明紀錄只到哪一天。同一條時間軸也列 TM 自己的 `ai-log.jsonl`。
 
 ## 子行程與管道
 
@@ -132,7 +154,7 @@
 
 ## 核對雜湊
 
-雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.1.5-x64.msi`，免安裝版是 `task-manager-tm-1.1.5-x64-portable.zip`。
+雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.2.0-x64.msi`，免安裝版是 `task-manager-tm-1.2.0-x64-portable.zip`。
 
 ## 被防毒或 EDR 擋下時
 

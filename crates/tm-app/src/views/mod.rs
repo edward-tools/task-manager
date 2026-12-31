@@ -8,6 +8,7 @@ mod chrome;
 mod columns;
 mod curveview;
 mod dialogs;
+mod events;
 mod language;
 mod lists;
 mod longview;
@@ -325,6 +326,7 @@ pub struct Main {
     /// 跨日歷史與「AI 連線」。
     pub companion: crate::companion::Companion,
     /// 跨日紀錄放哪（沒有設定資料夾就是 `None`）。
+    events: events::EventState,
     history_dir: Option<PathBuf>,
     /// 程式資料夾（手冊、AI 工具放在這裡）。
     pub program_dir: PathBuf,
@@ -590,6 +592,7 @@ impl Main {
 
         let mut main = Self {
             companion,
+            events: Default::default(),
             history_dir,
             program_dir: std::env::current_exe()
                 .ok()
@@ -893,6 +896,7 @@ impl Main {
         }
         if self.visible && self.page == Page::Performance {
             self.load_long(false, cx);
+            self.load_events(cx);
         }
         self.sync_shell(cx);
         self.notify_mini(cx);
@@ -1128,6 +1132,7 @@ impl Main {
         self.end_capture(cx);
         if page == Page::Performance {
             self.load_long(false, cx);
+            self.load_events(cx);
         }
         self.focus_page(window, cx);
     }

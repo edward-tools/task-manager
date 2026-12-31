@@ -503,6 +503,10 @@ impl Actions for WinActions {
         self.0.elevated || self.0.admin.active()
     }
 
+    fn event_log(&self, ai_log: Option<&std::path::Path>, now_ms: u64) -> tm_core::events::Events {
+        crate::events::read(ai_log, now_ms)
+    }
+
     fn release_helper(&self) {
         // 小程式正在做別的事時要等它做完：不在畫面那條執行緒等。
         let inner = self.0.clone();

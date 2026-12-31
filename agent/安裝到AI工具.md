@@ -103,6 +103,7 @@ agy mcp add tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-ai.exe" mcp
 | `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>]` |
 | `performance` | `tm-ai performance` |
 | `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>]` |
+| `events` | `tm-ai events [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>]` |
 | `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>]` |
 | `who_locks` | `tm-ai who-locks --path <path>` |
 | `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>]` |

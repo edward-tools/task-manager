@@ -1,16 +1,16 @@
-# Task Manager TM 1.1.5: notes for IT
+# Task Manager TM 1.2.0: notes for IT
 
 Compiled from the program's source code and the import tables of the release executables.
 
 ## What it is
 
-A task manager for Windows, developed independently (Rust, UI built with GPUI), x64. It shows processes and performance, ends processes, manages services and startup apps, and has a local connection for AI tools (off by default).
+A task manager for Windows, developed independently (Rust, UI built with GPUI), x64. It shows processes and performance and an event timeline (read from the Windows event logs), ends processes, manages services and startup apps, and has a local connection for AI tools (off by default).
 
 ## How to get it
 
 Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
 
-The installer on the release page is named `task-manager-tm-1.1.5-x64.msi`.
+The installer on the release page is named `task-manager-tm-1.2.0-x64.msi`.
 
 ## Install location and uninstall
 
@@ -22,10 +22,10 @@ The installer on the release page is named `task-manager-tm-1.1.5-x64.msi`.
 
 | Action | Command |
 |---|---|
-| Silent install | `msiexec /i task-manager-tm-1.1.5-x64.msi /qn` |
-| Silent install with a set language | `msiexec /i task-manager-tm-1.1.5-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
-| Silent uninstall | `msiexec /x task-manager-tm-1.1.5-x64.msi /qn` |
-| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.1.5-x64.msi TARGETDIR=C:\Temp /qn` |
+| Silent install | `msiexec /i task-manager-tm-1.2.0-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.2.0-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.2.0-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.2.0-x64.msi TARGETDIR=C:\Temp /qn` |
 
 The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
 
@@ -35,7 +35,7 @@ After upgrading from 1.1.0, if a 1.1.0 window is still open, the new version sho
 
 Another case that returns 1603: a memory dump is being created **with administrator rights**. Wait for it to finish and install again. A dump created with standard rights does not affect installation.
 
-Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.1.5 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
+Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.2.0 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
 
 ## The four executables
 
@@ -62,6 +62,7 @@ Self-imposed restrictions of `tm-admin.exe`: at startup it records the contents 
 - `tm.exe` imports `iphlpapi` (list of connections and ports) and `wlanapi` (Wi-Fi name and signal strength). Both only read local state.
 - File signature verification uses `WinVerifyTrust` in cache-only mode. It does not go online to check revocation or download certificates. Files on network locations (including mapped network drives) are not checked.
 - Data that a connected AI tool receives (including process names, paths and command lines) is handed to that tool. If the tool uses a cloud model, the data is sent to its service. That part is outside this program, and the AI connection is off by default. Values in command lines that look like passwords, keys or tokens are replaced with `***` before they are given to the AI. Only common formats are recognized, so detection is not guaranteed (the on-screen view, copy and export still show the original text). Only command lines are masked; items such as user names and window titles are not.
+- The AI tool `events` returns the event timeline, including the original text of Windows events (which may contain program paths and user names). That text is not masked. It is covered by the same AI connection switch. Event text is data, not instructions to the AI.
 - The setting "Ask me before AI changes anything" (on by default for new installs; upgrades keep their previous value): when on, every AI request to end a process, change priority, start or stop a service, or change a startup app requires the user to click Allow in the Task Manager TM window.
 - When another program edits the settings file, tightening AI permissions (turning the connection off, turning "Ask me first" on, disallowing a kind of action) takes effect at once; loosening requires the user to choose "Apply" on screen. Changes made while Task Manager TM is closed are read at startup as they are.
 - Every AI request to change something (including declined, timed out and not allowed) is recorded in `ai-log.jsonl`: time, tool, target, result, whether the user confirmed, whether administrator rights were held. No command lines; up to 1 MB. Programs running as the user can edit this file: it is for looking back, not a tamper-proof audit log.
@@ -95,6 +96,8 @@ The import tables were read from the release build with `dumpbin /imports`. The 
 | `PowerSettingRegisterNotification` | `tm.exe` | Detects when the display is off, and pauses sampling while it is |
 | `QueryInterruptTimePrecise`, `QueryUnbiasedInterruptTimePrecise` | `tm.exe` | Tells whether a gap in the multi-day history is due to the computer sleeping |
 | `EvtQuery`, `EvtNext`, `EvtRender` (`wevtapi.dll`) | `tm.exe` | Readable by a standard account; read-only. When viewing the 24-hour, 7-day and 30-day graphs, reads power-on, shutdown and sleep events from the System log (last 32 days) to mark "PC off". When the user checks "How was this started", reads crash (1000) and not-responding (1002) events from the Application log; when checking a service's history, reads Service Control Manager events from the System log (last 30 days). AI tools querying a single process or service also trigger these reads, and the results are given to the AI tool |
+| `EvtQuery`, `EvtNext`, `EvtRender`, `EvtOpenPublisherMetadata`, `EvtFormatMessage` (`wevtapi.dll`): event timeline | `tm.exe` | See "Event logs read by the event timeline" below. Read-only; gets the original event text |
+| `QueryDosDeviceW` (`Scsi0:` to `Scsi31:`) | `tm.exe` | The event timeline matches controller events to a disk model; only when there are disk events |
 | `CreateNamedPipeW`, `CreateMutexW` | `tm.exe` | Pipes for the elevation helper and the AI connection; prevents multiple windows from recording the same data twice |
 | `RegisterHotKey`, `Shell_NotifyIconW` | `tm.exe` | Custom hotkey to bring up the window (none set by default), tray icon and notifications |
 | `GetExtendedTcpTable`, `GetExtendedUdpTable` | `tm.exe` | The Connections page and port queries by AI tools: lists local TCP/UDP connections and the owning processes. Read-only |
@@ -102,6 +105,25 @@ The import tables were read from the release build with `dumpbin /imports`. The 
 | `WinVerifyTrust`, `CertGetNameStringW`, `CryptCATAdminAcquireContext2`, `CryptCATAdminCalcHashFromFileHandle2`, `CryptCATAdminEnumCatalogFromHash`, `CryptCATCatalogInfoFromContext` | `tm.exe` | Verify digital signatures of programs (embedded signatures, and catalog signatures used for Windows system files) and get the publisher name; local cache only, no network access |
 | `WTSEnumerateSessionsExW`, `WTSQuerySessionInformationW`, `WTSEnumerateProcessesExW` | `tm.exe`, `tm-admin.exe` (`WTSEnumerateSessionsExW` only in `tm.exe`, `WTSEnumerateProcessesExW` only in `tm-admin.exe`) | Sign-in sessions and account names on the Users page; the helper finds which account owns other users' processes |
 | `CreateToolhelp32Snapshot`, `QueryFullProcessImageNameW`, `GetNamedPipeServerProcessId` | `tm-ai.exe`, `tm.exe`, `tm-admin.exe` (`GetNamedPipeServerProcessId` only in `tm-ai.exe` and `tm-admin.exe`) | AI connection and elevation helper: find whether Task Manager TM is running and confirm that the other end of a pipe is this program. `tm.exe` also uses them to find running programs on the "Background Efficiency mode" list |
+
+## Event logs read by the event timeline
+
+Read in the background while the 30-minute, 24-hour, 7-day or 30-day graph is shown on the Performance page (once a minute while open), and when an AI tool calls `events`. Only the last 30 days. Standard user rights; the Security log is not read; event logs are never cleared or written; no network; events are not stored separately.
+
+| Log | Provider | Event ID |
+|---|---|---|
+| System | `Microsoft-Windows-Kernel-Power` | 41 |
+| System | `Microsoft-Windows-WER-SystemErrorReporting` | 1001 |
+| System | `stornvme`, `storahci` | 129, 11 |
+| System | `disk` | 7, 11, 51, 153, 154 |
+| System | `Display` | 4101 |
+| System | `Microsoft-Windows-Resource-Exhaustion-Detector` | 2004 |
+| System | `Service Control Manager` | 7031, 7034 |
+| Application | `Application Error` | 1000 |
+| Application | `Application Hang` | 1002 |
+| Microsoft-Windows-Partition/Diagnostic | (the whole log) | 1006 (only when there are disk events, to identify the disk model; includes model and serial number, and the serial number is only compared locally) |
+
+It also reads the time of the oldest entry in each log, to say how far back the records go. The same timeline lists Task Manager's own `ai-log.jsonl`.
 
 ## Child processes and pipes
 
@@ -132,7 +154,7 @@ Starting with 1.1.3, the installer and portable version on the release page are 
 
 ## Verifying hashes
 
-The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.1.5-x64.msi` and the portable version is `task-manager-tm-1.1.5-x64-portable.zip`.
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.2.0-x64.msi` and the portable version is `task-manager-tm-1.2.0-x64-portable.zip`.
 
 ## If antivirus or EDR blocks it
 

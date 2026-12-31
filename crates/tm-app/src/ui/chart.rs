@@ -233,6 +233,45 @@ pub struct ChartSpec {
     pub note: Option<&'static str>,
     /// 圖上的記號（提醒）：（離右邊緣幾秒, 滑鼠停在附近時多說的字）。
     pub events: Vec<(f32, SharedString)>,
+    /// 事件時間軸的記號；擠在一起的同一種合成一個寫數量。
+    pub marks: Vec<Mark>,
+}
+
+/// 一則事件時間軸的記號。
+pub struct Mark {
+    /// 離右邊緣幾秒。
+    pub age: f32,
+    /// AI 動作（紫色圓形）；否則是 Windows 事件（琥珀色方形）。
+    pub ai: bool,
+    pub text: SharedString,
+}
+
+/// 記號中心至少隔這麼遠（三位數的記號約 22 寬）。
+const CLUSTER: f32 = 24.;
+
+/// 擠在一起的事件：（中心離左緣幾像素, 各則的字, 新的在前）。
+fn clusters(marks: &[Mark], ai: bool, span: f32, width: f32) -> Vec<(f32, Vec<SharedString>)> {
+    let edge = CLUSTER / 2.;
+    let mut placed: Vec<(f32, &SharedString)> = marks
+        .iter()
+        .filter(|m| m.ai == ai && m.age <= span)
+        // 先收進左右邊界再分群，邊上的兩個記號才不會疊在一起。
+        .map(|m| {
+            let x = width - m.age / span * width;
+            (x.clamp(edge, (width - edge).max(edge)), &m.text)
+        })
+        .collect();
+    // 左到右。
+    placed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // 記號畫在那一群最左邊那一則的位置，兩個記號一定隔得開。
+    let mut found: Vec<(f32, Vec<SharedString>)> = Vec::new();
+    for (x, text) in placed {
+        match found.last_mut() {
+            Some((first, texts)) if x - *first <= CLUSTER => texts.insert(0, text.clone()),
+            _ => found.push((x, vec![text.clone()])),
+        }
+    }
+    found
 }
 
 /// 離指定秒數最近的值。
@@ -346,6 +385,11 @@ fn paint(
     }
 }
 
+/// 事件時間軸兩種來源的顏色（記號、清單的類別字、圖例共用）。
+pub fn mark_color(ai: bool, colors: Palette) -> Hsla {
+    if ai { colors.memory } else { colors.warning }
+}
+
 /// 游標離記號中心多近算停在上面，以及一次最多寫幾則。
 const MARK_REACH: f32 = 4.;
 const MARKS_SHOWN: usize = 5;
@@ -437,6 +481,29 @@ pub fn chart(
                     .child(t!(perf::chart::more_alerts(near.len() - MARKS_SHOWN))),
             );
         }
+        let both = [false, true]
+            .into_iter()
+            .flat_map(|ai| clusters(&spec.marks, ai, spec.span, width));
+        for (index, (x, texts)) in both.enumerate() {
+            if (x - cursor).abs() > CLUSTER / 2. {
+                continue;
+            }
+            for (line, text) in texts.iter().take(MARKS_SHOWN).enumerate() {
+                card = card.child(
+                    div()
+                        .id(("chart-event-text", index * MARKS_SHOWN + line))
+                        .test_support()
+                        .child(text.clone()),
+                );
+            }
+            if texts.len() > MARKS_SHOWN {
+                card = card.child(
+                    div()
+                        .text_color(colors.muted)
+                        .child(t!(events::list::marks(texts.len() - MARKS_SHOWN))),
+                );
+            }
+        }
         // 線在左半邊就把說明放右邊。
         if from_right > width / 2. {
             card.right((px(from_right - t!(perf::width::chart_card))).max(px(6.)))
@@ -444,6 +511,43 @@ pub fn chart(
             card.right(px(from_right + 10.))
         }
     });
+    // 上一次畫出來的寬度；第一次還沒有，下一次重畫就有。
+    // 兩種各排一列，不會互相蓋住。
+    let mut dots = Vec::new();
+    if width > CLUSTER {
+        for (ai, row, name) in [(false, 0., "chart-event"), (true, 16., "chart-ai")] {
+            for (index, (x, texts)) in clusters(&spec.marks, ai, spec.span, width)
+                .into_iter()
+                .enumerate()
+            {
+                let many = texts.len() > 1;
+                let size = if many { 14. } else { 10. };
+                let mark = div()
+                    .id((name, index))
+                    .test_support()
+                    .absolute()
+                    .top(px(row))
+                    .left(px((x - size / 2.).round()))
+                    .h(px(size))
+                    .min_w(px(size))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(mark_color(ai, colors))
+                    // 方形加框，跟提醒的琥珀色直條分開。
+                    .when(ai, |this| this.rounded_full())
+                    .when(!ai, |this| this.border_1().border_color(colors.text))
+                    .when(many, |this| {
+                        this.px(px(2.))
+                            .text_size(px(9.5))
+                            .line_height(px(10.))
+                            .text_color(colors.accent_text)
+                            .child(texts.len().to_string())
+                    });
+                dots.push(mark);
+            }
+        }
+    }
     let bounds_out = area.clone();
     div()
         .id(id)
@@ -456,6 +560,7 @@ pub fn chart(
             )
             .size_full(),
         )
+        .children(dots)
         .when_some(label, |this, label| this.child(label))
 }
 

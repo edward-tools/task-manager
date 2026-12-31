@@ -12,6 +12,41 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 /// 同一個行程裡好幾條執行緒都可能在寫。
 static WRITING: Mutex<()> = Mutex::new(());
 
+/// 一行紀錄。
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct Entry {
+    /// 本地時間（給人看的）。
+    pub time: String,
+    /// Unix 毫秒；1.1.5 記的沒有。
+    #[serde(default)]
+    pub at_ms: Option<u64>,
+    pub tool: String,
+    #[serde(default)]
+    pub target: String,
+    pub result: String,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub confirmation: String,
+}
+
+/// 讀回全部，舊的在前；看不懂的行跳過。
+pub fn read(file: &Path) -> Vec<Entry> {
+    try_read(file).unwrap_or_default()
+}
+
+/// 同 [`read`]，但檔案在卻讀不到時回錯誤（還沒有檔案是空的）。
+pub fn try_read(file: &Path) -> io::Result<Vec<Entry>> {
+    let data = match fs::read(file) {
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Vec::new(),
+        read => read?,
+    };
+    Ok(data
+        .split(|&b| b == b'\n')
+        .filter_map(|line| serde_json::from_slice(line).ok())
+        .collect())
+}
+
 /// 加一行（`line` 不含換行）。
 pub fn append(file: &Path, line: &str) -> io::Result<()> {
     append_capped(file, line, MAX_BYTES)

@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use tm_core::action::{Action, ActionError, Actions, Done, Pending, ServiceOp, warning};
 use tm_core::curves::{Curves, Who};
 use tm_core::daylog::{self, Minute, Program};
+use tm_core::events::{Category as EventKind, Happened};
 use tm_core::history::History;
 use tm_core::i18n::{self, Lang, Localized};
 use tm_core::rate::MAX_GAP_MS;
@@ -422,6 +423,28 @@ fn local_time() -> String {
     )
 }
 
+/// Unix 毫秒的本地日期，寫法跟畫面一樣（月/日）。
+fn short_date(at_ms: u64) -> String {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+
+    let ticks = (at_ms + 11_644_473_600_000) * 10_000;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: 兩個輸出都有效。
+    unsafe {
+        if FileTimeToSystemTime(&file, &mut utc).is_err()
+            || SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_err()
+        {
+            return "?".to_owned();
+        }
+    }
+    format!("{}/{}", local.wMonth, local.wDay)
+}
+
 /// `X:\…`。
 fn on_a_drive(path: &str) -> bool {
     matches!(path.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic())
@@ -674,6 +697,7 @@ impl Service {
         };
         let line = json!({
             "time": local_time(),
+            "at_ms": now_ms(),
             "tool": tool,
             "target": target,
             "result": result,
@@ -842,6 +866,7 @@ impl Service {
             "process" => self.process(&args),
             "performance" => self.performance(),
             "history" => self.history(&args),
+            "events" => self.events(&args),
             "ports" => self.ports(&args),
             "who_locks" => self.who_locks(&args),
             "services" => self.services(&args),
@@ -1219,6 +1244,67 @@ impl Service {
             "npus": perf.npus.iter().map(accelerator).collect::<Vec<_>>(),
             "battery": perf.battery.as_ref().map(Self::battery),
         }))
+    }
+
+    /// 事件時間軸，跟畫面同一份（合併過的列，新的在前）。
+    fn events(&self, args: &Map<String, Value>) -> Reply {
+        let now = now_ms();
+        let to = number(args, "to_unix_ms").unwrap_or(now);
+        let keep = tm_core::events::KEEP_MS / daylog::MINUTE_MS;
+        let minutes = number(args, "minutes").unwrap_or(keep).clamp(1, keep);
+        let from = number(args, "from_unix_ms")
+            .unwrap_or_else(|| to.saturating_sub(minutes * daylog::MINUTE_MS));
+        if from >= to {
+            return Err(fail(Code::BadRequest, t!(ai::reply::bad_range)));
+        }
+        let category = word(args, "category")
+            .and_then(|code| EventKind::ALL.into_iter().find(|c| c.code() == code));
+        let file = lock(&self.log).clone();
+        let events = self.actions.event_log(file.as_deref(), now);
+        let rows = events.rows(from, to, category);
+        let mut out = page("events", &rows, args, 50, 200, |row| {
+            let sources: Vec<Value> = row
+                .sources
+                .iter()
+                .map(|s| json!({"provider": s.provider, "event_id": s.id, "message": s.message}))
+                .collect();
+            let mut item = json!({
+                "first_unix_ms": row.first_ms,
+                "last_unix_ms": row.last_ms,
+                "category": row.what.category().code(),
+                "text": row.what.text(),
+                "count": row.count,
+                "sources": sources,
+            });
+            if let Happened::Ai(action) = &row.what {
+                item["ai"] = json!({
+                    "tool": action.tool,
+                    "target": action.target,
+                    "result": action.result,
+                    "confirmation": action.confirmation,
+                });
+            }
+            item
+        });
+        out.insert("from_unix_ms".into(), from.into());
+        out.insert("to_unix_ms".into(), to.into());
+        // 紀錄只剩一部分或讀不到：空清單不代表沒有問題。
+        let mut notes = events.notes(from, category, short_date);
+        // 要的範圍超過 30 天前：講明沒有查那一段。
+        // 沒夾上限的起點：只給 to、或 minutes 超過 30 天也看得出來。
+        let asked = number(args, "from_unix_ms").unwrap_or_else(|| {
+            let minutes = number(args, "minutes").unwrap_or(keep);
+            to.saturating_sub(minutes.saturating_mul(daylog::MINUTE_MS))
+        });
+        let kept = now.saturating_sub(tm_core::events::KEEP_MS + daylog::MINUTE_MS);
+        if asked < kept {
+            notes.push(t!(events::note::only_30_days).to_owned());
+        }
+        out.insert("complete".into(), notes.is_empty().into());
+        if !notes.is_empty() {
+            out.insert("notes".into(), notes.into());
+        }
+        Ok(Value::Object(out))
     }
 
     fn history(&self, args: &Map<String, Value>) -> Reply {

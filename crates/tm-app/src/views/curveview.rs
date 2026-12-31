@@ -272,6 +272,7 @@ impl Main {
                 shades: Vec::new(),
                 note: None,
                 events: Vec::new(),
+                marks: Vec::new(),
             };
             charts = charts.child(
                 div()

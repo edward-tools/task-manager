@@ -4,5 +4,6 @@ pub mod about;
 pub mod ai;
 pub mod app;
 pub mod core;
+pub mod events;
 pub mod perf;
 pub mod win;

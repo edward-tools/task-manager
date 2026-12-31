@@ -122,9 +122,17 @@ fn main() {
     }
     // 假資料配假動作：按什麼都不會動到這台電腦。
     let (source, actions): (_, Arc<dyn Actions>) = if demo {
+        let actions = FakeActions::new();
+        // 示範的事件；截「沒有事件」「紀錄只剩一部分」的圖用環境變數切。
+        let now = tm_app::views::now_ms();
+        match std::env::var("TM_DEMO_EVENTS").as_deref() {
+            Ok("none") => {}
+            Ok("partial") => actions.set_events(tm_core::events::demo(now, true)),
+            _ => actions.set_events(tm_core::events::demo(now, false)),
+        }
         (
             DataSource::Demo(Box::new(DemoSource::new(procs))),
-            Arc::new(FakeActions::new()),
+            Arc::new(actions),
         )
     } else {
         (

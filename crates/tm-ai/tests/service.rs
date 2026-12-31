@@ -1136,3 +1136,51 @@ fn an_unwritable_log_does_not_stop_the_action() {
     assert_eq!(data(end(&service, 100, "11"))["job"]["status"], "done");
     assert_eq!(fake.performed().len(), 1);
 }
+
+#[test]
+fn events_are_the_same_list_the_screen_shows() {
+    use tm_core::events as timeline;
+
+    let world = world();
+    let fake = Arc::new(FakeActions::new());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let demo = timeline::demo(now, false);
+    let rows = demo.rows(0, u64::MAX, None);
+    fake.set_events(demo);
+    let service = service(&world, fake.clone(), &Events::default());
+
+    let all = data(service.handle(&ask("events", json!({}))));
+    assert_eq!(all["total"], rows.len());
+    assert_eq!(all["complete"], true);
+    for (item, row) in all["events"].as_array().unwrap().iter().zip(&rows) {
+        assert_eq!(item["text"], row.what.text());
+        assert_eq!(item["count"], row.count);
+        assert_eq!(item["last_unix_ms"], row.last_ms);
+        assert_eq!(item["category"], row.what.category().code());
+    }
+    let disk = data(service.handle(&ask("events", json!({"category": "disk", "limit": 1}))));
+    assert_eq!(disk["events"][0]["category"], "disk");
+    assert_eq!(disk["events"][0]["sources"][0]["event_id"], 129);
+    let ai = data(service.handle(&ask("events", json!({"category": "ai"}))));
+    assert!(ai["events"][0]["ai"]["result"].is_string());
+    assert!(ai["events"][0]["ai"]["tool"].is_string());
+    let next = data(service.handle(&ask("events", json!({"limit": 1, "offset": 1}))));
+    assert_eq!(next["events"][0]["text"], rows[1].what.text());
+
+    let older = data(service.handle(&ask("events", json!({"minutes": 100_000}))));
+    assert_eq!(older["complete"], false);
+    assert!(!older["notes"].as_array().unwrap().is_empty());
+    let month = data(service.handle(&ask("events", json!({"minutes": 43_200}))));
+    assert_eq!(month["complete"], true);
+    let ten_days_ago = now - 10 * 24 * 60 * 60_000;
+    let past = data(service.handle(&ask("events", json!({"to_unix_ms": ten_days_ago}))));
+    assert_eq!(past["complete"], false);
+
+    fake.set_events(timeline::demo(now, true));
+    let partial = data(service.handle(&ask("events", json!({}))));
+    assert_eq!(partial["complete"], false);
+    assert!(!partial["notes"].as_array().unwrap().is_empty());
+}

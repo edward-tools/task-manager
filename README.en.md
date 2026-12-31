@@ -14,6 +14,7 @@ A task manager for Windows written in Rust (the interface uses [GPUI](https://gi
 
 - **Connections and ports**: which program has which port open, and where it connects.
 - **30 days of history**: the built-in graphs show only the last 60 seconds. Here you can look back 30 days, click a moment to see who used the most CPU, memory, disk, network or GPU then, and export it. Sleep is shaded, and pointing at a gap says whether the PC was off or the program wasn't running.
+- **Event timeline**: the history graphs mark crash, disk, graphics, memory, program and service events and AI actions; click one to see who was busiest then (reads the Windows event logs only, no administrator rights; happening at the same time does not mean one caused the other).
 - **Disk free space and temperature**, **CPU watts, throttling and per-core speed**: no driver is installed; what can't be read shows "—".
 - **Who's using a file**, when you can't delete it.
 - **What's keeping the PC awake**, with the reason.
@@ -35,13 +36,13 @@ The program doesn't connect to the internet by itself: no update check, no telem
 
 `tm-ai.exe` lets AI tools such as Claude Code, Codex and Antigravity look at this PC through the Task Manager TM you are running, and do what you ask. It is off until you turn on the AI connection, and the program has to be open.
 
-For example: "My PC is slow, what's eating the CPU?", "What was the PC doing at 3 p.m. yesterday?", "What is using port 8080?", "Restart the print service."
+For example: "My PC is slow, what's eating the CPU?", "What was the PC doing at 3 p.m. yesterday?", "What happened to my PC last night?", "What is using port 8080?", "Restart the print service."
 
 With the connection on, you decide what AI may do:
 
 | Switch | Covers | When off |
 |---|---|---|
-| See how the computer is doing | processes, performance, history, ports, services, startup items | can't be turned off by itself |
+| See how the computer is doing | processes, performance, history, events, ports, services, startup items | can't be turned off by itself |
 | End programs and change priority | `end_process`, `set_priority` | look only |
 | Control services | `service_control` | look only |
 | Change startup items | `startup_set` | look only |
@@ -56,7 +57,7 @@ Everything is allowed by default.
 
 It can't read other programs' memory, create dump files, start programs for you or change other Windows settings.
 
-Looked-up data goes to the AI tool you connect, and with a cloud model possibly to its service. It includes program names, paths, command lines, window titles, your Windows user name and connection addresses. Values in command lines that look like passwords or keys are replaced with `***`, but not all of them may be recognized. Tool descriptions and messages returned to AI tools follow the display language.
+Looked-up data goes to the AI tool you connect, and with a cloud model possibly to its service. It includes program names, paths, command lines, window titles, your Windows user name, connection addresses and the text of Windows events (event text is not masked). Values in command lines that look like passwords or keys are replaced with `***`, but not all of them may be recognized. Tool descriptions and messages returned to AI tools follow the display language.
 
 Setup for Claude Code, Codex and Antigravity: [agent/install-for-ai-tools.md](agent/install-for-ai-tools.md). For example, in PowerShell:
 
@@ -83,17 +84,17 @@ The [user guide](docs/user-guide.html) opens in a browser; after installing, pre
 Starting with 1.1.3, the `.msi` and `-portable.zip` on the Releases page are built from the source in this repository on GitHub's own machines, and come with a build provenance attestation. Install the [GitHub CLI](https://cli.github.com/), sign in with `gh auth login`, then run this in PowerShell from your download folder (replace `1.1.3` with the version you downloaded):
 
 ```powershell
-gh attestation verify .\task-manager-tm-1.1.5-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.1.5 --deny-self-hosted-runners
+gh attestation verify .\task-manager-tm-1.2.0-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.2.0 --deny-self-hosted-runners
 ```
 
-A successful check means this project's release workflow built that exact file from the source at tag `v1.1.5`, and it has not been changed since. If the check fails, do not install it.
+A successful check means this project's release workflow built that exact file from the source at tag `v1.2.0`, and it has not been changed since. If the check fails, do not install it.
 
 It proves where the file came from. It does not prove the program is free of problems, and it is not a Windows code signature, so Windows may still warn you when you run the installer.
 
 Without the GitHub CLI you can compare the SHA-256 with `SHA256SUMS.txt` on the same page (this only shows that the download is not damaged, not where the file came from):
 
 ```powershell
-Get-FileHash .\task-manager-tm-1.1.5-x64.msi
+Get-FileHash .\task-manager-tm-1.2.0-x64.msi
 ```
 
 ## Build it yourself

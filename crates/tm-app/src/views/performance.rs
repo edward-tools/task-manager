@@ -586,6 +586,11 @@ impl Main {
             } else {
                 self.alert_marks(now, span)
             },
+            marks: if self.perf.logical && self.perf.device == Device::Cpu {
+                Vec::new()
+            } else {
+                self.event_marks(now, span)
+            },
         };
         let down = area.clone();
         let moved = area.clone();
@@ -678,6 +683,7 @@ impl Main {
             shades: Vec::new(),
             note: None,
             events: Vec::new(),
+            marks: Vec::new(),
         };
         let picked = self.perf.device == device;
         // 矮視窗的磁碟卡片用剩餘空間取代小圖，卡片才不會把下面擠出畫面。
@@ -2136,7 +2142,12 @@ impl Main {
                         div()
                             .id("picked-no-data")
                             .test_support()
-                            .child(t!(perf::picked::no_data)),
+                            // 從事件清單點過來的：沒紀錄就是那時 TM 沒開。
+                            .child(
+                                self.event_gap(picked)
+                                    .filter(|_| self.events.jumped == Some(picked))
+                                    .unwrap_or_else(|| t!(perf::picked::no_data)),
+                            ),
                     )
                     .into_any_element(),
             );
@@ -2976,6 +2987,7 @@ impl Main {
             shades: Vec::new(),
             note: None,
             events: Vec::new(),
+            marks: Vec::new(),
         };
         (name, value, spec)
     }
@@ -3097,6 +3109,7 @@ impl Main {
         };
         let picked = self.picked_panel(colors, cx);
         let devices = self.device_list(content, colors, cx);
+        let happened = self.event_list(colors, cx);
         let top = (self.perf.height >= TOP_HEIGHT).then(|| self.top_panel(colors, content, cx));
         div()
             .flex_1()
@@ -3107,6 +3120,7 @@ impl Main {
             .child(
                 div()
                     .id("perf-scroll")
+                    .track_scroll(&self.events.scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -3129,7 +3143,8 @@ impl Main {
                             )
                             .child(panel)
                             // 點住的那一刻放在圖下方。
-                            .children(picked),
+                            .children(picked)
+                            .children(happened),
                     )
                     .children(top)
                     // 規格清單放最後：先看圖和誰在用。

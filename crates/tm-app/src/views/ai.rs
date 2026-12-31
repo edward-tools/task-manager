@@ -704,7 +704,7 @@ impl Main {
         cards
     }
 
-    fn ai_log_file(&self) -> Option<std::path::PathBuf> {
+    pub(super) fn ai_log_file(&self) -> Option<std::path::PathBuf> {
         let settings = self.store.as_ref()?.file();
         Some(settings.with_file_name(tm_core::ailog::FILE_NAME))
     }
@@ -731,6 +731,7 @@ impl Main {
             .ai_log_file()
             .and_then(|file| std::fs::remove_file(file).err())
             .filter(|error| error.kind() != std::io::ErrorKind::NotFound);
+        self.reload_events(cx);
         self.notice = Some(match failed {
             Some(error) => t!(app::ai::log_clear_failed(&error.to_string())).into(),
             None => t!(app::ai::log_cleared).into(),

@@ -11,6 +11,7 @@ pub mod curves;
 pub mod daylog;
 pub mod dump_exit;
 pub mod elevated;
+pub mod events;
 pub mod export;
 pub mod fake;
 pub mod format;

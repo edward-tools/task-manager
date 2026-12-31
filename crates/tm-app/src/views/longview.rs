@@ -67,7 +67,7 @@ fn gib_text(value: f32) -> String {
 impl Main {
     /// 需要的話在背景讀紀錄；畫面不等。
     pub(super) fn load_long(&mut self, force: bool, cx: &mut Context<Self>) {
-        let range = self.perf.range;
+        let range = self.long_range();
         if !range.is_stored() || self.long.loading == Some(range) {
             return;
         }
@@ -150,6 +150,7 @@ impl Main {
         if range.is_stored() {
             self.load_long(true, cx);
         }
+        self.load_events(cx);
         cx.notify();
     }
 
@@ -313,6 +314,7 @@ impl Main {
             shades,
             note: blank_note,
             events: self.alert_marks(now, span),
+            marks: self.event_marks(now, span),
         };
         let down = area.clone();
         let moved = area.clone();

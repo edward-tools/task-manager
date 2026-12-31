@@ -28,6 +28,8 @@ pub struct FakeActions {
     refused: AtomicBool,
     /// 扮提權小程式還在。
     helper: AtomicBool,
+    /// 扮事件記錄。
+    events: Mutex<crate::events::Events>,
 }
 
 impl FakeActions {
@@ -51,6 +53,11 @@ impl FakeActions {
     /// 扮提權小程式在（或不在）。
     pub fn set_helper(&self, active: bool) {
         self.helper.store(active, Ordering::SeqCst);
+    }
+
+    /// 之後讀事件記錄會拿到這些。
+    pub fn set_events(&self, events: crate::events::Events) {
+        *self.events.lock().unwrap_or_else(PoisonError::into_inner) = events;
     }
 
     /// 收到過的動作。
@@ -88,6 +95,13 @@ impl FakeActions {
 }
 
 impl Actions for FakeActions {
+    fn event_log(&self, _ai_log: Option<&std::path::Path>, _now_ms: u64) -> crate::events::Events {
+        self.events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     fn helper_active(&self) -> bool {
         self.helper.load(Ordering::SeqCst)
     }

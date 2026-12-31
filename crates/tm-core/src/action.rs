@@ -467,6 +467,10 @@ pub trait Actions: Send + Sync {
     /// TM 要結束了：背景效率模式自己開過的全部還原。
     fn release_efficient(&self) {}
     fn elevated_status(&self) -> ElevatedStatus;
+    /// 事件時間軸要的資料（`now_ms` 往前 30 天）。會讀檔與事件記錄，要在背景叫。
+    fn event_log(&self, _ai_log: Option<&std::path::Path>, _now_ms: u64) -> crate::events::Events {
+        crate::events::Events::default()
+    }
     /// 提權小程式還在：需要系統管理員權限的事不會再跳 Windows 的確認視窗。
     fn helper_active(&self) -> bool {
         false

@@ -14,6 +14,7 @@ mod cpu_history;
 mod device_sample;
 mod disk;
 pub mod eco_keeper;
+pub mod events;
 mod files;
 mod gpu;
 mod icons;

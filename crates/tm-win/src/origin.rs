@@ -226,7 +226,7 @@ fn targets(program: &str, path: &str) -> bool {
 }
 
 /// Application Error 1000（當掉）、Application Hang 1002（沒有回應）。
-const CRASHES: PCWSTR = w!(
+pub(crate) const CRASHES: PCWSTR = w!(
     "*[System[((Provider[@Name='Application Error'] and EventID=1000) or \
      (Provider[@Name='Application Hang'] and EventID=1002)) \
      and TimeCreated[timediff(@SystemTime) <= 2592000000]]]"

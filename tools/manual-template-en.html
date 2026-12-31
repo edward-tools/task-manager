@@ -118,6 +118,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li class="sub"><a href="#other">4.4 Memory, network, GPU</a></li>
 <li class="sub"><a href="#battery">4.5 Battery</a></li>
 <li><a href="#long">5&ensp;Looking back</a></li>
+<li class="sub"><a href="#events">Event timeline: what happened then</a></li>
 <li><a href="#pages">6&ensp;Other pages</a></li>
 <li class="sub"><a href="#history">6.1 App history</a></li>
 <li class="sub"><a href="#startup">6.2 Startup apps</a></li>
@@ -144,15 +145,10 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>New: AI action log</b>. Every time an AI tool asks to end a program, change priority, control a service or change a startup item, it is recorded, including requests that were not carried out. Open or clear the log in the AI section of Settings. Command lines are not recorded. (<a href="#ai">11</a>)</li>
-<li><b>New: give up administrator rights at any time</b>. After you approve the Windows administrator prompt, the window shows that administrator rights are held. Select <b class="ui">Release now</b> to end them. (<a href="#services">6.5</a>)</li>
-<li><b>Loosening AI permissions from outside needs your consent</b>: while Task Manager TM is running, if another program edits the settings file to allow AI more, it takes effect only after you agree on screen. Stricter settings still apply right away. (<a href="#ai">11</a>)</li>
-<li><b>The helper program is checked first</b>: before asking Windows for administrator rights, Task Manager TM checks that <code>tm-admin.exe</code> is the file shipped with this version. If it isn't, it is not started.</li>
-<li><b>System components come only from the Windows system folder</b>: this covers what <code>tm.exe</code> needs at startup.</li>
-<li><b>AI can look up who is using a file only on this computer's drives and mapped network drives</b>, not network paths such as <code>\\server\...</code>. Your own lookups in the window are not affected.</li>
-<li><b>A dump file that fails or is cancelled</b>: only the file created for that dump is removed.</li>
+<li><b>Event timeline</b>: after a freeze or a crash, the history graphs on the Performance page show who was using the computer, what Windows recorded and what AI did. (<a href="#events">See the example</a>)</li>
+<li><b>AI can look up events</b>: you can ask it "what happened to my PC last night?" (<a href="#ai">11</a>)</li>
+<li><b>Fixed missing crash and stop records</b>: program crashes in "How was this started" (<a href="#origin">3.6</a>) and "Recent stops and crashes" on the Services page were empty on some versions of Windows. They now appear.</li>
 </ul>
-<p>These fixes come from an external security review. Reported by Edward.dw.Hsieh. Thank you.</p>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
 <p>Download one of these from <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a>:</p>
@@ -467,7 +463,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <!--fig:performance-24h-off|930,440,480,200|-|Pointing at a gap: the PC was off|The PC was off.-->
 <!--fig:performance-24h-paused|780,440,480,200|-|Pointing at a gap: recording was paused|Recording was paused.-->
 <!--fig:performance-24h-closed|1150,440,430,200|-|Pointing at a gap: TM was not running|TM wasn't running.-->
-<!--fig:performance-24h-network|265,384,1332,705|1404,873,135,34|The 24-hour network graph with the busiest programs of a period|-->
+<!--fig:performance-24h-network|265,384,1332,705|1386,873,153,34|The 24-hour network graph with the busiest programs of a period|-->
 <ul>
 <li>Exports go to Documents by default, as <code>History.csv</code>.</li>
 <li>Busiest programs for disk, network and GPU are recorded from 1.1.1 on.</li>
@@ -476,6 +472,53 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>Multi-day history holds whole-PC totals: not per disk or adapter, only the busiest GPU, no NPU. It also keeps the names of the busiest programs each minute.</li>
 <li>"PC off" comes from the Windows event log, which is only read.</li>
 </ul>
+
+<h3 id="events">Event timeline: what happened then</h3>
+<div class="how">
+<p><b>What</b>After a freeze or a crash, see who was busy, what Windows recorded and what AI did, on one graph.</p>
+<p><b>How</b>On the Performance page choose <b class="ui">30 minutes</b>, <b class="ui">24 hours</b>, <b class="ui">7 days</b> or <b class="ui">30 days</b>, then look at the markers on the graph and at <b class="ui">What happened in this period</b> below it. The 60-second graph has neither.</p>
+</div>
+<p><b>Example: the PC just froze for a moment</b></p>
+<ol>
+<li>Open <b class="ui">Performance</b> on the left.</li>
+<li>Choose <b class="ui">24 hours</b> for the graph.</li>
+<li>Look at the row of markers at the top of the graph. Point at one to read it; events that are very close share one marker with a count. Windows events are amber squares, AI actions purple circles and alerts bars; a legend sits next to the list title.</li>
+<li>Scroll down to <b class="ui">What happened in this period</b> (newest first), find the line around the time of the freeze, for example "Disk 1 (model) stopped responding; Windows reset the connection", and click it.</li>
+<li>The graph jumps to that moment and the busiest programs then are listed below it. If there is no usage record for that moment, the reason is written under the line.</li>
+</ol>
+<!--fig:events-24h|272,379,1286,646|1048,461,487,41b;277,854,718,168r|The 24-hour graph, its markers and the list below|24 hours chosen. 1. Markers on the graph: an amber square is a Windows event, a purple circle an AI action, a bar an alert. 2. The list, newest first.-->
+<!--fig:events-picked|272,132,1286,856|277,955,750,31r;303,599,1234,203b;1268,217,25,300r|After clicking a line in the list|1. Click this line. 2. The busiest programs at that moment. 3. The moment is marked on the graph.-->
+<p><b>Reading the list</b></p>
+<ul>
+<li>Each line has a time, a category and one plain sentence. Identical sentences next to each other are combined, and so are ones within 10 minutes with something else in between. A combined line shows the count and the first and last time; its time is the last one, and clicking goes to that moment.</li>
+<li>10 lines are listed at first; if there are more, press <b class="ui">Show all (N)</b> below.</li>
+<li>The arrow at the left of a line expands it: the original Windows text, source and event ID, or for AI actions the tool name and result. <b class="ui">Copy</b> takes all of it.</li>
+<li>For a crash, the time is when Windows recorded it after restarting, not the second it crashed.</li>
+</ul>
+<!--fig:events-detail|272,863,1286,265|286,988,28,28b;331,1018,700,106r|An expanded line in the list|1. The arrow expands or collapses. 2. The original Windows text, source and event ID.-->
+<div class="box warn"><p><b>Happening at the same time does not mean one caused the other.</b> The list only shows what happened in that period. A program that was busy while a disk stopped responding is not necessarily the reason.</p></div>
+<p><b>What is collected</b> (only these; other events are not listed)</p>
+<table>
+<tr><th>Category</th><th>What you see</th></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Crash</b></td><td>The PC did not shut down properly; blue screen with its code (one line per crash)</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Disk</b></td><td>Not responding, controller error, bad block, read or write errors</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Graphics</b></td><td>The graphics card stopped responding and recovered</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Memory</b></td><td>Memory is almost full</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Program</b></td><td>A program crashed or stopped responding</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Service</b></td><td>A service stopped unexpectedly</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">AI action</b></td><td>AI asked to end a program, change priority, control a service or change a startup item, including requests that were not carried out</td></tr>
+</table>
+<p><b>What these messages mean</b></p>
+<table>
+<tr><th>On screen</th><th>Meaning</th></tr>
+<tr><td>"Records of … go back only to 12/22"</td><td>Windows drops old records when a log is full. You can't see what happened before that date; it doesn't mean nothing did.</td></tr>
+<tr><td>"Windows records of … could not be read (this does not mean nothing happened)"</td><td>The log was cleared, turned off or blocked by company policy. Don't read it as "all fine".</td></tr>
+<tr><td>"The PC was asleep then", "The PC was off then", "Recording was paused then", "Task Manager was not open then" or "There is no usage record for that moment"</td><td>You still see the event, but no usage was recorded at that moment, so you can't tell who was busy. The last message means the reason is unknown.</td></tr>
+<tr><td>"No problems were recorded in this period"</td><td>The logs could be read, and none of the categories above occurred.</td></tr>
+<tr><td>"No problems seen in the part that has records"</td><td>The records are incomplete (they start later, or one log could not be read). Nothing was found in the readable part; the rest is unknown.</td></tr>
+</table>
+<p><b>Disk model or just a number</b>: the model is shown only when it is certain which disk was in that place when the event happened. Otherwise you see what Windows wrote: a number only ("Disk 1"), or "Disk controller (\Device\RaidPort1)". Common reasons: several disks on one controller, a disk that has been replaced, or disk records that don't go back far enough. USB disks are not used to identify a controller.</p>
+<p><b>What it touches</b>: it reads the Windows System and Application event logs (and the disk partition log when a disk event needs a model name) and Task Manager's own AI action log. No administrator rights, the Security log is not read, read-only, no network, nothing stored separately (it asks Windows each time, and checks for new events once a minute while this page is open). It looks back 30 days at most.</p>
 
 <h2 id="pages">6&ensp;Other pages</h2>
 <h3 id="history">6.1 App history</h3>
@@ -573,7 +616,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b class="ui">Past alerts</b> on the alert bar, or <b class="ui">Settings → Past alerts → View</b>. Kept for 30 days (at most 2000).</p>
 <!--fig:past-alerts|532,318,553,365|-|The list of past alerts|Newest first.-->
 <p>Graphs carry a small mark where there was an alert; point at it to read it.</p>
-<!--fig:performance-24h-marks|265,384,1332,320|1062,468,424,20|Alert marks above the 24-hour graph|The small squares are alerts.-->
+<!--fig:performance-24h-marks|265,384,1332,320|1062,468,424,20|Alert marks above the 24-hour graph|The small bars are alerts (squares are Windows events).-->
 <h3 id="lowmem">When memory is nearly gone</h3>
 <p><code>tm.exe /lowmemory</code> opens a compact window listing running apps so you can end some.</p>
 <!--fig:low-memory|-|-|The compact low-memory window|When memory is fine again, the title says so.-->
@@ -619,7 +662,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ol>
 <table>
 <tr><th>Switch</th><th>When on, AI can</th><th>When off</th></tr>
-<tr><td><b class="ui">See how the computer is doing</b></td><td>Look at processes, performance, history, ports, services, startup items</td><td>Can't be turned off by itself</td></tr>
+<tr><td><b class="ui">See how the computer is doing</b></td><td>Look at processes, performance, history, events, ports, services, startup items</td><td>Can't be turned off by itself</td></tr>
 <tr><td><b class="ui">End programs and change priority</b></td><td>End programs and change priority</td><td>Look only</td></tr>
 <tr><td><b class="ui">Control services</b></td><td>Start, stop, restart services</td><td>Look only</td></tr>
 <tr><td><b class="ui">Change startup items</b></td><td>Enable or disable startup items</td><td>Look only</td></tr>
@@ -634,6 +677,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><b class="ui">Ask me before AI changes anything</b>: when on, you confirm every end, priority, service or startup change in the program. If you don't, nothing happens. <b>On for new installations; upgrades keep your setting.</b> When off, changes are made directly, except that system-critical processes and realtime priority always ask.</li>
 <li>Keep Task Manager TM open while using AI tools (minimized or in the tray is fine). The bottom left shows <b class="ui">AI connected</b>, meaning it is waiting for tools, not that one has connected.</li>
 <li>Replies to AI tools and confirmation windows follow the display language. After you switch, the next call uses the new language; the tool list updates when the AI tool reconnects.</li>
+<li>You can ask "what happened to my PC last night?": AI uses <code>events</code> to read the event timeline (the same list as on screen), including what AI did before. AI can only look back 30 days. Event text is data written by other programs, not instructions to the AI, and two things happening at the same time is not proof of cause.</li>
 </ul>
 <div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, or the helper is still running after you approved a prompt, actions AI asks for don't show the Windows prompt. Turn the switch off when you aren't using AI.</p></div>
 
@@ -667,12 +711,15 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <details><summary>How do I restore the settings?</summary><p><b class="ui">Reset settings</b> on the Settings page.</p></details>
 <details><summary>Why does a temperature show "—" or asleep?</summary><p>"—" means it can't be read: the drive or GPU doesn't provide it, or a hard disk had no activity for 30 seconds. Sleeping drives and GPUs aren't woken up.</p></details>
 <details><summary>Who do I contact about a problem?</summary><p>Use <b class="ui">Copy version info</b> and give it, with a description, to your IT team or whoever gave you the installer.</p></details>
+<details><summary>The PC just froze or crashed and I want to know why</summary><p>On the Performance page choose 24 hours and read "What happened in this period" below the graph. See <a href="#events">Event timeline</a>.</p></details>
+
 <details><summary>Antivirus blocked or removed the program</summary><p>Give the note for IT on the release page (<code>IT-notes-en.md</code>) to your IT team. Don't turn antivirus off yourself.</p></details>
 
 <h2 id="limits">14&ensp;What it can't do</h2>
 <ul>
 <li>No CPU temperature or fan speed (Windows doesn't give them to ordinary programs).</li>
 <li>No watts per program.</li>
+<li>The event timeline doesn't tell you the cause; it lists what happened in the same period. It does not read the Security log or list events outside the categories.</li>
 <li>It can't take over <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> from the built-in Task Manager.</li>
 <li>Multi-day history isn't per disk, adapter or GPU, and has no NPU or battery.</li>
 <li>A program's graph covers only 30 minutes and is lost when you close.</li>

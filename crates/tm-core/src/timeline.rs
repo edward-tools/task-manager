@@ -387,6 +387,14 @@ impl Timeline {
         })
     }
 
+    /// 這個時刻沒有用量紀錄的原因。那一格點得到紀錄（例如睡眠中醒一下）就不算沒有。
+    pub fn no_usage_at(&self, at_ms: u64) -> Option<Blank> {
+        match self.slot_at(at_ms) {
+            Some((_, Some(_))) => None,
+            _ => self.blank_at(at_ms),
+        }
+    }
+
     /// 這個時刻落在哪一格：（那格開始的時間, 那格的紀錄）。
     pub fn slot_at(&self, at_ms: u64) -> Option<(u64, Option<&Minute>)> {
         if at_ms > self.to_ms {
@@ -620,6 +628,8 @@ mod tests {
             assert!(!known_at(&line, 300), "{range:?}");
             assert_eq!(line.blank_at(NOW - 307 * MINUTE_MS), Some(Blank::Asleep));
             assert!(line.slot_at(NOW - 300 * MINUTE_MS).unwrap().1.is_some());
+            // 格子裡點得到紀錄：不能說沒有用量紀錄。
+            assert_eq!(line.no_usage_at(NOW - 300 * MINUTE_MS), None);
         }
     }
 

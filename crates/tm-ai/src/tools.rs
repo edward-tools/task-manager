@@ -84,9 +84,13 @@ pub const PRIORITIES: &[&str] = &[
     "realtime",
 ];
 pub const SERVICE_OPS: &[&str] = &["start", "stop", "restart"];
+/// 跟 `tm_core::events::Category::code` 同一組。
+pub const EVENT_CATEGORIES: &[&str] = &[
+    "crash", "disk", "display", "memory", "program", "service", "ai",
+];
 pub const SERVICE_STATES: &[&str] = &["running", "stopped"];
 
-pub static TOOLS: [Tool; 13] = [
+pub static TOOLS: [Tool; 14] = [
     Tool {
         name: "processes",
         effect: Effect::Look,
@@ -128,6 +132,23 @@ pub static TOOLS: [Tool; 13] = [
             optional("limit", Type::Integer, || t!(ai::param::limit_points)),
         ],
         description: || t!(ai::tool::history),
+    },
+    Tool {
+        name: "events",
+        effect: Effect::Look,
+        params: &[
+            optional("minutes", Type::Integer, || t!(ai::param::event_minutes)),
+            optional("from_unix_ms", Type::Integer, || {
+                t!(ai::param::from_unix_ms)
+            }),
+            optional("to_unix_ms", Type::Integer, || t!(ai::param::to_unix_ms)),
+            optional("category", Type::Choice(EVENT_CATEGORIES), || {
+                t!(ai::param::category)
+            }),
+            optional("limit", Type::Integer, || t!(ai::param::limit_events)),
+            OFFSET,
+        ],
+        description: || t!(ai::tool::events),
     },
     Tool {
         name: "ports",

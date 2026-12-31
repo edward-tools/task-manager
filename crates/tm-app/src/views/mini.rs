@@ -792,6 +792,7 @@ impl Render for Mini {
                         shades: Vec::new(),
                         note: None,
                         events: Vec::new(),
+                        marks: Vec::new(),
                     };
                     let area = self.area(slot);
                     list = list.child(
