@@ -17,9 +17,11 @@ use tm_ai::server::Server;
 use tm_ai::service::{Config, Event, Service};
 use tm_core::Snapshot;
 use tm_core::action::Actions;
+use tm_core::alert::Record;
 use tm_core::curves::Curves;
 use tm_core::daylog::{self, Recorder};
 use tm_core::history::History;
+use tm_core::i18n::Localized;
 use tm_core::settings::AiAllow;
 
 /// 還沒被畫面拿走的事最多留幾件。
@@ -66,6 +68,8 @@ pub struct Companion {
     pub curves: Arc<Mutex<Curves>>,
     ask_first: bool,
     allow: AiAllow,
+    /// 畫面上的「為什麼慢」那一行與還列著的提醒。
+    screen: (Option<Localized>, Vec<Record>),
 }
 
 impl Companion {
@@ -92,6 +96,7 @@ impl Companion {
             curves: Arc::default(),
             ask_first: false,
             allow: AiAllow::ALL,
+            screen: Default::default(),
         }
     }
 
@@ -143,6 +148,7 @@ impl Companion {
         }
         service.set_ask_first(self.ask_first);
         service.set_allow(self.allow);
+        service.set_screen(self.screen.0.clone(), self.screen.1.clone());
         if let Some(dir) = &self.config_dir {
             let store = tm_core::settings::Store::new(dir);
             service.also_ask_first(move || store.asks_first());
@@ -234,6 +240,14 @@ impl Companion {
         if let Some(server) = &self.server {
             server.service().set_allow(allow);
         }
+    }
+
+    /// AI 的 `overview` 要講的跟畫面一樣。
+    pub fn set_screen(&mut self, slow: Option<Localized>, alerts: Vec<Record>) {
+        if let Some(server) = &self.server {
+            server.service().set_screen(slow.clone(), alerts.clone());
+        }
+        self.screen = (slow, alerts);
     }
 
     pub fn publish(&mut self, snapshot: &Snapshot, history: &History, recording: bool, ai: bool) {

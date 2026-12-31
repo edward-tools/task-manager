@@ -339,6 +339,29 @@ impl Inner {
                 platform.select_in_folder(&self.path_of(target)?)?;
                 Ok(Done::Ok)
             }
+            Action::OpenInFileManager { manager, target } => {
+                let path = self.path_of(target)?;
+                // 找到之後可能被換掉或降版：開之前再核對一次，不合就當沒有。
+                if crate::peer::usable_file_manager([PathBuf::from(&manager)]).is_none() {
+                    return Err(ActionError::failed(|| {
+                        tm_core::t!(app::actions::file_manager_missing).to_owned()
+                    }));
+                }
+                // 系統管理員身分的 TM 不要連 FM 也一起提權：經過檔案總管開。
+                if proc::self_elevated() {
+                    platform.open(&Open {
+                        file: manager,
+                        arguments: crate::peer::file_manager_arguments(&path),
+                        ..Open::default()
+                    })?;
+                } else {
+                    crate::peer::select_in_file_manager(&manager, &path).map_err(|e| {
+                        let why = e.to_string();
+                        ActionError::failed(move || why.clone())
+                    })?;
+                }
+                Ok(Done::Ok)
+            }
             Action::Properties(target) => {
                 platform.properties(&self.path_of(target)?)?;
                 Ok(Done::Ok)
@@ -528,6 +551,18 @@ impl Actions for WinActions {
 
     fn event_log(&self, ai_log: Option<&std::path::Path>, now_ms: u64) -> tm_core::events::Events {
         crate::events::read(ai_log, now_ms)
+    }
+
+    fn recent_events(
+        &self,
+        state: &tm_core::serious::State,
+        now_ms: u64,
+    ) -> tm_core::serious::Recent {
+        crate::events::recent(state, now_ms)
+    }
+
+    fn watch_events(&self) -> Option<Box<dyn tm_core::action::EventWatch>> {
+        crate::events::watch().map(|watch| Box::new(watch) as _)
     }
 
     fn release_helper(&self) {

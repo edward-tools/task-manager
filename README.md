@@ -16,7 +16,10 @@
 
 - **連線與連接埠**：哪個程式開著哪個埠、連到哪裡。
 - **30 天紀錄**：內建的圖只看得到最近 60 秒，這裡可以往回看 30 天；在圖上點某一刻，看當時誰用最多 CPU、記憶體、磁碟、網路或 GPU，可以匯出（磁碟、網路與 GPU 的排行從 1.1.1 才開始記）；睡眠的時段有底色；滑鼠移到空白的地方，會說明是關機還是程式沒開，判斷不出來就寫「沒有紀錄」。
-- **事件時間軸**：歷史圖上標出當機、磁碟、顯示卡、記憶體、程式、服務事件和 AI 動作，點一下看當時誰最忙（資料來自 Windows 事件記錄、AI 動作紀錄與資安提醒，不需要系統管理員；同一時間發生不代表誰造成誰）。
+- **事件時間軸**：歷史圖上標出當機、磁碟、顯示卡、記憶體、硬體、程式、服務、Windows 更新、安裝移除、開關機事件和 AI 動作（含檔案總管 FM 的），點一下看當時誰最忙（資料來自 Windows 事件記錄、AI 動作紀錄與資安提醒，不需要系統管理員；同一時間發生不代表誰造成誰）。
+- **跟檔案總管 FM 互相跳轉**（需要檔案總管 FM 1.6.0 以上）：右鍵「用檔案總管 FM 打開所在資料夾」；FM 遇到檔案被占用時可以跳過來選好那個程式。
+- **嚴重事件提醒**（預設開，可關）：藍屏或不正常關機、磁碟錯誤、硬體錯誤、某個程式一直當掉。
+- **整理剛才發生什麼**、**出事自動存證**：把一段時間的事排成一頁；出事時存下前後有的用量紀錄與最忙的程式。
 - **資安提醒**：看到不尋常的狀況時提一下（系統程式的名稱出現在不該在的位置、防護被關掉、Defender 抓到東西等），寫看到什麼、為什麼值得看。只提醒，不擋；不是防毒，不掃描檔案；可以整個關掉。
 - **磁碟剩餘空間與溫度**、**CPU 瓦數、限速與每顆核心的速度**：不裝驅動程式，讀不到就顯示「—」。
 - **誰占用檔案**：檔案刪不掉時，看是哪個程式開著。
@@ -58,7 +61,9 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 | `processes`、`process` | 列出程式（照 CPU、記憶體等排序、用名稱找）；看一個程式的詳細資料；你正在看或釘住它的曲線時，也附上曲線 |
 | `performance` | CPU、記憶體、磁碟、網路、GPU、NPU 現在的狀態 |
 | `history` | 過去 30 天的用量、當時最忙的程式與那段時間的提醒 |
-| `events` | 事件時間軸：當機、磁碟、程式、服務等 Windows 事件與 AI 動作 |
+| `overview` | 一次看完現況：用量、最忙的程式、近 10 分鐘走勢、高峰、24 小時內最新的事件（最多 15 筆）與安全提醒 |
+| `events` | 事件時間軸：當機、磁碟、程式、服務、更新、安裝移除、開關機等 Windows 事件與 AI 動作；讀出事存證 |
+| `report` | 整理一段時間發生了什麼（不判斷原因） |
 | `security` | 現在「值得看一下」的清單（只能看） |
 | `ports` | 哪個程式開著哪個連接埠、連到哪裡 |
 | `who_locks` | 哪些程式正開著某個檔案 |
@@ -67,7 +72,9 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 | `set_priority` | 改優先順序 |
 | `service_control` | 啟動、停止、重新啟動服務 |
 | `startup_set` | 啟用或停用開機啟動項目（有些市集應用程式改不了，會打開 Windows 的啟動設定讓你自己切換） |
-| `job` | 查動作的結果 |
+| `job` | 查動作的結果（可以等到做完再回） |
+
+另有兩個現成問法（MCP 提示）：「電腦很慢」與「這個刪不掉」；在 Claude Code 打 `/mcp__tm__slow_computer`、`/mcp__tm__cannot_delete`（`tm` 是你加 MCP 時取的名字）。
 
 會改東西的只有 `end_process`、`set_priority`、`service_control`、`startup_set` 四個，其他都只是查看。
 
@@ -75,7 +82,7 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 
 | 開關 | 包含 | 關掉之後 |
 |---|---|---|
-| 看電腦狀況 | 查程式、效能、紀錄、事件、資安提醒、連接埠、服務、啟動項目 | 不能單獨關 |
+| 看電腦狀況 | 查程式、效能、紀錄、事件、出事存證、資安提醒、連接埠、服務、啟動項目 | 不能單獨關 |
 | 結束程式、改優先順序 | `end_process`、`set_priority` | AI 只能看 |
 | 控制服務 | `service_control` | AI 只能看 |
 | 改啟動項目 | `startup_set` | AI 只能看 |
@@ -172,20 +179,20 @@ claude mcp add --scope user tm -- "$env:LOCALAPPDATA\Programs\TaskManagerTm\tm-a
 
 ## 怎麼驗證安裝檔
 
-從 1.1.3 起，發佈頁上的 `.msi` 與 `-portable.zip` 是 GitHub 的機器從這裡的原始碼編譯的，並附有「來源證明」。裝好 [GitHub CLI](https://cli.github.com/)、用 `gh auth login` 登入後，在下載的資料夾開 PowerShell（把 `1.2.2` 換成你下載的版本）：
+從 1.1.3 起，發佈頁上的 `.msi` 與 `-portable.zip` 是 GitHub 的機器從這裡的原始碼編譯的，並附有「來源證明」。裝好 [GitHub CLI](https://cli.github.com/)、用 `gh auth login` 登入後，在下載的資料夾開 PowerShell（把 `1.3.0` 換成你下載的版本）：
 
 ```powershell
-gh attestation verify .\task-manager-tm-1.2.2-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.2.2 --deny-self-hosted-runners
+gh attestation verify .\task-manager-tm-1.3.0-x64.msi --repo edward-tools/task-manager --signer-workflow edward-tools/task-manager/.github/workflows/release.yml --source-ref refs/tags/v1.3.0 --deny-self-hosted-runners
 ```
 
-顯示驗證成功，代表這個檔案是這個專案的發佈流程從標籤 `v1.2.2` 的原始碼編出來的，之後沒有被改過。失敗就不要安裝。
+顯示驗證成功，代表這個檔案是這個專案的發佈流程從標籤 `v1.3.0` 的原始碼編出來的，之後沒有被改過。失敗就不要安裝。
 
 它證明的是「檔案從哪裡來」，不代表程式沒有問題，也不是 Windows 的數位簽章，所以安裝時仍可能顯示「已保護您的電腦」。
 
 不想裝 GitHub CLI，可以只核對 SHA-256（跟同一頁的 `SHA256SUMS.txt` 比對，只能確認下載過程沒有壞掉，不能證明檔案從哪裡來）：
 
 ```powershell
-Get-FileHash .\task-manager-tm-1.2.2-x64.msi
+Get-FileHash .\task-manager-tm-1.3.0-x64.msi
 ```
 
 ## 自己編譯

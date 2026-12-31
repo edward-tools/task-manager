@@ -291,6 +291,18 @@ pub mod actions {
     pub fn open_location() -> &'static str {
         "Open file location"
     }
+    pub fn open_in_file_manager() -> &'static str {
+        "Open folder in File Manager FM"
+    }
+    pub fn failed_file_manager() -> &'static str {
+        "Couldn't open File Manager FM"
+    }
+    pub fn file_manager_missing() -> &'static str {
+        "File Manager FM 1.6.0 or later wasn't found"
+    }
+    pub fn process_gone() -> &'static str {
+        "That program has already exited"
+    }
     pub fn search_online() -> &'static str {
         "Search online"
     }

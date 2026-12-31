@@ -9,12 +9,15 @@ mod columns;
 mod curveview;
 mod dialogs;
 mod events;
+mod guard;
 mod language;
 mod lists;
 mod longview;
 mod low_memory;
 pub mod mini;
+mod peers;
 mod performance;
+mod report;
 mod sampler;
 mod security;
 mod settings;
@@ -169,6 +172,8 @@ pub enum Command {
     FileUsers(String),
     /// 只關掉對話框。
     Close,
+    /// 清掉全部的出事存證（按過確認）。
+    ClearIncidents,
     /// 效能頁左側的小圖開關。
     Graphs,
     HideDevice(Device),
@@ -334,6 +339,12 @@ pub struct Main {
     pub long: longview::LongState,
     /// 系統匣與快捷鍵；測試與沒有真視窗時是 `None`。
     shell: Option<Box<dyn crate::shell::Shell>>,
+    /// 跟 FM 互通。
+    peers: peers::Peers,
+    /// 嚴重事件提醒與出事存證。
+    guard: guard::Guard,
+    /// 蓋在畫面上的整理頁、存證頁。
+    sheet: report::SheetState,
     /// 同一個設定資料夾的視窗裡，圖示與快捷鍵歸我管。
     owns_tray: bool,
     /// 上次告訴系統匣的：（顯示, 打勾, 提示文字）。
@@ -349,6 +360,8 @@ pub struct Main {
     config: Option<String>,
     ai: ai::AiUi,
     alerts: alerts::AlertUi,
+    /// 嚴重事件提醒與出事自動存證。
+    evidence: crate::evidence::Evidence,
     security: security::SecurityState,
     curve_drawn: std::cell::RefCell<Option<curveview::Drawn>>,
     curve_open: Option<curveview::Open>,
@@ -419,6 +432,14 @@ impl Main {
         let mut companion =
             crate::companion::Companion::new(config_dir.as_deref(), is_demo, backend.clone());
         let security_dir = config_dir.clone();
+        // 假資料不看這台電腦的事件，也不存證；截嚴重事件那一行時用環境變數打開，
+        // 讀的是示範的事件。
+        let evidence = crate::evidence::Evidence::new(
+            config_dir
+                .clone()
+                .filter(|_| !is_demo || std::env::var_os("TM_DEMO_SERIOUS").is_some()),
+            backend.clone(),
+        );
         let store = config_dir.map(Store::new);
         let mut notice = None;
         let mut settings = Settings::fresh();
@@ -473,6 +494,7 @@ impl Main {
                 this.save_mini_place();
                 this.companion.resume(now_ms());
                 this.hand_over();
+                this.evidence.finish(now_ms(), &this.history);
                 this.backend.release_efficient();
                 this.saved_for_quit = true;
                 // 圖示要在行程結束前拿掉。
@@ -506,6 +528,9 @@ impl Main {
                     this.end_capture(cx);
                     // 按著 Ctrl 切到別的視窗：放開的那一下收不到。
                     this.set_frozen(false, cx);
+                } else {
+                    this.mark_used();
+                    this.look_for_file_manager(cx);
                 }
                 this.restart_arming(window, cx);
             }),
@@ -606,6 +631,9 @@ impl Main {
                 .unwrap_or_default(),
             long: Default::default(),
             shell: None,
+            peers: Default::default(),
+            guard: guard::Guard::new(security_dir.as_deref(), is_demo, now_ms()),
+            sheet: Default::default(),
             owns_tray: false,
             sent: Default::default(),
             hidden: false,
@@ -616,6 +644,7 @@ impl Main {
             config: None,
             ai: Default::default(),
             alerts: Default::default(),
+            evidence,
             security: security::SecurityState::new(
                 security_probe,
                 security_dir.as_deref(),
@@ -684,11 +713,13 @@ impl Main {
         };
         theme::apply(main.theme(), window, cx);
         main.load_past_alerts();
+        main.refresh_incidents(cx);
         main.sync_ai(cx);
         main.apply_background_efficiency();
         main.refresh_view(cx);
         main.focus_page(window, cx);
         window.set_window_title(t!(app::main::window_title));
+        main.look_for_file_manager(cx);
         if language::context(cx).ask && !main.low_memory {
             main.ask_language(window, cx);
         }
@@ -815,10 +846,13 @@ impl Main {
         self.check_alerts(&snapshot, recording, cx);
         self.security_sample(&snapshot, cx);
         self.judge_slow(&snapshot, cx);
+        self.share_screen_state();
+        let at_ms = snapshot.at_ms;
         if self.frozen {
             self.held = Some(snapshot);
         } else {
             self.show_sample(snapshot, cx);
+            self.finish_select(at_ms, cx);
         }
     }
 
@@ -858,7 +892,9 @@ impl Main {
             self.long.tried = None;
         }
         if let Some(snapshot) = self.held.take().filter(|_| !frozen) {
+            let at_ms = snapshot.at_ms;
             self.show_sample(snapshot, cx);
+            self.finish_select(at_ms, cx);
         }
         if let Some((revision, data)) = self.held_list.take().filter(|_| !frozen)
             && revision == self.list_revision
@@ -1148,6 +1184,10 @@ impl Main {
             self.load_long(false, cx);
             self.load_events(cx);
         }
+        // 背景可能又存了幾份。
+        if matches!(page, Page::Performance | Page::Settings) {
+            self.refresh_incidents(cx);
+        }
         self.focus_page(window, cx);
     }
 
@@ -1432,6 +1472,7 @@ impl Main {
             || pressed.modifiers.control
             || self.menu.is_some()
             || self.dialog.is_some()
+            || self.sheet.open.is_some()
         {
             return;
         }
@@ -1596,6 +1637,10 @@ impl Main {
         }
         if matches!(&self.dialog, Some(d) if matches!(d.command, Command::AiAnswer(_))) {
             self.answer_ai(false);
+        }
+        // 整理頁、存證頁在最底下：上面沒有對話框與選單時才是關它。
+        if self.dialog.is_none() && self.menu.is_none() {
+            self.sheet.open = None;
         }
         let loosen = matches!(&self.dialog, Some(d) if matches!(d.command, Command::AiLoosen));
         self.close_overlay_now(window, cx);
@@ -1913,6 +1958,7 @@ impl Main {
             }
             Command::AiLoosen => self.answer_loosen(true, window, cx),
             Command::Close => {}
+            Command::ClearIncidents => self.clear_incidents(cx),
             Command::Later => {}
         }
     }
@@ -2097,7 +2143,15 @@ impl Render for Main {
                     .child(list)
             })
         };
-        let modal = self.dialog.is_some();
+        // 對話框與選單蓋在整理頁、存證頁上面。
+        let sheet = match overlay {
+            Some(_) => None,
+            None => self
+                .sheet_view(colors, cx)
+                .map(|view| view.id("dialog-backdrop")),
+        };
+        let modal = self.dialog.is_some() || sheet.is_some();
+        let overlay = overlay.or(sheet);
         let overlay = overlay.map(|this| {
             let this = this
                 .key_context(OVERLAY)

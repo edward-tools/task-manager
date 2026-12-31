@@ -2,6 +2,8 @@
 //!
 //! 一格是一段固定長度的時間；那段沒有任何紀錄就是空的（畫面留空白，不補 0、不連線）。
 
+use std::collections::{HashMap, HashSet};
+use std::io;
 use std::path::Path;
 
 use crate::daylog::{self, MINUTE_MS, Minute};
@@ -145,6 +147,67 @@ pub fn live_record(point: &Point) -> Minute {
         slept_ms: point.slept_ms,
         started: point.started,
     }
+}
+
+/// 一段時間的用量：硬碟上每分鐘的紀錄，加上記憶體裡的秒級紀錄。
+#[derive(Debug, Default)]
+pub struct Recorded {
+    /// 舊的在前。
+    pub records: Vec<Minute>,
+    /// 有用到硬碟上的分鐘紀錄。
+    pub stored: bool,
+    /// 紀錄涵蓋到哪裡（不含）。
+    pub end_ms: Option<u64>,
+    /// 讀檔時要告訴使用者的事。
+    pub warning: Option<String>,
+}
+
+/// `folder` 是歷史資料夾。同一分鐘兩邊都有時，用涵蓋得多的那一份（一樣多用秒級的）。
+pub fn recorded(
+    folder: Option<&Path>,
+    live: &History,
+    from_ms: u64,
+    to_ms: u64,
+) -> io::Result<Recorded> {
+    // 每一分鐘秒級紀錄涵蓋多久（看整個記憶體裡的，不受要求的範圍限制）。
+    let mut seconds: HashMap<u64, u64> = HashMap::new();
+    let mut recent: Vec<Minute> = Vec::new();
+    for point in live.points() {
+        *seconds.entry(point.at_ms / MINUTE_MS).or_default() += point.covered_ms;
+        if (from_ms..=to_ms).contains(&point.at_ms) {
+            recent.push(live_record(point));
+        }
+    }
+    let mut warning = None;
+    let mut records = Vec::new();
+    if let Some(folder) = folder {
+        let (found, problem) = daylog::read(folder, from_ms, to_ms)?;
+        warning = problem;
+        records = found
+            .into_iter()
+            .filter(|r| {
+                let live = seconds.get(&(r.at_ms / MINUTE_MS));
+                live.is_none_or(|&live| r.duration_ms() > live)
+            })
+            .collect();
+    }
+    let stored = !records.is_empty();
+    let minutes: HashSet<u64> = records.iter().map(|r| r.at_ms / MINUTE_MS).collect();
+    recent.retain(|r| !minutes.contains(&(r.at_ms / MINUTE_MS)));
+    // 分鐘紀錄的時間是那一分鐘的開頭，結尾要再加一分鐘；秒級的時間就是結尾。
+    let end_ms = records
+        .iter()
+        .map(|r| r.at_ms + MINUTE_MS)
+        .chain(recent.iter().map(|r| r.at_ms + 1))
+        .max();
+    records.extend(recent);
+    records.sort_by_key(|r| r.at_ms);
+    Ok(Recorded {
+        records,
+        stored,
+        end_ms,
+        warning,
+    })
 }
 
 /// 記憶體裡的秒級紀錄併成一分鐘一筆（檔案還沒寫到的最近幾分鐘靠它）。

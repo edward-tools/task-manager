@@ -32,6 +32,18 @@ pub struct FakeActions {
     ai_revoked: std::sync::atomic::AtomicUsize,
     /// 扮事件記錄。
     events: Mutex<crate::events::Events>,
+    /// 扮「有新事件」的通知。
+    arrived: Arc<AtomicBool>,
+    /// 嚴重事件一次讀幾筆（0：全部）。
+    batch: std::sync::atomic::AtomicUsize,
+}
+
+struct FakeWatch(Arc<AtomicBool>);
+
+impl crate::action::EventWatch for FakeWatch {
+    fn take(&self) -> bool {
+        self.0.swap(false, Ordering::SeqCst)
+    }
 }
 
 impl FakeActions {
@@ -61,9 +73,15 @@ impl FakeActions {
         self.helper.store(active, Ordering::SeqCst);
     }
 
+    /// 扮讀事件逾時：嚴重事件一次只讀到這麼多筆。
+    pub fn read_in_batches(&self, batch: usize) {
+        self.batch.store(batch, Ordering::SeqCst);
+    }
+
     /// 之後讀事件記錄會拿到這些。
     pub fn set_events(&self, events: crate::events::Events) {
         *self.events.lock().unwrap_or_else(PoisonError::into_inner) = events;
+        self.arrived.store(true, Ordering::SeqCst);
     }
 
     /// 收到過的動作。
@@ -101,6 +119,41 @@ impl FakeActions {
 }
 
 impl Actions for FakeActions {
+    /// 假的記錄編號就是事件的時刻。
+    fn recent_events(&self, state: &crate::serious::State, _now_ms: u64) -> crate::serious::Recent {
+        let all = self
+            .events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .events
+            .clone();
+        let cursor = state.cursors.system.unwrap_or(state.seen_ms);
+        let mut new: Vec<_> = all.iter().filter(|e| e.at_ms > cursor).cloned().collect();
+        new.sort_by_key(|e| e.at_ms);
+        let batch = self.batch.load(Ordering::SeqCst);
+        let unfinished = batch > 0 && new.len() > batch;
+        if unfinished {
+            new.truncate(batch);
+        }
+        let newest = match new.last() {
+            Some(last) if unfinished => last.at_ms,
+            _ => all.iter().map(|e| e.at_ms).max().unwrap_or(0).max(cursor),
+        };
+        crate::serious::Recent {
+            new,
+            all,
+            unfinished,
+            cursors: crate::serious::Cursors {
+                system: Some(newest),
+                application: Some(newest),
+            },
+        }
+    }
+
+    fn watch_events(&self) -> Option<Box<dyn crate::action::EventWatch>> {
+        Some(Box::new(FakeWatch(self.arrived.clone())))
+    }
+
     fn event_log(&self, _ai_log: Option<&std::path::Path>, _now_ms: u64) -> crate::events::Events {
         self.events
             .lock()

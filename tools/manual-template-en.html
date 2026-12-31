@@ -111,6 +111,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li class="sub"><a href="#signature">3.5 Digital signatures</a></li>
 <li class="sub"><a href="#origin">3.6 How was this started</a></li>
 <li class="sub"><a href="#efficiency">3.7 Background efficiency</a></li>
+<li class="sub"><a href="#fm">3.8 With File Manager FM</a></li>
 <li><a href="#performance">4&ensp;Performance</a></li>
 <li class="sub"><a href="#cards">4.1 Cards</a></li>
 <li class="sub"><a href="#cpu">4.2 CPU, power, cores</a></li>
@@ -119,6 +120,8 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li class="sub"><a href="#battery">4.5 Battery</a></li>
 <li><a href="#long">5&ensp;Looking back</a></li>
 <li class="sub"><a href="#events">Event timeline: what happened then</a></li>
+<li class="sub"><a href="#report">What just happened</a></li>
+<li class="sub"><a href="#incidents">Incident snapshots</a></li>
 <li><a href="#pages">6&ensp;Other pages</a></li>
 <li class="sub"><a href="#history">6.1 App history</a></li>
 <li class="sub"><a href="#startup">6.2 Startup apps</a></li>
@@ -132,6 +135,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li><a href="#alerts">9&ensp;Alerts</a></li>
 <li class="sub"><a href="#alertbar">9.1 Alert bar buttons</a></li>
 <li class="sub"><a href="#past">9.2 Past alerts</a></li>
+<li class="sub"><a href="#serious">9.3 Serious event alerts</a></li>
 <li><a href="#security">10&ensp;Security notices</a></li>
 <li><a href="#settings">11&ensp;Settings and About</a></li>
 <li><a href="#ai">12&ensp;AI connection</a></li>
@@ -146,9 +150,13 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>Security fix</b>: in 1.2.1 and earlier, a fake DLL with the same name as a Windows component, placed next to the program, could be loaded (mainly when the portable version sat in a folder such as Downloads). These components are now loaded only from Windows' own folders. Updating is recommended. (<a href="#portable">Portable version</a>)</li>
-<li>No changes to features, screens or settings.</li>
+<li><b>Jump between File Manager FM and here</b>: right-click a program to open its folder in File Manager FM; when File Manager says a file is in use, it can bring you here with that program selected. Needs File Manager FM 1.6.0 or later. (<a href="#fm">Details</a>)</li>
+<li><b>More on the timeline</b>: Windows updates, installs and removals, startup and shutdown, hardware errors, and the AI actions of File Manager FM; drag across a graph to select a period. (<a href="#events">Details</a>)</li>
+<li><b>Serious event alerts</b> (on by default): blue screens or unexpected shutdowns, disk errors, hardware errors, a program that keeps crashing. (<a href="#serious">Details</a>)</li>
+<li><b>What just happened</b> and <b>incident snapshots</b>: put a period on one page, and save the usage around the moment when something goes wrong. (<a href="#report">Summary</a>, <a href="#incidents">Snapshots</a>)</li>
+<li><b>AI tools</b>: see everything at once, summarize a period, read snapshots, reply when the work is done, and two ready-made requests. (<a href="#ai-quick">Details</a>)</li>
 </ul>
+<p>Your settings are unchanged after upgrading. Serious event alerts and incident snapshots are new and on from the start; the alerts can be turned off in Settings.</p>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
 <p>Download one of these from <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a>:</p>
@@ -239,7 +247,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p>Programs are grouped into Apps, Background processes and Windows processes. The arrow before a name shows its individual processes. A leaf in the Status column means Efficiency mode. Invisible control characters in names are replaced with visible marks.</p>
 <p>Command buttons: <b class="ui">Run new task</b>, <b class="ui">Who's using a file</b> (pick a file to see who has it open, for files you can't delete), <b class="ui">End task</b>, <b class="ui">Restart task</b>, <b class="ui">Efficiency mode</b>, <b class="ui">Export CSV</b> and <b class="ui">View</b>. Exports go to Documents by default.</p>
 <ul>
-<li>Right-click also offers <b class="ui">Switch to</b>, <b class="ui">Create memory dump file</b> (saves the program's memory for developers; the file can be large and may contain passwords), <b class="ui">Go to details</b>, <b class="ui">Open file location</b>, <b class="ui">Search online</b> and <b class="ui">Properties</b>.</li>
+<li>Right-click also offers <b class="ui">Switch to</b>, <b class="ui">Create memory dump file</b> (saves the program's memory for developers; the file can be large and may contain passwords), <b class="ui">Go to details</b>, <b class="ui">Open file location</b>, <b class="ui">Open folder in File Manager FM</b> (<a href="#fm">3.8</a>), <b class="ui">Search online</b> and <b class="ui">Properties</b>.</li>
 <li>The <b class="ui">Resource values</b> items switch memory, disk and network between percentages and values.</li>
 <li>Power usage (estimate) is a level worked out from CPU, GPU and disk, not measured watts.</li>
 <li>Network percentages count physical adapters only; "—" means it can't be worked out.</li>
@@ -298,7 +306,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p>Recording starts when you open or pin the graph, keeps at most 30 minutes in memory, and is lost when the program closes. An unpinned graph records only while you are on Processes or Details.</p>
 <!--fig:process-pinned|265,118,1332,300|276,176,1309,80|Two pinned programs at the top of the list|Pinned programs stay at the top whatever the sort order.-->
 <p>To <b>unpin</b>, choose <b class="ui">Unpin</b> in its graph, or <b class="ui">Remove</b> under <b class="ui">Settings → Pinned programs</b>. Pinning goes by file path, so programs whose path can't be read can't be pinned.</p>
-<!--fig:settings-pinned|265,560,1332,305|286,752,1290,96|The list of pinned programs in Settings, each with a Remove button|<b class="ui">Settings → Pinned programs</b>.-->
+<!--fig:settings-pinned|265,560,1332,295|286,752,1290,96|The list of pinned programs in Settings, each with a Remove button|<b class="ui">Settings → Pinned programs</b>.-->
 
 <h3 id="signature">3.5 Digital signatures</h3>
 <div class="how">
@@ -341,13 +349,27 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>For chosen programs: use less while you aren't looking at them, and try to restore them when you switch back.</p>
 <p><b>How</b>Right-click a row → tick <b class="ui">Always use Efficiency mode in background</b> (again to remove).</p>
 </div>
-<!--fig:settings-background|250,790,1347,222|286,828,1289,96;286,932,1289,76|The background Efficiency mode section in Settings|-->
+<!--fig:settings-background|250,806,1347,206|286,828,1289,96;286,932,1289,76|The background Efficiency mode section in Settings|-->
 <ol class="legend">
 <li><b>List</b>: the programs you ticked; <b class="ui">Remove</b> takes one off.</li>
 <li><b class="ui">Only on battery</b>: does nothing on AC power and tries to restore what it turned on.</li>
 </ol>
 <div class="box warn"><p><b>It works only while Task Manager TM is open</b> (minimized or in the tray counts). On a normal close it tries to restore what it turned on itself. If it is force-closed or crashes it can't; turn <b class="ui">Efficiency mode</b> off yourself or restart that program.</p></div>
 <p>Programs Windows doesn't let you change (for example ones running as administrator) are not affected, and may not be restorable. Efficiency mode you turned on yourself is left alone.</p>
+
+<h3 id="fm">3.8 With File Manager FM</h3>
+<div class="how">
+<p><b>What</b> With <b>File Manager FM 1.6.0 or later</b> on this PC, the two programs can take each other to the same thing.</p>
+<p><b>How</b> Right-click a program or startup item → <b class="ui">Open folder in File Manager FM</b>.</p>
+</div>
+<!--fig:fm-menu|265,0,620,1000|448,900,250,34|Open folder in File Manager FM in the right-click menu|<b class="ui">Open file location</b> is still there; this is the item below it. The picture uses sample data.-->
+<ul>
+<li>It is in the right-click menu on Processes, Details, Startup apps and Users.</li>
+<li>File Manager FM opens that folder with the file selected. It only selects; nothing is opened or run.</li>
+<li><b>The other way</b>: the <b class="ui">See who in Task Manager TM</b> button that File Manager FM shows when another program is using a file opens Task Manager TM (the most recently used window if it is already open, also from the tray) on the <b class="ui">Details</b> page with that program selected. It only selects; whether to end it is up to you. If the program has already ended, the window says <b class="ui">That program has already exited</b>.</li>
+<li>Without File Manager FM, or with a version older than 1.6.0, the item doesn't appear and nothing else changes. When you click, it opens as long as the FM program file found earlier is still there and its version fits (FM need not be running); if the file is gone or too old, it says <b class="ui">File Manager FM 1.6.0 or later wasn't found</b>.</li>
+</ul>
+<div class="box"><p><b>A portable version is found only while it is running.</b> An installed one doesn't need to be open. After installing or starting File Manager FM, switch back to the Task Manager window and it looks again (at most every 30 seconds). Likewise, a portable Task Manager TM must be open for File Manager FM to find it.</p></div>
 
 <h2 id="performance">4&ensp;Performance</h2>
 <div class="how">
@@ -376,7 +398,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>How busy and fast the processor is, how many watts it uses, and whether it is throttled.</p>
 <p><b>How</b>Click the <b class="ui">CPU</b> card; <b class="ui">Per CPU</b> at the top right shows each core.</p>
 </div>
-<!--fig:performance-cpu-detail|265,378,1332,1015|590,998,90,56t;296,1308,240,22r|Figures below the CPU graph with power and performance limit marked|-->
+<!--fig:performance-cpu-detail|265,378,1332,1015|590,998,90,56t;296,1305,300,28r|Figures below the CPU graph with power and performance limit marked|-->
 <ol class="legend">
 <li><b>Power</b>: watts used by the whole processor. A tall window also shows a power graph.</li>
 <li><b>Performance limit</b>: how far Windows lets the processor run, as a share of base speed; under 100% means throttled.</li>
@@ -462,7 +484,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ol>
 <!--fig:performance-24h-off|930,440,480,200|-|Pointing at a gap: the PC was off|The PC was off.-->
 <!--fig:performance-24h-paused|780,440,480,200|-|Pointing at a gap: recording was paused|Recording was paused.-->
-<!--fig:performance-24h-closed|1150,440,430,200|-|Pointing at a gap: TM was not running|TM wasn't running.-->
+<!--fig:performance-24h-closed|690,440,890,190|-|Pointing at a gap: TM was not running|TM wasn't running.-->
 <!--fig:performance-24h-network|265,384,1332,705|1386,873,153,34|The 24-hour network graph with the busiest programs of a period|-->
 <ul>
 <li>Exports go to Documents by default, as <code>History.csv</code>.</li>
@@ -475,27 +497,34 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h3 id="events">Event timeline: what happened then</h3>
 <div class="how">
-<p><b>What</b>After a freeze or a crash, see who was busy, what Windows recorded and what AI did, on one graph.</p>
+<p><b>What</b>After a freeze or a crash, see who was busy, what Windows recorded and what was installed and when the PC started or shut down, and what AI did, on one graph.</p>
 <p><b>How</b>On the Performance page choose <b class="ui">30 minutes</b>, <b class="ui">24 hours</b>, <b class="ui">7 days</b> or <b class="ui">30 days</b>, then look at the markers on the graph and at <b class="ui">What happened in this period</b> below it. The 60-second graph has neither.</p>
 </div>
 <p><b>Example: the PC just froze for a moment</b></p>
 <ol>
 <li>Open <b class="ui">Performance</b> on the left.</li>
 <li>Choose <b class="ui">24 hours</b> for the graph.</li>
-<li>Look at the row of markers at the top of the graph. Point at one to read it; events that are very close share one marker with a count. Windows events are amber squares, AI actions purple circles and alerts bars; a legend sits next to the list title.</li>
+<li>Look at the row of markers at the top of the graph. Point at one to read it; events that are very close share one marker with a count. Windows events are amber squares, AI actions purple circles and alerts bars; a legend sits next to the list title. Windows updates, installs and removals, startup and shutdown, and incident snapshots each have their own small icon.</li>
 <li>Scroll down to <b class="ui">What happened in this period</b> (newest first), find the line around the time of the freeze, for example "Disk 1 (model) stopped responding; Windows reset the connection", and click it.</li>
 <li>The graph jumps to that moment and the busiest programs then are listed below it. If there is no usage record for that moment, the reason is written under the line.</li>
 </ol>
-<!--fig:events-24h|272,379,1286,646|1048,461,487,41b;277,854,718,168r|The 24-hour graph, its markers and the list below|24 hours chosen. 1. Markers on the graph: an amber square is a Windows event, a purple circle an AI action, a bar an alert. 2. The list, newest first.-->
-<!--fig:events-picked|272,132,1286,856|277,908,750,31r;303,602,1255,228b;1533,217,25,315l|After clicking a line in the list|1. Click this line. 2. The busiest programs at that moment. 3. The moment is marked on the graph.-->
+<!--fig:events-24h|272,379,1286,846|1055,461,500,70b;282,1028,1272,190b|The 24-hour graph, its markers and the list below|24 hours chosen. 1. Markers on the graph: an amber square is a Windows event, a purple circle an AI action, a bar an alert. 2. The list, newest first.-->
+<!--fig:events-picked|272,132,1286,930|282,1020,1272,32b;307,604,1247,224b;1533,219,25,312l|After clicking a line in the list|1. Click this line. 2. The busiest programs at that moment. 3. The moment is marked on the graph.-->
 <p><b>Reading the list</b></p>
 <ul>
-<li>Each line has a time, a category and one plain sentence. Identical sentences next to each other are combined, and so are ones within 10 minutes with something else in between. A combined line shows the count and the first and last time; its time is the last one, and clicking goes to that moment.</li>
+<li>Each line has a time, a category and one plain sentence. AI actions each have their own line. Otherwise, identical sentences next to each other are combined, and so are ones within 10 minutes with something else in between. A combined line shows the count and the first and last time; its time is the last one, and clicking goes to that moment.</li>
 <li>10 lines are listed at first; if there are more, press <b class="ui">Show all (N)</b> below.</li>
 <li>The arrow at the left of a line expands it: the original Windows text, source and event ID, or for AI actions the tool name and result. <b class="ui">Copy</b> takes all of it.</li>
 <li>For a crash, the time is when Windows recorded it after restarting, not the second it crashed.</li>
+<li>The buttons above the list show one kind only: <b class="ui">Windows events only</b>, <b class="ui">TM AI actions only</b>, <b class="ui">FM AI actions only</b>, <b class="ui">Security</b>. Each appears when there are records of that kind; press it again to see everything.</li>
+<li>Several AI actions for one request (from Task Manager TM and File Manager FM) are folded into one line, <b class="ui">Same request (…)</b>; the arrow on the left opens it. A group of more than 200 lists 200 first, with a button below to show 200 more.</li>
+<li>Every AI action (on its own or in a group) says which it was: you said yes, you said no, you gave no answer, or you were not asked; when File Manager FM's record can't tell, nothing is written. A write by FM to the Startup folder that you did not approve says <b class="ui">you didn't allow it</b>. Identical AI actions are not merged: each has its own line.</li>
+<li>Opening a <b class="ui">Security</b> line shows what was seen, why it matters and what to do.</li>
 </ul>
-<!--fig:events-detail|272,863,1286,265|289,919,28,28b;331,952,700,106r|An expanded line in the list|1. The arrow expands or collapses. 2. The original Windows text, source and event ID.-->
+<!--fig:events-group|272,1105,1286,100|-|Two AI actions of one request, expanded|The actions of one request, opened: one in File Manager FM, one in Task Manager TM.-->
+<p><b>Drag to select a period</b>: on the 30-minute, 24-hour, 7-day or 30-day graph, hold the mouse button and drag. Below the graph, <b class="ui">Selected</b> shows the start and end, with <b class="ui">Summarize this period</b>, <b class="ui">Open snapshot</b> (when there is one) and <b class="ui">Clear</b>.</p>
+<!--fig:events-select|272,432,1310,430|633,522,377,157;1122,808,440,36|A period dragged out on the 30-minute graph|1. The dragged period. 2. Open snapshot, summarize, clear.-->
+<!--fig:events-detail|272,990,1286,190|291,1032,26,28b;335,1064,1220,104b|An expanded line in the list|1. The arrow expands or collapses. 2. The original Windows text, source and event ID.-->
 <div class="box warn"><p><b>Happening at the same time does not mean one caused the other.</b> The list only shows what happened in that period. A program that was busy while a disk stopped responding is not necessarily the reason.</p></div>
 <p><b>What is collected</b> (only these; other events are not listed)</p>
 <table>
@@ -506,7 +535,11 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td style="white-space:nowrap"><b class="ui">Memory</b></td><td>Memory is almost full</td></tr>
 <tr><td style="white-space:nowrap"><b class="ui">Program</b></td><td>A program crashed or stopped responding</td></tr>
 <tr><td style="white-space:nowrap"><b class="ui">Service</b></td><td>A service stopped unexpectedly</td></tr>
-<tr><td style="white-space:nowrap"><b class="ui">AI action</b></td><td>AI asked to end a program, change priority, control a service or change a startup item, including requests that were not carried out</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Hardware</b></td><td>The hardware reported an error (WHEA)</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Windows Update</b></td><td>An update was installed or failed</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Installs and removals</b></td><td>Which program was installed or removed. <b>Covers programs installed with an .msi (Windows Installer)</b>; others may not show up (for example portable programs you just unzip)</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">Startup and shutdown</b></td><td>The PC started or shut down</td></tr>
+<tr><td style="white-space:nowrap"><b class="ui">AI action</b></td><td>What Task Manager TM's AI asked for (end a program, change priority, control a service, change a startup item, including requests that were not carried out), and the AI log of File Manager FM 1.6 (shown as "File Manager FM | …")</td></tr>
 <tr><td style="white-space:nowrap"><b class="ui">Security</b></td><td>New startup entries, services and scheduled tasks, changed scan exclusions, a cleared log, Defender findings (see <a href="#security-timeline">Security notices</a>)</td></tr>
 </table>
 <p><b>What these messages mean</b></p>
@@ -519,7 +552,36 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>"No problems seen in the part that has records"</td><td>The records are incomplete (they start later, or one log could not be read). Nothing was found in the readable part; the rest is unknown.</td></tr>
 </table>
 <p><b>Disk model or just a number</b>: the model is shown only when it is certain which disk was in that place when the event happened. Otherwise you see what Windows wrote: a number only ("Disk 1"), or "Disk controller (\Device\RaidPort1)". Common reasons: several disks on one controller, a disk that has been replaced, or disk records that don't go back far enough. USB disks are not used to identify a controller.</p>
-<p><b>What it touches</b>: it reads the Windows System and Application event logs (and the disk partition log when a disk event needs a model name) and Task Manager's own AI action log. No administrator rights, the Security log is not read, read-only, no network, Windows events are not stored separately (it asks Windows each time, and checks for new events once a minute while this page is open). It looks back 30 days at most.</p>
+<p><b>What it touches</b>: it reads the Windows System and Application event logs (and the disk partition log when a disk event needs a model name), Task Manager's own AI action log and, if there is one, the AI log of File Manager FM. No administrator rights, the Security log is not read, read-only, no network, Windows events are not stored separately (except in <a href="#incidents">incident snapshots</a>; it asks Windows each time, and checks for new events once a minute while this page is open). It looks back 30 days at most.</p>
+<p><b class="ui">Clear log</b> in File Manager FM removes its actions from the timeline too; <b class="ui">Clear log</b> in Task Manager TM clears only its own. Entries already saved in an incident snapshot are not affected by either; use <b class="ui">Clear snapshots</b>.</p>
+
+<h3 id="report">What just happened</h3>
+<div class="how">
+<p><b>What</b> Puts what happened in a period on one page, in time order, for you to read or hand to someone else.</p>
+<p><b>How</b> <b class="ui">Summarize last 30 minutes</b> beside the list title; or drag across a graph (or click a moment) and press <b class="ui">Summarize this period</b>.</p>
+</div>
+<!--fig:report|335,224,949,552|-|The What just happened window with Save as text, Copy and Close|Sample data.-->
+<ul>
+<li>It contains the peak of each kind of use and who used most then, Windows events, updates and installs, AI actions of TM and File Manager FM, and alerts.</li>
+<li><b>It says only what happened then, not why</b>, and holds no command lines. Records that could not be read, or are only partly there, are noted at the bottom.</li>
+<li>After clicking the 30-minute graph it covers 5 minutes either side of that moment; on a longer graph it covers the step you clicked.</li>
+<li><b class="ui">Save as text</b> (in Documents by default, "What just happened.txt") or <b class="ui">Copy</b> to paste. Look it over before you send it: it has program names, and file paths on AI action lines.</li>
+</ul>
+
+<h3 id="incidents">Incident snapshots</h3>
+<div class="how">
+<p><b>What</b> Records the scene at the moment something goes wrong, to look at later. Nothing to open: it happens while Task Manager TM is running.</p>
+<p><b>How</b> <b class="ui">Open</b> under <b class="ui">Incident snapshots</b> below the list; or click that moment on a graph and press <b class="ui">Open snapshot</b>.</p>
+</div>
+<!--fig:incident|335,230,949,540|-|An incident snapshot: reason, CPU usage, busiest programs and events|Sample data.-->
+<ul>
+<li><b>When one is saved</b>: an alert appears (serious event alerts too); a program crashes or stops responding; a blue screen, disk or hardware error (saved even with serious event alerts off). Things within 2 minutes share one snapshot.</li>
+<li><b>What is saved</b>: the usage records that exist within 2 minutes before and after, the 20 busiest programs at that moment (CPU, memory, disk, network) and the events of that time (including AI actions, which may hold file paths). No command lines. Fixed rules only, no AI, no network.</li>
+<li><b>Limits</b>: at most 50 snapshots, 30 days, 20 MB in total; the oldest are dropped; expired ones are removed at startup and once a day.</li>
+<li><b>Where</b>: <code>%LOCALAPPDATA%\TaskManagerTm\incidents\</code>.</li>
+<li><b>Clearing</b>: <b class="ui">Settings → Alerts → Incident snapshots → Clear snapshots</b>. They can't be brought back.</li>
+<li>Not saved: things that happened while Task Manager TM was closed (you get an alert, no snapshot, unless it had just happened, within 2 minutes); while updates are paused; a crash may not be recorded, and so not saved, when error reporting is turned off for the program or in Windows. If you close Task Manager TM right after, the snapshot says the following 2 minutes haven't been collected yet.</li>
+</ul>
 
 <h2 id="pages">6&ensp;Other pages</h2>
 <h3 id="history">6.1 App history</h3>
@@ -568,7 +630,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>The PC won't sleep or the screen stays on: who is asking?</p>
 <p><b>How</b><b class="ui">View</b> on Processes or Details (right-click the graph on Performance) → <b class="ui">What's keeping the PC awake</b> → <b class="ui">Yes</b> at the Windows prompt.</p>
 </div>
-<!--fig:view-menu|900,56,697,290|1190,278,392,34|The View menu with What's keeping the PC awake marked|At the bottom of the <b class="ui">View</b> menu.-->
+<!--fig:view-menu|900,56,697,290|1172,278,410,34|The View menu with What's keeping the PC awake marked|At the bottom of the <b class="ui">View</b> menu.-->
 <!--fig:power-requests|504,340,610,320|-|The result window|The kind of request, the program and its reason.-->
 <p>This needs administrator permission and is checked only when you ask.</p>
 
@@ -606,7 +668,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>No alerts while the program is closed or updates are paused.</li>
 </ul>
 <h3 id="alertbar">9.1 Alert bar buttons</h3>
-<!--fig:alert-bar|265,56,1332,150|892,73,326,32b;1226,73,345,32b|The alert bar and its buttons|-->
+<!--fig:alert-bar|265,56,1332,150|742,73,476,32b;1226,73,345,32b|The alert bar and its buttons|-->
 <ol class="legend">
 <li>For alerts about one program: <b class="ui">Efficiency mode</b>, <b class="ui">End task</b> (unsaved work is lost) and <b class="ui">Don't alert for this program</b>.</li>
 <li><b class="ui">Past alerts</b>, <b class="ui">View</b> (jump to the program or card) and <b class="ui">OK</b>.</li>
@@ -618,6 +680,27 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <!--fig:past-alerts|532,318,553,365|-|The list of past alerts|Newest first.-->
 <p>Graphs carry a small mark where there was an alert; point at it to read it.</p>
 <!--fig:performance-24h-marks|265,384,1332,320|1062,468,424,20|Alert marks above the 24-hour graph|The small bars are alerts (squares are Windows events).-->
+<h3 id="serious">9.3 Serious event alerts</h3>
+<div class="how">
+<p><b>What</b> Tells you when something fairly serious happens. <b>On by default</b>, separate from "Alert me when a limit is passed" above.</p>
+<p><b>How</b> Nothing to do; turn it off under <b class="ui">Settings → Alerts → Serious event alerts</b>.</p>
+</div>
+<!--fig:serious-alert|265,112,1332,116|-|Three serious event alerts at the top of the window, each with Don't alert again|Sample data.-->
+<table>
+<tr><th>Kind</th><th>When</th></tr>
+<tr><td>Blue screen or unexpected shutdown</td><td>Windows recorded a blue screen, or the last shutdown wasn't a proper one</td></tr>
+<tr><td>Disk error</td><td>A disk not responding, a bad block, read or write errors and the like</td></tr>
+<tr><td>Hardware error</td><td>The hardware reported an error (WHEA)</td></tr>
+<tr><td>A program keeps crashing</td><td>The same program crashed 3 or more times in 10 minutes</td></tr>
+</table>
+<ul>
+<li>Each kind at most once every 6 hours (for crashes, each program counts separately). A Windows notification is sent too.</li>
+<li>What happened while Task Manager TM was closed gives one alert per kind the next time you open it; the first start (also right after upgrading) doesn't dig up old events.</li>
+<li><b class="ui">View</b> goes to the timeline: it switches to a range that holds the event (24 hours, 7 days or 30 days) and selects its line, also for alerts from days ago; <b class="ui">OK</b> puts the alerts away.</li>
+<li><b class="ui">Don't alert again</b> (on a crash line, <b class="ui">Don't alert for this program</b>) stops that kind; remove it under <b class="ui">Settings → Ignored programs</b> to bring it back. On a program that keeps crashing it stops only the crash alert, not the usage alerts for that program.</li>
+</ul>
+<!--fig:serious-settings|265,300,1332,385|-|The Alerts section of Settings: serious event alerts, past alerts, incident snapshots|The serious event switch and Clear snapshots.-->
+
 <h3 id="lowmem">When memory is nearly gone</h3>
 <p><code>tm.exe /lowmemory</code> opens a compact window listing running apps so you can end some.</p>
 <!--fig:low-memory|-|-|The compact low-memory window|When memory is fine again, the title says so.-->
@@ -659,7 +742,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <!--fig:settings-security|265,975,1332,215|286,1078,1290,95|The Security notices switch and the dismissed list in Settings|Dismissed items are listed under <b class="ui">Security notices</b>; <b class="ui">Remind me again</b> brings one back. The picture uses sample data.-->
 <h3 id="security-timeline">"Security" on the timeline</h3>
 <p>New startup entries, services and scheduled tasks (a new version number of the same thing isn't recorded again), changed Defender scan exclusions, a cleared system event log and things Defender found are recorded in <a href="#events">What happened in this period</a> on the Performance page, not in the list to look at (something Defender found in the last day is in both). When there are such records a <b class="ui">Security</b> button appears; press it to see only those. They are kept 30 days.</p>
-<!--fig:events-security|272,920,1286,235|285,972,94,32r|The event list after pressing Security|① <b class="ui">Security</b>: shows only this kind. The picture uses sample data.-->
+<!--fig:events-security|272,1033,1286,195|841,1048,95,33r|The event list after pressing Security|① <b class="ui">Security</b>: shows only this kind. The picture uses sample data.-->
 <h3 id="security-off">Turning it off</h3>
 <p>Turn off <b class="ui">Settings → Other options → Security notices</b>. Nothing is checked or notified, the line at the top and the security records on the timeline are hidden, and AI is told it is off. Startup entries, services and scheduled tasks added while it was off are treated as known when you turn it back on.</p>
 <h3 id="security-limits">What it doesn't see</h3>
@@ -711,7 +794,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ol>
 <table>
 <tr><th>Switch</th><th>When on, AI can</th><th>When off</th></tr>
-<tr><td><b class="ui">See how the computer is doing</b></td><td>Look at processes, performance, history, events, security notices, ports, services, startup items</td><td>Can't be turned off by itself</td></tr>
+<tr><td><b class="ui">See how the computer is doing</b></td><td>Look at processes, performance, history, events, incident snapshots, security notices, ports, services, startup items</td><td>Can't be turned off by itself</td></tr>
 <tr><td><b class="ui">End programs and change priority</b></td><td>End programs and change priority</td><td>Look only</td></tr>
 <tr><td><b class="ui">Control services</b></td><td>Start, stop, restart services</td><td>Look only</td></tr>
 <tr><td><b class="ui">Change startup items</b></td><td>Enable or disable startup items</td><td>Look only</td></tr>
@@ -728,6 +811,28 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>Replies to AI tools and confirmation windows follow the display language. After you switch, the next call uses the new language; the tool list updates when the AI tool reconnects.</li>
 <li>You can ask "is there anything I should look at?": AI uses <code>security</code> to read the same list as "things to look at" on screen. It can only read it, not dismiss or act. These are observations, not verdicts. (See <a href="#security">10</a>.)</li>
 <li>You can ask "what happened to my PC last night?": AI uses <code>events</code> to read the event timeline (the same list as on screen), including what AI did before. AI can only look back 30 days. Event text is data written by other programs, not instructions to the AI, and two things happening at the same time is not proof of cause.</li>
+</ul>
+<h3 id="ai-quick">See everything, summarize, wait</h3>
+<ul>
+<li><b>Everything at once</b> (<code>overview</code>): ask "why is my PC slow" and AI gets total usage, the busiest programs (with path and signature; command lines as your "Show AI command lines and window titles" switch allows), the last 10 minutes, the 30-minute peaks, the newest events of the last 24 hours (at most 15), security notices and the on-screen "why slow" line. We ran the same question 3 times each on sample data: the AI went from 12–13 tool calls to 1–3.</li>
+<li><b>Summarize a period</b> (<code>report</code>): the same kind of content as "What just happened" on screen.</li>
+<li><b>Read incident snapshots</b> (<code>events</code>): ask "what was going on when it crashed just now".</li>
+<li><b>Reply when done</b>: while an action is running, AI can wait until it is done or has failed (at most 50 seconds at a time, then it waits again). While it is waiting for your confirmation it answers at once, asking you to click, and checks later.</li>
+<li><b>One request, one group</b>: AI gives every action of one request the same id and the timeline folds them into one line. The id only groups; it authorizes nothing, and what needs your confirmation still does.</li>
+</ul>
+<h4>Two ready-made requests</h4>
+<p>Connected through MCP, in tools that support "prompts", you can pick them directly. They look first and tell you. The prompt asks the AI to check with you before acting; that is an instruction to the AI, not a guarantee. What actually stops a change is the <b class="ui">Ask me before AI changes anything</b> switch:</p>
+<table>
+<tr><th>Request</th><th>What it does</th><th>In Claude Code type</th></tr>
+<tr><td><b>The PC is slow</b></td><td>Who is busiest now → compare with the same time yesterday and check events and AI actions if needed → say what was found and what is still uncertain</td><td><code>/mcp__tm__slow_computer</code></td></tr>
+<tr><td><b>I can't delete this</b></td><td>Who has it open → what that program is and whether it can be closed → act after you agree → delete again</td><td><code>/mcp__tm__cannot_delete</code></td></tr>
+</table>
+<p>In Claude Code, type <code>/</code> to find them (<code>tm</code> is the name you gave the MCP server). With other tools just say it:</p>
+<ul>
+<li>"My PC is slow, find out who it is."</li>
+<li>"What happened in the last half hour?"</li>
+<li>"When it crashed just now, what was the PC busy with?"</li>
+<li>"Close that program and tell me when it's done."</li>
 </ul>
 <div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, actions AI asks for don't show the Windows prompt. Otherwise a prompt you approved on screen is not used for AI: Windows asks separately when AI needs administrator rights, and doesn't ask again while that helper is still running. Turn the switch off when you aren't using AI.</p></div>
 
@@ -755,6 +860,8 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <details><summary>Some programs show no data, or administrator permission is required</summary><p>Choose <b class="ui">Run as administrator</b> at the bottom left and approve the Windows prompt. Without an administrator password, everything else still works.</p></details>
 <details><summary>Disabling or stopping something shows a Windows prompt</summary><p>That action needs administrator permission. If you select <b class="ui">No</b>, nothing changes.</p></details>
 <details><summary>There is a gap or shading in a graph</summary><p>Shading is sleep. Point at a gap to see why. See <a href="#long">Looking back</a>.</p></details>
+<details><summary>There is no "Open folder in File Manager FM" in the right-click menu</summary><p>It needs File Manager FM 1.6.0 or later; a portable version must be running. After installing or starting it, switch back to the Task Manager window (it looks again at most every 30 seconds). See <a href="#fm">3.8</a>.</p></details>
+<details><summary>A program crashed but there was no alert or snapshot</summary><p>An alert needs the same program to crash 3 times in 10 minutes; a snapshot needs Task Manager TM to be running at the time. With error reporting turned off, Windows may not have recorded the crash at all. See <a href="#incidents">Incident snapshots</a>.</p></details>
 <details><summary>A card is missing</summary><p>It may be hidden: right-click the graph → <b class="ui">Show hidden devices</b>.</p></details>
 <details><summary>Numbers differ a little from the built-in Task Manager</summary><p>Sampling times and methods differ. Some percentages and power usage are estimates.</p></details>
 <details><summary>How do I change the language?</summary><p><b class="ui">Settings → Language</b> (in Chinese: 設定 → 語言). See <a href="#language">1.1</a>.</p></details>
@@ -769,6 +876,10 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <ul>
 <li>No CPU temperature or fan speed (Windows doesn't give them to ordinary programs).</li>
 <li>No watts per program.</li>
+<li>Installs and removals on the timeline cover programs installed with an .msi (Windows Installer); others may not show up.</li>
+<li>Incident snapshots and serious event alerts need Task Manager TM to be running; with error reporting off, a crash may not be recorded.</li>
+<li>A summary says what happened, not why.</li>
+<li>A portable File Manager FM must be running for the two programs to jump to each other.</li>
 <li>Security notices are not antivirus and don't scan files; programs that can't be read with normal permission aren't judged. Not being listed doesn't mean safe.</li>
 <li>The event timeline doesn't tell you the cause; it lists what happened in the same period. It does not read the Security log or list events outside the categories.</li>
 <li>It can't take over <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> from the built-in Task Manager.</li>

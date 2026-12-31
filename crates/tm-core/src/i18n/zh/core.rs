@@ -490,6 +490,9 @@ pub mod alert {
     pub fn top(text: &str, list: &[String]) -> String {
         format!("{text}。占最多：{}", list.join("、"))
     }
+    pub fn crashing(name: &str, count: u32) -> String {
+        format!("{name} 10 分鐘內當掉 {count} 次")
+    }
 }
 
 pub mod record {

@@ -7,4 +7,5 @@ pub mod core;
 pub mod events;
 pub mod perf;
 pub mod security;
+pub mod timeline;
 pub mod win;

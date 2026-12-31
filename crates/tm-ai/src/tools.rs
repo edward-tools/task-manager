@@ -70,6 +70,8 @@ const fn required(name: &'static str, kind: Type, help: Words) -> Param {
 
 const PID: Param = required("pid", Type::Integer, || t!(ai::param::pid));
 const CREATED: Param = required("created_filetime", Type::Text, || t!(ai::param::created));
+/// 每個工具都收：同一次要求的步驟用同一個編號（只用來分組，不代表授權）。
+const TASK: Param = optional("task", Type::Text, || t!(ai::param::task));
 const OFFSET: Param = optional("offset", Type::Integer, || t!(ai::param::offset));
 
 pub const SORTS: &[&str] = &[
@@ -86,11 +88,12 @@ pub const PRIORITIES: &[&str] = &[
 pub const SERVICE_OPS: &[&str] = &["start", "stop", "restart"];
 /// 跟 `tm_core::events::Category::code` 同一組。
 pub const EVENT_CATEGORIES: &[&str] = &[
-    "crash", "disk", "display", "memory", "program", "service", "ai", "security",
+    "crash", "disk", "display", "memory", "program", "service", "ai", "security", "hardware",
+    "update", "install", "power",
 ];
 pub const SERVICE_STATES: &[&str] = &["running", "stopped"];
 
-pub static TOOLS: [Tool; 15] = [
+pub static TOOLS: [Tool; 17] = [
     Tool {
         name: "processes",
         effect: Effect::Look,
@@ -99,6 +102,7 @@ pub static TOOLS: [Tool; 15] = [
             optional("filter", Type::Text, || t!(ai::param::filter)),
             optional("limit", Type::Integer, || t!(ai::param::limit_processes)),
             OFFSET,
+            TASK,
         ],
         description: || t!(ai::tool::processes),
     },
@@ -110,13 +114,14 @@ pub static TOOLS: [Tool; 15] = [
             optional("created_filetime", Type::Text, || {
                 t!(ai::param::check_created)
             }),
+            TASK,
         ],
         description: || t!(ai::tool::process),
     },
     Tool {
         name: "performance",
         effect: Effect::Look,
-        params: &[],
+        params: &[TASK],
         description: || t!(ai::tool::performance),
     },
     Tool {
@@ -130,6 +135,7 @@ pub static TOOLS: [Tool; 15] = [
             optional("to_unix_ms", Type::Integer, || t!(ai::param::to_unix_ms)),
             optional("at_unix_ms", Type::Integer, || t!(ai::param::at_unix_ms)),
             optional("limit", Type::Integer, || t!(ai::param::limit_points)),
+            TASK,
         ],
         description: || t!(ai::tool::history),
     },
@@ -137,6 +143,7 @@ pub static TOOLS: [Tool; 15] = [
         name: "events",
         effect: Effect::Look,
         params: &[
+            optional("snapshot", Type::Integer, || t!(ai::param::snapshot)),
             optional("minutes", Type::Integer, || t!(ai::param::event_minutes)),
             optional("from_unix_ms", Type::Integer, || {
                 t!(ai::param::from_unix_ms)
@@ -147,13 +154,14 @@ pub static TOOLS: [Tool; 15] = [
             }),
             optional("limit", Type::Integer, || t!(ai::param::limit_events)),
             OFFSET,
+            TASK,
         ],
         description: || t!(ai::tool::events),
     },
     Tool {
         name: "security",
         effect: Effect::Look,
-        params: &[],
+        params: &[TASK],
         description: || t!(ai::tool::security),
     },
     Tool {
@@ -165,13 +173,14 @@ pub static TOOLS: [Tool; 15] = [
             optional("listening", Type::Boolean, || t!(ai::param::listening)),
             optional("limit", Type::Integer, || t!(ai::param::limit_list)),
             OFFSET,
+            TASK,
         ],
         description: || t!(ai::tool::ports),
     },
     Tool {
         name: "who_locks",
         effect: Effect::Look,
-        params: &[required("path", Type::Text, || t!(ai::param::path))],
+        params: &[required("path", Type::Text, || t!(ai::param::path)), TASK],
         description: || t!(ai::tool::who_locks),
     },
     Tool {
@@ -184,6 +193,7 @@ pub static TOOLS: [Tool; 15] = [
             }),
             optional("limit", Type::Integer, || t!(ai::param::limit_list)),
             OFFSET,
+            TASK,
         ],
         description: || t!(ai::tool::services),
     },
@@ -194,13 +204,14 @@ pub static TOOLS: [Tool; 15] = [
             optional("filter", Type::Text, || t!(ai::param::startup_filter)),
             optional("limit", Type::Integer, || t!(ai::param::limit_list)),
             OFFSET,
+            TASK,
         ],
         description: || t!(ai::tool::startup),
     },
     Tool {
         name: "end_process",
         effect: Effect::Act,
-        params: &[PID, CREATED],
+        params: &[PID, CREATED, TASK],
         description: || t!(ai::tool::end_process),
     },
     Tool {
@@ -212,6 +223,7 @@ pub static TOOLS: [Tool; 15] = [
             required("priority", Type::Choice(PRIORITIES), || {
                 t!(ai::param::priority)
             }),
+            TASK,
         ],
         description: || t!(ai::tool::set_priority),
     },
@@ -223,6 +235,7 @@ pub static TOOLS: [Tool; 15] = [
             required("op", Type::Choice(SERVICE_OPS), || {
                 t!(ai::param::service_op)
             }),
+            TASK,
         ],
         description: || t!(ai::tool::service_control),
     },
@@ -233,14 +246,40 @@ pub static TOOLS: [Tool; 15] = [
             required("source", Type::Text, || t!(ai::param::source)),
             required("name", Type::Text, || t!(ai::param::startup_name)),
             required("enabled", Type::Boolean, || t!(ai::param::enabled)),
+            TASK,
         ],
         description: || t!(ai::tool::startup_set),
     },
     Tool {
         name: "job",
         effect: Effect::Look,
-        params: &[required("id", Type::Integer, || t!(ai::param::job_id))],
+        params: &[
+            required("id", Type::Integer, || t!(ai::param::job_id)),
+            optional("wait_seconds", Type::Integer, || {
+                t!(ai::param::wait_seconds)
+            }),
+            TASK,
+        ],
         description: || t!(ai::tool::job),
+    },
+    Tool {
+        name: "overview",
+        effect: Effect::Look,
+        params: &[TASK],
+        description: || t!(ai::tool::overview),
+    },
+    Tool {
+        name: "report",
+        effect: Effect::Look,
+        params: &[
+            optional("minutes", Type::Integer, || t!(ai::param::report_minutes)),
+            optional("from_unix_ms", Type::Integer, || {
+                t!(ai::param::from_unix_ms)
+            }),
+            optional("to_unix_ms", Type::Integer, || t!(ai::param::to_unix_ms)),
+            TASK,
+        ],
+        description: || t!(ai::tool::report),
     },
 ];
 
@@ -350,6 +389,9 @@ pub fn check(tool: &Tool, mut args: Map<String, Value>) -> Result<Map<String, Va
             }
             Type::Choice(choices) => value.as_str().is_some_and(|s| choices.contains(&s)),
         };
+        if good && param.name == "task" && !value.as_str().is_some_and(tm_core::ailog::valid_task) {
+            return Err(t!(ai::cli::bad_task).to_owned());
+        }
         if !good {
             let expect = match param.kind {
                 Type::Integer => t!(ai::cli::integer).to_owned(),

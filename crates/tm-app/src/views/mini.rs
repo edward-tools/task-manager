@@ -788,11 +788,12 @@ impl Render for Mini {
                         grid: false,
                         hover: None,
                         marker: None,
+                        selected: None,
                         clock: None,
                         shades: Vec::new(),
                         note: None,
                         events: Vec::new(),
-                        marks: Vec::new(),
+                        marks: Default::default(),
                     };
                     let area = self.area(slot);
                     list = list.child(

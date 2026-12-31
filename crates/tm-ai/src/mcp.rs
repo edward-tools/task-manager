@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Read, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
@@ -12,6 +13,7 @@ use tm_core::t;
 use crate::service::{Answer, Ask};
 use crate::tools::Code;
 use crate::tools::{self, Effect, TOOLS, Tool, Type};
+use crate::wait;
 
 /// 一則訊息的上限；超過的整行丟掉。
 const MESSAGE_LIMIT: usize = 1024 * 1024;
@@ -28,6 +30,8 @@ pub const CHARS: usize = 45_000;
 
 /// 排隊等著做的呼叫最多幾個。
 const WAITING: usize = 64;
+/// 同時在等工作做完的最多幾個（管道連線有限）。
+const WAITS: usize = 2;
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -69,6 +73,8 @@ where
     let mut worker: Option<Sender<(u64, Ask)>> = None;
     let mut started = 0;
     let mut ended = false;
+    // 正在等工作做完的 `job`：各自一條執行緒與連線，不擋排隊的呼叫。
+    let mut waits: Vec<(u64, Call, Arc<AtomicBool>)> = Vec::new();
     loop {
         if running.is_none()
             && let Some(call) = waiting.pop_front()
@@ -79,7 +85,7 @@ where
                 .map_err(|_| io::Error::other(t!(ai::mcp::thread_stopped)))?;
             running = Some((started, call));
         }
-        if ended && running.is_none() {
+        if ended && running.is_none() && waits.is_empty() {
             return Ok(());
         }
         let Ok(event) = inbox.recv() else {
@@ -105,12 +111,36 @@ where
                     let busy = Answer::error(Code::Busy, t!(ai::mcp::queue_full));
                     Some(reply(call.id, finish(call.modern, Ok(tool_result(busy)))))
                 }
-                Step::Call(call) => {
+                Step::Call(call) if wait::seconds(&call.ask).is_some() && waits.len() < WAITS => {
+                    started += 1;
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    wait_apart(
+                        connect.clone(),
+                        events.clone(),
+                        started,
+                        call.ask.clone(),
+                        cancelled.clone(),
+                    );
+                    waits.push((started, *call, cancelled));
+                    None
+                }
+                Step::Call(mut call) => {
+                    // 同時等太多個：照一般查詢馬上回。
+                    if call.ask.tool == "job" {
+                        call.ask.args.remove("wait_seconds");
+                    }
                     waiting.push_back(*call);
                     None
                 }
                 Step::Cancel(id) => {
                     waiting.retain(|call| call.id != id);
+                    waits.retain(|(_, call, cancelled)| {
+                        let found = call.id == id;
+                        if found {
+                            cancelled.store(true, Ordering::SeqCst);
+                        }
+                        !found
+                    });
                     if running.as_ref().is_some_and(|(_, call)| call.id == id) {
                         running = None;
                         worker = None;
@@ -119,6 +149,12 @@ where
                 }
             },
             Event::Input(Message::End) => None,
+            Event::Done(number, result)
+                if let Some(at) = waits.iter().position(|w| w.0 == number) =>
+            {
+                let (_, call, _) = waits.remove(at);
+                Some(reply(call.id, finish(call.modern, Ok(result))))
+            }
             Event::Done(number, result) => match running.take() {
                 Some((current, call)) if current == number => {
                     Some(reply(call.id, finish(call.modern, Ok(result))))
@@ -198,6 +234,23 @@ where
     send
 }
 
+/// 一個要等的 `job`：自己一條執行緒、自己一條連線。
+fn wait_apart<A>(
+    connect: Arc<impl Fn() -> A + Send + Sync + 'static>,
+    events: Sender<Event>,
+    number: u64,
+    request: Ask,
+    cancelled: Arc<AtomicBool>,
+) where
+    A: FnMut(&Ask) -> Answer,
+{
+    thread::spawn(move || {
+        let mut send = connect();
+        let answer = wait::ask(&request, &mut send, || cancelled.load(Ordering::SeqCst));
+        let _ = events.send(Event::Done(number, tool_result(answer)));
+    });
+}
+
 enum Message {
     Line(Vec<u8>),
     TooLong,
@@ -263,6 +316,8 @@ fn handle(line: &[u8]) -> Step {
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": list()})),
         "tools/call" => return call(id, false, params),
+        "prompts/list" => Ok(json!({"prompts": prompts()})),
+        "prompts/get" => prompt(params),
         _ => Err((METHOD_NOT_FOUND, t!(ai::mcp::unknown_method).to_owned())),
     };
     Step::Reply(reply(id, result))
@@ -306,11 +361,13 @@ fn modern(id: Value, method: &str, params: &Value) -> Step {
     let result = match method {
         "server/discover" => Ok(cacheable(json!({
             "supportedVersions": MODERN,
-            "capabilities": {"tools": {}},
+            "capabilities": {"tools": {}, "prompts": {}},
             "instructions": t!(ai::tool::instructions),
         }))),
         "tools/list" => Ok(cacheable(json!({"tools": list()}))),
         "tools/call" => return call(id, true, params),
+        "prompts/list" => Ok(cacheable(json!({"prompts": prompts()}))),
+        "prompts/get" => prompt(params),
         _ => Err((METHOD_NOT_FOUND, t!(ai::mcp::unknown_method).to_owned())),
     };
     Step::Reply(reply(id, finish(true, result)))
@@ -334,10 +391,55 @@ fn initialize(params: &Value) -> Value {
         .unwrap_or(&VERSIONS[0]);
     json!({
         "protocolVersion": version,
-        "capabilities": {"tools": {}},
+        "capabilities": {"tools": {}, "prompts": {}},
         "serverInfo": server_info(),
         "instructions": t!(ai::tool::instructions),
     })
+}
+
+fn prompts() -> Value {
+    json!([
+        {
+            "name": "slow_computer",
+            "title": t!(ai::prompt::slow_title),
+            "description": t!(ai::prompt::slow_about),
+        },
+        {
+            "name": "cannot_delete",
+            "title": t!(ai::prompt::delete_title),
+            "description": t!(ai::prompt::delete_about),
+            "arguments": [{
+                "name": "path",
+                "description": t!(ai::prompt::delete_path),
+                "required": false,
+            }],
+        },
+    ])
+}
+
+fn prompt(params: &Value) -> Result<Value, CallError> {
+    let (about, text) = match params.get("name").and_then(Value::as_str) {
+        Some("slow_computer") => (
+            t!(ai::prompt::slow_about),
+            t!(ai::prompt::slow_text).to_owned(),
+        ),
+        Some("cannot_delete") => {
+            let path = params
+                .pointer("/arguments/path")
+                .and_then(Value::as_str)
+                .filter(|p| !p.trim().is_empty())
+                .unwrap_or(t!(ai::prompt::delete_this));
+            (
+                t!(ai::prompt::delete_about),
+                t!(ai::prompt::delete_text(path)),
+            )
+        }
+        _ => return Err((INVALID_PARAMS, t!(ai::mcp::no_prompt).to_owned())),
+    };
+    Ok(json!({
+        "description": about,
+        "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+    }))
 }
 
 fn schema(tool: &Tool) -> Value {

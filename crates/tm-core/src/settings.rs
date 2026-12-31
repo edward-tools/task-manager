@@ -436,7 +436,7 @@ impl Store {
 const EXTRA_FILE: &str = "settings-new.json";
 
 /// 1.1 之後加的欄位：(上一層, 欄位)。
-const ADDED: [(&str, &str); 14] = [
+const ADDED: [(&str, &str); 16] = [
     ("", "language"),
     ("", "ai_ask_first"),
     ("", "ai_block_processes"),
@@ -449,6 +449,8 @@ const ADDED: [(&str, &str); 14] = [
     ("", "pinned"),
     ("", "security_off"),
     ("alerts", "ignored"),
+    ("alerts", "serious_events"),
+    ("alerts", "serious_ignored"),
     ("mini", "top"),
     ("mini", "pinned"),
 ];
@@ -515,7 +517,8 @@ fn apply_changes(disk: &mut Value, base: &Value, current: &Value) {
             }
             // `mini.pinned` 是開關（不是清單），走下面整個換掉。
             Some(Value::Array(found))
-                if (key == "pinned" || key == "ignored") && new.is_array() =>
+                if (key == "pinned" || key == "ignored" || key == "serious_ignored")
+                    && new.is_array() =>
             {
                 let old = old.and_then(Value::as_array).cloned().unwrap_or_default();
                 let new = new.as_array().cloned().unwrap_or_default();

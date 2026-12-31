@@ -5,7 +5,6 @@
 //! - 危險判斷沿用 `tm_core::action::warning`：預設按鈕是「取消」的那幾種，要使用者在畫面上確認。
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -33,6 +32,8 @@ use tm_core::*;
 
 use crate::feed::{Feed, Shot, now_ms};
 use crate::tools::{self, Code};
+
+mod recent;
 
 /// 一個要求。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,6 +65,12 @@ type Reply = Result<Value, Answer>;
 thread_local! {
     /// 這個要求最近一次失敗的兩種語言版本：AI 拿它那一邊的語言，畫面照使用者的語言。
     static SHOWN: RefCell<Option<Localized>> = const { RefCell::new(None) };
+    /// 這個要求帶的共用編號（`task`）。
+    static TASK: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn current_task() -> Option<String> {
+    TASK.with_borrow(Clone::clone)
 }
 
 /// 畫面也會看到的失敗（改東西的要求沒做成）。
@@ -283,6 +290,7 @@ struct Job {
     state: JobState,
     /// 紀錄用：`not_asked`、`allowed`、`declined`、`no_reply`、`not_answered`。
     confirmation: &'static str,
+    task: Option<String>,
 }
 
 #[derive(Default)]
@@ -317,6 +325,7 @@ pub struct Service {
     log: Mutex<Option<PathBuf>>,
     /// 上面的另一個來源（共用的設定檔）；兩邊都開放才做。
     allow_also: Mutex<Option<Box<dyn Fn() -> AiAllow + Send>>>,
+    screen: Mutex<recent::Screen>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -426,6 +435,13 @@ fn local_time() -> String {
 
 /// Unix 毫秒的本地日期，寫法跟畫面一樣（月/日）。
 fn short_date(at_ms: u64) -> String {
+    local_of(at_ms).map_or_else(
+        || "?".to_owned(),
+        |local| format!("{}/{}", local.wMonth, local.wDay),
+    )
+}
+
+fn local_of(at_ms: u64) -> Option<windows::Win32::Foundation::SYSTEMTIME> {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 
@@ -440,10 +456,10 @@ fn short_date(at_ms: u64) -> String {
         if FileTimeToSystemTime(&file, &mut utc).is_err()
             || SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_err()
         {
-            return "?".to_owned();
+            return None;
         }
     }
-    format!("{}/{}", local.wMonth, local.wDay)
+    Some(local)
 }
 
 /// `X:\…`。
@@ -627,6 +643,9 @@ fn done_value(done: &Done) -> Value {
 impl Job {
     fn value(&self) -> Value {
         let mut out = json!({"id": self.id, "tool": self.tool, "target": self.what.to_string()});
+        if let Some(task) = &self.task {
+            out["task"] = task.as_str().into();
+        }
         let (status, message) = match &self.state {
             JobState::Confirm(_) => ("waiting_user", t!(ai::reply::waiting_confirm).to_owned()),
             JobState::Running(_) => ("waiting_user", t!(ai::reply::still_running).to_owned()),
@@ -643,6 +662,10 @@ impl Job {
         };
         out["status"] = status.into();
         out["message"] = message.into();
+        // 還沒開始做：在等使用者在畫面上按。
+        if matches!(self.state, JobState::Confirm(_)) {
+            out["awaiting_confirmation"] = true.into();
+        }
         json!({ "job": out })
     }
 
@@ -676,6 +699,7 @@ impl Service {
             allow: Mutex::new(AiAllow::ALL),
             allow_also: Mutex::default(),
             log: Mutex::default(),
+            screen: Mutex::default(),
         }
     }
 
@@ -693,10 +717,23 @@ impl Service {
         message: Option<&str>,
         confirmation: &str,
     ) {
+        let task = current_task();
+        self.record_as(tool, target, result, message, confirmation, task.as_deref());
+    }
+
+    fn record_as(
+        &self,
+        tool: &str,
+        target: &str,
+        result: &str,
+        message: Option<&str>,
+        confirmation: &str,
+        task: Option<&str>,
+    ) {
         let Some(file) = lock(&self.log).clone() else {
             return;
         };
-        let line = json!({
+        let mut line = json!({
             "time": local_time(),
             "at_ms": now_ms(),
             "tool": tool,
@@ -706,12 +743,22 @@ impl Service {
             "confirmation": confirmation,
             "administrator": self.actions.holds_admin(),
         });
+        if let Some(task) = task {
+            line["task"] = task.into();
+        }
         let _ = tm_core::ailog::append(&file, &line.to_string());
     }
 
     fn record_job(&self, job: &Job, result: &str, message: Option<&str>) {
         let target = job.what.pick(i18n::screen());
-        self.record(job.tool, target, result, message, job.confirmation);
+        self.record_as(
+            job.tool,
+            target,
+            result,
+            message,
+            job.confirmation,
+            job.task.as_deref(),
+        );
     }
 
     /// 打開後每個會改東西的要求都要使用者在視窗按確認。
@@ -841,6 +888,13 @@ impl Service {
     pub fn handle(&self, ask: &Ask) -> Answer {
         // 回覆用這條執行緒的語言（管道伺服器照 `tm-ai` 說的固定；沒固定就是畫面語言）。
         SHOWN.set(None);
+        TASK.set(
+            ask.args
+                .get("task")
+                .and_then(Value::as_str)
+                .filter(|task| tm_core::ailog::valid_task(task))
+                .map(str::to_owned),
+        );
         let off = || refuse(Code::AiOff, || t!(win::ai::off).to_owned());
         if self.stopped() {
             return off();
@@ -877,6 +931,8 @@ impl Service {
             "service_control" => self.service_control(&args),
             "startup_set" => self.startup_set(&args),
             "job" => self.job(&args),
+            "overview" => self.overview(),
+            "report" => self.report(&args),
             other => Err(fail(Code::BadRequest, t!(ai::reply::not_made(other)))),
         };
         if self.stopped() {
@@ -920,6 +976,10 @@ impl Service {
             let message = (!bad_request).then_some(why.as_str());
             self.record(tool.name, &shown, result, message, "not_asked");
             emit_action(&self.events, None, request, &shown, state);
+        }
+        // 等工作做完的那些重複查詢不一筆一筆列出來。
+        if tool.name == "job" && number(&args, "wait_seconds") == Some(0) {
+            return answer;
         }
         let what = if args.is_empty() {
             tool.name.to_owned()
@@ -1255,6 +1315,9 @@ impl Service {
 
     /// 事件時間軸，跟畫面同一份（合併過的列，新的在前）。
     fn events(&self, args: &Map<String, Value>) -> Reply {
+        if let Some(id) = number(args, "snapshot") {
+            return self.snapshot_content(id);
+        }
         let now = now_ms();
         let to = number(args, "to_unix_ms").unwrap_or(now);
         let keep = tm_core::events::KEEP_MS / daylog::MINUTE_MS;
@@ -1267,8 +1330,7 @@ impl Service {
         let category = word(args, "category")
             .and_then(|code| EventKind::ALL.into_iter().find(|c| c.code() == code));
         let file = lock(&self.log).clone();
-        let mut events = self.actions.event_log(file.as_deref(), now);
-        tm_core::security::add_to(&mut events, file.as_deref());
+        let events = self.event_data(now);
         // 安全類要靠資安提醒那份紀錄：它缺什麼要講。
         let security_notes = category
             .is_none_or(|c| c == EventKind::Security)
@@ -1294,12 +1356,19 @@ impl Service {
                     "target": action.target,
                     "result": action.result,
                     "confirmation": action.confirmation,
+                    "app": action.app.code(),
                 });
+                if let Some(task) = &action.task {
+                    item["ai"]["task"] = task.as_str().into();
+                }
             }
             item
         });
         out.insert("from_unix_ms".into(), from.into());
         out.insert("to_unix_ms".into(), to.into());
+        if category.is_none() {
+            out.insert("snapshots".into(), self.snapshots_between(from, to).into());
+        }
         // 紀錄只剩一部分或讀不到：空清單不代表沒有問題。
         let mut notes = events.notes(from, category, short_date);
         // 要的範圍超過 30 天前：講明沒有查那一段。
@@ -1374,43 +1443,14 @@ impl Service {
             return Err(fail(Code::BadRequest, t!(ai::reply::bad_range)));
         }
         let limit = number(args, "limit").unwrap_or(60).clamp(1, 500);
-        // 每一分鐘秒級紀錄涵蓋多久（看整個記憶體裡的，不受要求的範圍限制）。
-        let mut seconds: HashMap<u64, u64> = HashMap::new();
-        let mut recent: Vec<Minute> = Vec::new();
-        for point in lock(&self.live).points() {
-            *seconds.entry(point.at_ms / daylog::MINUTE_MS).or_default() += point.covered_ms;
-            if (from..=to).contains(&point.at_ms) {
-                recent.push(live_record(point));
-            }
-        }
-        // 同一分鐘兩邊都有時，用涵蓋得多的那一份（一樣多用秒級的）。
-        let mut warning = None;
-        let mut records = Vec::new();
-        if let Some(folder) = folder {
-            let (found, problem) = daylog::read(folder, from, to).map_err(read_failed)?;
-            warning = problem;
-            records = found
-                .into_iter()
-                .filter(|r| {
-                    let live = seconds.get(&(r.at_ms / daylog::MINUTE_MS));
-                    live.is_none_or(|&live| r.duration_ms() > live)
-                })
-                .collect();
-        }
-        let older = !records.is_empty();
-        let stored: HashSet<u64> = records
-            .iter()
-            .map(|r| r.at_ms / daylog::MINUTE_MS)
-            .collect();
-        recent.retain(|r| !stored.contains(&(r.at_ms / daylog::MINUTE_MS)));
-        // 分鐘紀錄的時間是那一分鐘的開頭，結尾要再加一分鐘；秒級的時間就是結尾。
-        let end = records
-            .iter()
-            .map(|r| r.at_ms + daylog::MINUTE_MS)
-            .chain(recent.iter().map(|r| r.at_ms + 1))
-            .max();
-        records.extend(recent);
-        records.sort_by_key(|r| r.at_ms);
+        let live = lock(&self.live).clone();
+        let recorded = tm_core::timeline::recorded(folder, &live, from, to).map_err(read_failed)?;
+        let (records, older, end, warning) = (
+            recorded.records,
+            recorded.stored,
+            recorded.end_ms,
+            recorded.warning,
+        );
         let total = records.len();
         // 照實際有紀錄的那段分，不是照要求的範圍：只有後面幾分鐘有資料時才不會併得太粗。
         let span = match (records.first(), end) {
@@ -1844,6 +1884,7 @@ impl Service {
             action,
             state,
             confirmation: "not_asked",
+            task: current_task(),
         });
         if jobs.list.len() > JOBS
             && let Some(at) = jobs.list.iter().position(|j| !j.unfinished())
@@ -1894,11 +1935,13 @@ impl Service {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finish(
         &self,
         id: u64,
         tool: &str,
         confirmation: &str,
+        task: Option<&str>,
         what: &Localized,
         action: &Action,
         result: Result<Done, ActionError>,
@@ -1925,7 +1968,14 @@ impl Service {
             Err(error) => ("failed", Some(action_failure(error).1)),
         };
         let target = what.pick(i18n::screen());
-        self.record(tool, target, outcome, message.as_deref(), confirmation);
+        self.record_as(
+            tool,
+            target,
+            outcome,
+            message.as_deref(),
+            confirmation,
+            task,
+        );
         emit_state(&self.events, Some(id), target, shown);
         JobState::Finished(result)
     }
@@ -1970,6 +2020,7 @@ impl Service {
                             job.id,
                             job.tool,
                             job.confirmation,
+                            job.task.as_deref(),
                             &job.what,
                             &job.action,
                             result,

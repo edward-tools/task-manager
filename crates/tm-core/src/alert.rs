@@ -12,6 +12,7 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use crate::daylog::KEEP_DAYS;
+use crate::events::Happened;
 use crate::format;
 use crate::i18n::{self, Lang};
 use crate::model::{ProcessKey, ProcessKind, Snapshot, Text};
@@ -37,6 +38,11 @@ pub struct AlertSettings {
     pub for_seconds: u32,
     /// 不再提醒的程式（執行檔完整路徑，不分大小寫）。
     pub ignored: Vec<String>,
+    /// 嚴重事件（藍屏、磁碟與硬體錯誤、程式一直當掉）要不要提醒；跟 `enabled` 各自獨立，
+    /// 預設開。規則在 [`crate::serious`]。
+    pub serious_events: bool,
+    /// 按過「別再提醒」的嚴重事件種類（`crate::serious::Group::key`）。
+    pub serious_ignored: Vec<String>,
 }
 
 impl AlertSettings {
@@ -126,6 +132,20 @@ pub enum Told {
         free: u64,
         seconds: u64,
     },
+    BlueScreen {
+        code: u32,
+    },
+    Unclean,
+    DiskError {
+        trouble: crate::events::Trouble,
+        disk: crate::events::DiskRef,
+    },
+    Hardware,
+    /// 同一個程式短時間內當掉 `count` 次。
+    Crashing {
+        name: String,
+        count: u32,
+    },
 }
 
 impl Record {
@@ -171,6 +191,17 @@ impl Record {
                 &format::bytes(*free),
                 *seconds
             )),
+            Told::BlueScreen { code } => Happened::Crash { code: Some(*code) }.text(),
+            Told::Unclean => Happened::Crash { code: None }.text(),
+            Told::DiskError { trouble, disk } => Happened::Disk {
+                trouble: *trouble,
+                disk: disk.clone(),
+            }
+            .text(),
+            Told::Hardware => Happened::Hardware.text(),
+            Told::Crashing { name, count } => {
+                crate::t!(core::alert::crashing(&i18n::relabel_program(name), *count))
+            }
         }
     }
 
@@ -265,6 +296,8 @@ impl Default for AlertSettings {
             disk_free_bytes: None,
             for_seconds: 60,
             ignored: Vec::new(),
+            serious_events: true,
+            serious_ignored: Vec::new(),
         }
     }
 }
@@ -277,6 +310,8 @@ pub enum Kind {
     ProcessMemory(ProcessKey),
     /// 代號的字母與它在第幾顆磁碟。
     Disk(char, u32),
+    /// 嚴重事件的一種（`crate::serious::Group` 的雜湊）。
+    Serious(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -528,6 +563,7 @@ impl Watcher {
             Kind::Cpu => settings.cpu_percent.is_some(),
             Kind::Memory => settings.memory_percent.is_some(),
             Kind::Disk(..) => settings.disk_free_bytes.is_some(),
+            Kind::Serious(_) => true,
             Kind::ProcessCpu(key) => settings.process_cpu_percent.is_some() && alive.contains(key),
             Kind::ProcessMemory(key) => {
                 settings.process_memory_bytes.is_some() && alive.contains(key)

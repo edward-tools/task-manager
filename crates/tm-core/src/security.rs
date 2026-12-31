@@ -286,7 +286,7 @@ impl Finding {
 }
 
 /// 時間軸上的一筆變動（不列在「要看」清單）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
     Startup,
@@ -298,6 +298,28 @@ pub enum ChangeKind {
 }
 
 impl ChangeKind {
+    pub fn why(self) -> &'static str {
+        match self {
+            Self::Startup => t!(security::change_why::startup),
+            Self::Service => t!(security::change_why::service),
+            Self::Task => t!(security::change_why::task),
+            Self::Exclusion => t!(security::change_why::exclusion),
+            Self::LogCleared => t!(security::change_why::log_cleared),
+            Self::Detection => t!(security::change_why::detection),
+        }
+    }
+
+    pub fn advice(self) -> &'static str {
+        match self {
+            Self::Startup => t!(security::change_advice::startup),
+            Self::Service => t!(security::change_advice::service),
+            Self::Task => t!(security::change_advice::task),
+            Self::Exclusion => t!(security::change_advice::exclusion),
+            Self::LogCleared => t!(security::change_advice::log_cleared),
+            Self::Detection => t!(security::advice::detection),
+        }
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Self::Startup => "new_startup",
@@ -310,7 +332,7 @@ impl ChangeKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Change {
     pub at_ms: u64,
     pub kind: ChangeKind,
@@ -942,6 +964,7 @@ pub fn add_to(events: &mut Events, ai_log: Option<&Path>) {
             at_ms: change.at_ms,
             what: Happened::Security(change),
             sources: Vec::new(),
+            path: None,
         }));
     events.events.sort_by_key(|e| e.at_ms);
 }

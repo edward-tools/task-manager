@@ -7,26 +7,28 @@ description: Look at this PC and manage its programs through "Task Manager TM" r
 
 Look at this PC, and do the management actions the user asks for, through the Task Manager TM the user is running.
 
-Queries (`processes`, `process`, `performance`, `history`, `events`, `security`, `ports`, `who_locks`, `services`, `startup`, `job`) can be run directly. `end_process`, `set_priority`, `service_control` and `startup_set` change things: use them only when the user asks, and ask first if you aren't sure which program is meant.
+Queries (`processes`, `process`, `performance`, `history`, `events`, `security`, `ports`, `who_locks`, `services`, `startup`, `job`, `overview`, `report`) can be run directly. `end_process`, `set_priority`, `service_control` and `startup_set` change things: use them only when the user asks, and ask first if you aren't sure which program is meant.
 
 <!-- tools -->
 | Tool | Command line |
 |---|---|
-| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
-| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>]` |
-| `performance` | `tm-ai performance` |
-| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>]` |
-| `events` | `tm-ai events [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>]` |
-| `security` | `tm-ai security` |
-| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>]` |
-| `who_locks` | `tm-ai who-locks --path <path>` |
-| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>]` |
-| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
-| `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime>` |
-| `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority>` |
-| `service_control` | `tm-ai service-control --name <name> --op <op>` |
-| `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled>` |
-| `job` | `tm-ai job --id <id>` |
+| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--task <task>]` |
+| `performance` | `tm-ai performance [--task <task>]` |
+| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--task <task>]` |
+| `events` | `tm-ai events [--snapshot <snapshot>] [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `security` | `tm-ai security [--task <task>]` |
+| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `who_locks` | `tm-ai who-locks --path <path> [--task <task>]` |
+| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime> [--task <task>]` |
+| `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority> [--task <task>]` |
+| `service_control` | `tm-ai service-control --name <name> --op <op> [--task <task>]` |
+| `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled> [--task <task>]` |
+| `job` | `tm-ai job --id <id> [--wait-seconds <wait_seconds>] [--task <task>]` |
+| `overview` | `tm-ai overview [--task <task>]` |
+| `report` | `tm-ai report [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--task <task>]` |
 <!-- /tools -->
 
 If the MCP tools (server `tm`) are available, use them. Otherwise run the command line; the default install location is:
@@ -41,7 +43,9 @@ Find the busiest program, check its ports, end it:
 1. `processes` (sorted by CPU by default; give `sort` = `memory` to look at memory). Note `pid` and `created_filetime`.
 2. `ports` with `pid` to see which ports it has open. To go the other way, give `port`.
 3. When the user asks to end it: `end_process` with the same `pid` and `created_filetime`.
-4. It has ended only when the returned `job.status` is `done`. On `waiting_user`, ask the user to click on screen, check with `job` a few seconds later, and don't repeat the action.
+4. It has ended only when the returned `job.status` is `done`. On `waiting_user` with `awaiting_confirmation`, ask the user to click on screen and check with `job` afterwards; without it the action is still running, so `job` with `wait_seconds`. Don't repeat the action.
+
+PC slow or "what is going on": start with `overview`. "What just happened": `report`. Pass the same `task` in every step of one request (for example `slow-0101-2130`; it only groups records and grants nothing). The MCP prompts `slow_computer` and `cannot_delete` are ready-made steps.
 
 ## Reading results
 

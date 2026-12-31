@@ -3,11 +3,13 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tm_core::{format, t};
 
 use crate::theme::{self, Palette, SMALL};
+use crate::ui::icon;
 
 /// 點數多於這個就直接連直線：點已經密到看不出折角。
 const SMOOTH_LIMIT: usize = 150;
@@ -225,6 +227,8 @@ pub struct ChartSpec {
     pub hover: Option<f32>,
     /// 往回看時點住的那一刻。
     pub marker: Option<f32>,
+    /// 拖曳選起來的一段：（離右邊緣最遠幾秒, 最近幾秒）。
+    pub selected: Option<(f32, f32)>,
     /// 現在是 Unix 毫秒幾點；有給的話提示顯示日期時間，不是「幾分幾秒前」。
     pub clock: Option<u64>,
     /// 畫淡色底的時段：（離右邊緣最遠幾秒, 最近幾秒）。
@@ -234,44 +238,102 @@ pub struct ChartSpec {
     /// 圖上的記號（提醒）：（離右邊緣幾秒, 滑鼠停在附近時多說的字）。
     pub events: Vec<(f32, SharedString)>,
     /// 事件時間軸的記號；擠在一起的同一種合成一個寫數量。
-    pub marks: Vec<Mark>,
+    pub marks: std::rc::Rc<Vec<Mark>>,
 }
 
 /// 一則事件時間軸的記號。
 pub struct Mark {
     /// 離右邊緣幾秒。
     pub age: f32,
-    /// AI 動作（紫色圓形）；否則是 Windows 事件（琥珀色方形）。
-    pub ai: bool,
+    pub kind: MarkKind,
     pub text: SharedString,
+}
+
+/// 記號的種類：問題、AI 動作、其他三列裡的「變動」各一種樣子。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkKind {
+    /// Windows 事件（琥珀色方形）。
+    Problem,
+    /// AI 動作（紫色圓形）。
+    Ai,
+    /// Windows 更新、安裝與移除、開關機、出事存證：白底加框的小圖示。
+    Update,
+    Install,
+    Power,
+    Incident,
+}
+
+impl MarkKind {
+    /// 畫在第幾列。
+    fn row(self) -> usize {
+        match self {
+            Self::Problem => 0,
+            Self::Ai => 1,
+            Self::Update | Self::Install | Self::Power | Self::Incident => 2,
+        }
+    }
+
+    /// 「變動」那一列的圖示。
+    pub fn icon(self) -> Option<IconName> {
+        match self {
+            Self::Problem | Self::Ai => None,
+            Self::Update => Some(IconName::RefreshCw),
+            Self::Install => Some(IconName::Package),
+            Self::Power => Some(IconName::Power),
+            Self::Incident => Some(IconName::Camera),
+        }
+    }
 }
 
 /// 記號中心至少隔這麼遠（三位數的記號約 22 寬）。
 const CLUSTER: f32 = 24.;
 
 /// 擠在一起的事件：（中心離左緣幾像素, 各則的字, 新的在前）。
-fn clusters(marks: &[Mark], ai: bool, span: f32, width: f32) -> Vec<(f32, Vec<SharedString>)> {
+pub(crate) fn clusters(marks: &[Mark], row: usize, span: f32, width: f32) -> Vec<Cluster> {
     let edge = CLUSTER / 2.;
-    let mut placed: Vec<(f32, &SharedString)> = marks
+    let mut placed: Vec<(f32, &Mark)> = marks
         .iter()
-        .filter(|m| m.ai == ai && m.age <= span)
+        .filter(|m| m.kind.row() == row && m.age <= span)
         // 先收進左右邊界再分群，邊上的兩個記號才不會疊在一起。
         .map(|m| {
             let x = width - m.age / span * width;
-            (x.clamp(edge, (width - edge).max(edge)), &m.text)
+            (x.clamp(edge, (width - edge).max(edge)), m)
         })
         .collect();
     // 左到右。
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
     // 記號畫在那一群最左邊那一則的位置，兩個記號一定隔得開。
-    let mut found: Vec<(f32, Vec<SharedString>)> = Vec::new();
-    for (x, text) in placed {
+    let mut found: Vec<Cluster> = Vec::new();
+    for (x, mark) in placed {
         match found.last_mut() {
-            Some((first, texts)) if x - *first <= CLUSTER => texts.insert(0, text.clone()),
-            _ => found.push((x, vec![text.clone()])),
+            Some(held) if x - held.x <= CLUSTER => {
+                held.texts.push(mark.text.clone());
+                if held.kind != mark.kind {
+                    held.mixed = true;
+                }
+            }
+            _ => found.push(Cluster {
+                x,
+                kind: mark.kind,
+                mixed: false,
+                texts: vec![mark.text.clone()],
+            }),
         }
     }
+    // 收的時候往後放，最後倒過來（每筆往前插的話，一群很多筆會很慢）。
+    for held in &mut found {
+        held.texts.reverse();
+    }
     found
+}
+
+pub(crate) struct Cluster {
+    x: f32,
+    kind: MarkKind,
+    /// 一群裡不只一種。
+    mixed: bool,
+    /// 新的在前。
+    texts: Vec<SharedString>,
 }
 
 /// 離指定秒數最近的值。
@@ -354,6 +416,14 @@ fn paint(
         let (a, b) = (x(from), x(to));
         line_quad(a, top, b - a, height, colors.muted.opacity(0.14), window);
     }
+    if let Some((from, to)) = spec.selected {
+        let x = |age: f32| left + width - (age / spec.span).clamp(0., 1.) * width;
+        let (a, b) = (x(from), x(to));
+        line_quad(a, top, b - a, height, colors.cpu.opacity(0.20), window);
+        for edge in [a, b - 1.] {
+            line_quad(edge.max(left), top, 1., height, colors.cpu, window);
+        }
+    }
     let mut geometry = state.geometry.borrow_mut();
     if !geometry
         .as_ref()
@@ -386,8 +456,15 @@ fn paint(
 }
 
 /// 事件時間軸兩種來源的顏色（記號、清單的類別字、圖例共用）。
-pub fn mark_color(ai: bool, colors: Palette) -> Hsla {
-    if ai { colors.memory } else { colors.warning }
+pub fn mark_color(kind: MarkKind, colors: Palette) -> Hsla {
+    match kind {
+        MarkKind::Problem => colors.warning,
+        MarkKind::Ai => colors.memory,
+        MarkKind::Update => colors.cpu,
+        MarkKind::Install => colors.disk,
+        MarkKind::Power => colors.muted,
+        MarkKind::Incident => colors.text,
+    }
 }
 
 /// 游標離記號中心多近算停在上面，以及一次最多寫幾則。
@@ -481,10 +558,8 @@ pub fn chart(
                     .child(t!(perf::chart::more_alerts(near.len() - MARKS_SHOWN))),
             );
         }
-        let both = [false, true]
-            .into_iter()
-            .flat_map(|ai| clusters(&spec.marks, ai, spec.span, width));
-        for (index, (x, texts)) in both.enumerate() {
+        let all = (0..3).flat_map(|row| clusters(&spec.marks, row, spec.span, width));
+        for (index, Cluster { x, texts, .. }) in all.enumerate() {
             if (x - cursor).abs() > CLUSTER / 2. {
                 continue;
             }
@@ -512,37 +587,59 @@ pub fn chart(
         }
     });
     // 上一次畫出來的寬度；第一次還沒有，下一次重畫就有。
-    // 兩種各排一列，不會互相蓋住。
+    // 三種各排一列，不會互相蓋住。
     let mut dots = Vec::new();
     if width > CLUSTER {
-        for (ai, row, name) in [(false, 0., "chart-event"), (true, 16., "chart-ai")] {
-            for (index, (x, texts)) in clusters(&spec.marks, ai, spec.span, width)
+        for (row, name) in ["chart-event", "chart-ai", "chart-change"]
+            .into_iter()
+            .enumerate()
+        {
+            for (index, found) in clusters(&spec.marks, row, spec.span, width)
                 .into_iter()
                 .enumerate()
             {
-                let many = texts.len() > 1;
-                let size = if many { 14. } else { 10. };
+                let count = found.texts.len();
+                let many = count > 1;
+                let kind = found.kind;
+                let change = row == 2;
+                let size = if many || change { 14. } else { 10. };
+                let color = if found.mixed {
+                    colors.text
+                } else {
+                    mark_color(kind, colors)
+                };
                 let mark = div()
                     .id((name, index))
                     .test_support()
                     .absolute()
-                    .top(px(row))
-                    .left(px((x - size / 2.).round()))
+                    .top(px(row as f32 * 16.))
+                    .left(px((found.x - size / 2.).round()))
                     .h(px(size))
                     .min_w(px(size))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(mark_color(ai, colors))
+                    .when(!change, |this| this.bg(color))
                     // 方形加框，跟提醒的琥珀色直條分開。
-                    .when(ai, |this| this.rounded_full())
-                    .when(!ai, |this| this.border_1().border_color(colors.text))
+                    .when(kind == MarkKind::Ai, |this| this.rounded_full())
+                    .when(kind == MarkKind::Problem, |this| {
+                        this.border_1().border_color(colors.text)
+                    })
+                    .when(change, |this| {
+                        this.bg(colors.card)
+                            .border_1()
+                            .border_color(color)
+                            .rounded(px(3.))
+                    })
                     .when(many, |this| {
                         this.px(px(2.))
                             .text_size(px(9.5))
                             .line_height(px(10.))
-                            .text_color(colors.accent_text)
-                            .child(texts.len().to_string())
+                            .text_color(if change { color } else { colors.accent_text })
+                            .child(count.to_string())
+                    })
+                    .when_some(kind.icon().filter(|_| !many), |this, name| {
+                        this.child(icon(name, 10., color))
                     });
                 dots.push(mark);
             }

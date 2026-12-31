@@ -514,6 +514,9 @@ pub mod alert {
     pub fn top(text: &str, list: &[String]) -> String {
         format!("{text}. Top processes: {}", list.join(", "))
     }
+    pub fn crashing(name: &str, count: u32) -> String {
+        format!("{name} crashed {count} times within 10 minutes")
+    }
 }
 
 pub mod record {

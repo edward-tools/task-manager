@@ -9,6 +9,7 @@ use tm_core::daylog::{MINUTE_MS, Minute, Program};
 use tm_core::format;
 use tm_core::history::Busy;
 use tm_core::i18n;
+use tm_core::incident::SPAN_MS;
 use tm_core::reading::DASH;
 use tm_core::t;
 use tm_core::timeline::{Blank, Range, Timeline, live_record};
@@ -142,7 +143,7 @@ impl Main {
 
     pub(super) fn set_range(&mut self, range: Range, cx: &mut Context<Self>) {
         if self.perf.range != range {
-            self.perf.picked = None;
+            self.perf.unpick();
         }
         self.perf.range = range;
         self.perf.hover = None;
@@ -310,11 +311,12 @@ impl Main {
                 .perf
                 .picked
                 .map(|at| now.saturating_sub(at) as f32 / 1000.),
+            selected: self.perf.selection().map(|(from, to)| (age(from), age(to))),
             clock: Some(now),
             shades,
             note: blank_note,
             events: self.alert_marks(now, span),
-            marks: self.event_marks(now, span),
+            marks: self.event_marks(now, span, cx),
         };
         let down = area.clone();
         let moved = area.clone();
@@ -332,10 +334,16 @@ impl Main {
                 }
             }))
             .on_click(cx.listener(move |m, event: &ClickEvent, _, cx| {
+                if m.perf.dragged {
+                    return;
+                }
                 let age = down.age_at(event.position().x, span);
                 m.perf.picked = Some(pointed.at_age(age));
                 cx.notify();
             }));
+        let dragging = timeline.clone();
+        let graph = Self::selectable(graph, &area, span, move |age| dragging.at_age(age), cx);
+        let selected = self.selection_card(colors, cx);
         let picked = self.perf.picked.and_then(|at| {
             let (start, record) = timeline.slot_at(at)?;
             let why = timeline.blank_at(at);
@@ -358,6 +366,7 @@ impl Main {
                     .child(t!(perf::long::since_hint(&first))),
             )
             .children(picked)
+            .children(selected)
     }
 
     fn picked_slot(
@@ -503,9 +512,37 @@ impl Main {
         colors: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        // 那一段裡（含前後 2 分鐘）存過證據的，最靠近點的那一份。
+        let span = self.picked_span();
+        let incident = span.and_then(|(from, to)| {
+            let near = from.saturating_sub(SPAN_MS)..=to.saturating_add(SPAN_MS);
+            let picked = self.perf.picked.unwrap_or(from + (to - from) / 2);
+            self.guard
+                .list
+                .iter()
+                .filter(|i| near.contains(&i.id))
+                .min_by_key(|i| i.id.abs_diff(picked))
+                .map(|i| i.id)
+        });
         div()
             .flex()
+            .flex_wrap()
             .gap(px(6.))
+            .children(incident.map(|id| {
+                segment(
+                    "picked-incident",
+                    t!(timeline::open_incident),
+                    false,
+                    colors,
+                )
+                .test_support()
+                .on_click(cx.listener(move |m, _, w, cx| m.open_incident(id, w, cx)))
+            }))
+            .children(span.map(|(from, to)| {
+                segment("picked-report", t!(timeline::report_picked), false, colors)
+                    .test_support()
+                    .on_click(cx.listener(move |m, _, w, cx| m.open_report(from, to, w, cx)))
+            }))
             .children(export.then(|| {
                 segment("export-picked", t!(perf::long::export), false, colors)
                     .test_support()
@@ -515,10 +552,48 @@ impl Main {
                 segment("unpick", t!(perf::long::clear), false, colors)
                     .test_support()
                     .on_click(cx.listener(|m, _, _, cx| {
-                        m.perf.picked = None;
+                        m.perf.unpick();
                         cx.notify();
                     })),
             )
+    }
+
+    /// 拖曳選起來的那一段：起訖時間與「整理這一段」。
+    pub(super) fn selection_card(
+        &self,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (from, to) = self.perf.selection()?;
+        // 30 分鐘的圖可以只選幾十秒，要寫到秒才分得出起訖。
+        let stamp = |at| match self.perf.range.is_stored() {
+            true => when(at),
+            false => tm_win::window::local_time_seconds(at).unwrap_or_else(|| "—".to_owned()),
+        };
+        Some(
+            div()
+                .id("selected")
+                .test_support()
+                .p(px(12.))
+                .rounded(px(theme::CARD_RADIUS))
+                .border_1()
+                .border_color(colors.warning)
+                .bg(colors.card)
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("selected-range")
+                        .test_support()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t!(timeline::selected(&stamp(from), &stamp(to)))),
+                )
+                .child(self.picked_buttons(false, colors, cx))
+                .into_any_element(),
+        )
     }
 
     /// 點住的那一段：（起, 迄, 那一段的彙整）。30 分鐘裡是那一刻。
@@ -536,6 +611,22 @@ impl Main {
         }
         let point = self.shown_history().at(picked)?;
         Some((point.at_ms, point.at_ms, live_record(point)))
+    }
+
+    /// 點住的那一段（整理用）：長圖是那一格，30 分鐘是那一刻的前後 5 分鐘。
+    fn picked_span(&self) -> Option<(u64, u64)> {
+        const AROUND: u64 = 5 * MINUTE_MS;
+        if let Some(span) = self.perf.selection() {
+            return Some(span);
+        }
+        let picked = self.perf.picked?;
+        if !self.perf.range.is_stored() {
+            let to = picked.saturating_add(AROUND).min(now_ms());
+            return Some((picked.saturating_sub(AROUND), to.max(picked)));
+        }
+        let data = self.long.data.as_ref().filter(|d| d.0 == self.perf.range)?;
+        let (start, _) = data.2.slot_at(picked)?;
+        Some((start, data.2.slot_end(start)))
     }
 
     /// 匯出點住那一段的 CSV 內容：（表頭, 各列）。

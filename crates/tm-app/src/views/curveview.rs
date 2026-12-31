@@ -268,11 +268,12 @@ impl Main {
                 grid: false,
                 hover: None,
                 marker: None,
+                selected: None,
                 clock: None,
                 shades: Vec::new(),
                 note: None,
                 events: Vec::new(),
-                marks: Vec::new(),
+                marks: Default::default(),
             };
             charts = charts.child(
                 div()

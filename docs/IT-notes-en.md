@@ -1,16 +1,42 @@
-# Task Manager TM 1.2.2: notes for IT
+# Task Manager TM 1.3.0: notes for IT
 
 Compiled from the program's source code and the import tables of the release executables.
 
 ## What it is
 
-A task manager for Windows, developed independently (Rust, UI built with GPUI), x64. It shows processes and performance and an event timeline (read from the Windows event logs), gives security notices (read-only, notices only), ends processes, manages services and startup apps, and has a local connection for AI tools (off by default).
+A task manager for Windows, developed independently (Rust, UI built with GPUI), x64. It shows processes and performance and an event timeline (read from the Windows event logs), alerts on serious events, saves incident snapshots, works with File Manager FM, gives security notices (read-only, notices only), ends processes, manages services and startup apps, and has a local connection for AI tools (off by default).
+
+## What's new in 1.3.0
+
+### Working with File Manager FM
+
+- Finding File Manager FM: first a running `fm.exe` of the same user and logon session (processes are listed and its full path read), otherwise `%LOCALAPPDATA%\Programs\FileManagerFm\fm.exe`. It counts only if the product name in its version information is 「檔案總管 FM」 and the version is 1.6.0 or later. Looked up in the background when a window opens or comes to the front, at most every 30 seconds. If not found, nothing related is shown.
+- Starting FM: only when the user picks "Open folder in File Manager FM" from a right-click menu, `fm.exe --select <full path>` is run (arguments passed separately). When Task Manager TM runs as administrator, FM is started through File Explorer so that it is not elevated.
+- `tm.exe --select-process <PID> <creation time>` (used by File Manager FM): **it only selects that program on the Details page; nothing is ended or run**. If the creation time does not match (the PID was reused) or the program has ended, it only says it has exited. If Task Manager TM is already open, the new process hands the request to the most recently used window of the same user with a window message (`WM_COPYDATA`, fixed 12 bytes) and exits; a malformed message is dropped. An elevated window accepts this message from a normal process.
+- Reading FM's AI log: `%LOCALAPPDATA%\FileManagerFm\ai-log.jsonl`, **read-only** (FM may write or delete it at the same time), never changed or cleared; unreadable lines are skipped. Its entries appear on the timeline, in summaries and in replies to AI tools; an incident snapshot takes in the entries that exist within 2 minutes either side.
+- APIs used: `CreateToolhelp32Snapshot`, `OpenProcess` (query only), `OpenProcessToken`, version information queries (finding FM); `SetWindowSubclass`, `SetPropW`, `EnumWindows`, `SendMessageTimeoutW`, `ChangeWindowMessageFilterEx`, `AllowSetForegroundWindow` (handing the request to an open window).
+
+### Additional records read by the timeline
+
+See the 1.3.0 rows under the event timeline records below. `EvtSubscribe` is also used to be told of new events, only these (marked "serious events" in the table, plus program crashes and hangs): in the System log `Microsoft-Windows-Kernel-Power` 41, `Microsoft-Windows-WER-SystemErrorReporting` 1001, `stornvme` / `storahci` 129 and 11, `disk` 7, 11, 51, 153 and 154, and `Microsoft-Windows-WHEA-Logger` (Critical and Error levels); in the Application log `Application Error` 1000 and `Application Hang` 1002.
+
+### Serious event alerts and incident snapshots
+
+- Serious event alerts are on by default (can be turned off in Settings): blue screen or unexpected shutdown, disk error, hardware error (WHEA), the same program crashing 3 or more times in 10 minutes. Once per kind every 6 hours. Alerts only; no action is taken.
+- Incident snapshots: one file is written when an alert appears, a program crashes or stops responding, or a blue screen, disk or hardware error happens. It holds the reason, the usage records that exist within 2 minutes before and after, with the names of the busiest programs each second, the 20 busiest programs at that moment (name and CPU, memory, disk and network use) and the events of that time (including AI actions, which may hold file paths). **No command lines.** One snapshot holds at most 20 busiest programs, 100 events and 10 reasons. Not encrypted; kept on this PC, and Task Manager TM itself does not upload it. If you turn on the AI connection, AI tools can read it and may send it to their service. Things that happened while Task Manager TM was closed are not saved afterwards, unless they had just happened (within 2 minutes).
+- Location `%LOCALAPPDATA%\TaskManagerTm\incidents\`, at most 50 files, 30 days and 20 MB in total; can be cleared in Settings.
+
+### AI tools
+
+- New tools `overview` and `report`; `events` gains the `snapshot` parameter (read one incident snapshot) and `snapshots[]`; `job` gains `wait_seconds` (at most 50; while waiting for the user's confirmation it returns at once with `awaiting_confirmation`); the event list in `overview` comes with `events_range`; an incident snapshot too large for AI is trimmed, with the number left out in `events_omitted`; for a File Manager FM action whose record can't tell whether the user was asked, the value is `unknown`; every tool gains an optional `task` (1–40 letters, digits, `-`, `_`; only for grouping, written to the AI log, authorizes nothing).
+- Two MCP prompts, `slow_computer` and `cannot_delete` (text of the steps only).
+- `overview` returns the path, signature, publisher, user name and command line of the busiest programs; command lines follow the existing masking and the "Show AI command lines and window titles" switch. Permissions and confirmations are unchanged.
 
 ## How to get it
 
 Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
 
-The installer on the release page is named `task-manager-tm-1.2.2-x64.msi`.
+The installer on the release page is named `task-manager-tm-1.3.0-x64.msi`.
 
 ## Install location and uninstall
 
@@ -22,10 +48,10 @@ The installer on the release page is named `task-manager-tm-1.2.2-x64.msi`.
 
 | Action | Command |
 |---|---|
-| Silent install | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn` |
-| Silent install with a set language | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
-| Silent uninstall | `msiexec /x task-manager-tm-1.2.2-x64.msi /qn` |
-| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.2.2-x64.msi TARGETDIR=C:\Temp /qn` |
+| Silent install | `msiexec /i task-manager-tm-1.3.0-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.3.0-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.3.0-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.3.0-x64.msi TARGETDIR=C:\Temp /qn` |
 
 The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
 
@@ -35,7 +61,7 @@ After upgrading from 1.1.0, if a 1.1.0 window is still open, the new version sho
 
 Another case that returns 1603: a memory dump is being created **with administrator rights**. Wait for it to finish and install again. A dump created with standard rights does not affect installation.
 
-Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.2.2 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
+Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.3.0 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
 
 ## The four executables
 
@@ -110,22 +136,28 @@ The import tables were read from the release build with `dumpbin /imports`. The 
 
 ## Event logs read by the event timeline
 
-Read in the background while the 30-minute, 24-hour, 7-day or 30-day graph is shown on the Performance page (once a minute while open), and when an AI tool calls `events`. Only the last 30 days. Standard user rights; the Security log is not read; event logs are never cleared or written; no network; events are not stored separately (the security notices keep the names and times of the changes they see; see the next section).
+Read in the background while the 30-minute, 24-hour, 7-day or 30-day graph is shown on the Performance page (once a minute while open), and when an AI tool calls `events`, `overview` or `report`. While Task Manager TM is open it also reads at start-up and when a new serious event, program crash or hang appears (for alerts and snapshots), and once more when each snapshot is completed about 2 minutes later. Only the last 30 days. Standard user rights; the Security log is not read; event logs are never cleared or written; no network; events are not stored separately (except in incident snapshots; the security notices keep the names and times of the changes they see; see the next section).
 
 | Log | Provider | Event ID |
 |---|---|---|
-| System | `Microsoft-Windows-Kernel-Power` | 41 |
-| System | `Microsoft-Windows-WER-SystemErrorReporting` | 1001 |
-| System | `stornvme`, `storahci` | 129, 11 |
-| System | `disk` | 7, 11, 51, 153, 154 |
+| System | `Microsoft-Windows-Kernel-Power` (serious events) | 41 |
+| System | `Microsoft-Windows-WER-SystemErrorReporting` (serious events) | 1001 |
+| System | `stornvme`, `storahci` (serious events) | 129, 11 |
+| System | `disk` (serious events) | 7, 11, 51, 153, 154 |
 | System | `Display` | 4101 |
 | System | `Microsoft-Windows-Resource-Exhaustion-Detector` | 2004 |
 | System | `Service Control Manager` | 7031, 7034 |
-| Application | `Application Error` | 1000 |
-| Application | `Application Hang` | 1002 |
+| Application | `Application Error` (program crashes, also subscribed) | 1000 |
+| Application | `Application Hang` (not responding, also subscribed) | 1002 |
+| System | `Microsoft-Windows-WHEA-Logger` (1.3.0, serious events) | Critical and Error levels |
+| System | `Microsoft-Windows-WindowsUpdateClient` (1.3.0) | 19, 20 |
+| System | `Microsoft-Windows-Kernel-Boot` (1.3.0) | 27 |
+| System | `Microsoft-Windows-Kernel-General` (1.3.0) | 13 |
+| System | `Microsoft-Windows-Kernel-Power` (1.3.0) | 109 |
+| Application | `MsiInstaller` (1.3.0) | 1033, 1034 |
 | Microsoft-Windows-Partition/Diagnostic | (the whole log) | 1006 (only when there are disk events, to identify the disk model; includes model and serial number, and the serial number is only compared locally) |
 
-It also reads the time of the oldest entry in each log, to say how far back the records go. The same timeline lists Task Manager's own `ai-log.jsonl`.
+It also reads the time of the oldest entry in each log, to say how far back the records go. The same timeline lists Task Manager's own `ai-log.jsonl`. It also lists File Manager FM's (see above). Installs and removals cover programs installed with an .msi (Windows Installer); others may not show up.
 
 ## What the security notices read
 
@@ -154,8 +186,10 @@ Written: `security.json` (see "Where data is stored"): names of startup entries,
 | `%LOCALAPPDATA%\TaskManagerTm\settings.json` | Settings (renamed to `settings.broken-*.json` if corrupted). Includes full paths of the programs the user has pinned, ignored, or set to always use Efficiency mode in background (paths may contain the user name) |
 | `%LOCALAPPDATA%\TaskManagerTm\settings-new.json` | A second copy of the settings added since 1.1.1 (display language, tray icon bar, pinned list, ignored list, extra content shown in Mini view, the individual AI switches and "Ask me before AI changes anything", the Background Efficiency mode list and "Only on battery", and the security notices switch), so they can be recovered after an older version's window rewrites `settings.json` |
 | `%LOCALAPPDATA%\TaskManagerTm\history\` | Multi-day history: per-minute system totals and the names of the few programs using the most CPU, memory, disk, network and GPU at that time. Kept 30 days, 64 MB maximum |
-| `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | Past alerts: time and alert text (including program name, PID, usage). Kept 30 days, 2000 entries maximum, not encrypted, not sent anywhere. When the AI connection is on, AI tools that query the history receive these too |
+| `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | Past alerts: time and alert text (including program name, PID, usage). Kept 30 days, 2000 entries maximum, not encrypted; Task Manager TM itself does not upload them. When the AI connection is on, AI tools that query the history receive these too and may send them to their service |
 | `%LOCALAPPDATA%\TaskManagerTm\ai-log.jsonl` | AI action log (includes program names, PIDs, service and startup item names). Up to 1 MB, oldest entries dropped; can be opened and cleared in Settings |
+| `%LOCALAPPDATA%\TaskManagerTm\incidents\` | Incident snapshots (content and limits above) |
+| `%LOCALAPPDATA%\TaskManagerTm\serious.json` | How far serious events have been checked and when each kind was last alerted |
 | `%LOCALAPPDATA%\TaskManagerTm\cpu-history.json`, `history-since.txt` | App history |
 | `%LOCALAPPDATA%\TaskManagerTm\security.json` | What the security notices remember (see "What the security notices read"); up to 500 timeline changes, 30 days |
 | `%TEMP%\tm-whats-new.html` | A small web page written when you click "See what's new"; it only jumps to that section of the user guide |
@@ -172,7 +206,7 @@ Starting with 1.1.3, the installer and portable version on the release page are 
 
 ## Verifying hashes
 
-The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.2.2-x64.msi` and the portable version is `task-manager-tm-1.2.2-x64-portable.zip`.
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.3.0-x64.msi` and the portable version is `task-manager-tm-1.3.0-x64-portable.zip`.
 
 ## If antivirus or EDR blocks it
 

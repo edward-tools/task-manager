@@ -41,6 +41,7 @@ fn failure(action: &Action) -> &'static str {
         Action::Debug { .. } => t!(app::actions::failed_debug),
         Action::Run { .. } => t!(app::actions::failed_run),
         Action::OpenFileLocation(_) => t!(app::actions::failed_location),
+        Action::OpenInFileManager { .. } => t!(app::actions::failed_file_manager),
         Action::Properties(_) => t!(app::actions::failed_properties),
         Action::SearchOnline { .. } => t!(app::actions::failed_search),
         Action::OpenApp { .. } => t!(app::actions::failed_open_app),
@@ -179,6 +180,9 @@ impl Main {
                     text.push_str(t!(app::actions::reopen_as_admin));
                 }
                 self.notice = Some(text.into());
+                if matches!(action, Action::OpenInFileManager { .. }) {
+                    self.forget_file_manager(cx);
+                }
                 // 做了一半的也要反映（例如樹狀結束只結束了幾個）。
                 if action.may_be_half_done(&error) {
                     self.list_settled = None;
@@ -574,13 +578,29 @@ impl Main {
         ]
     }
 
-    fn shell_items(&self, cx: &App) -> [Item<Command>; 3] {
+    /// 找到 FM 才有；路徑跟「開啟檔案位置」同一個。
+    fn file_manager_item(&self, reveal: Option<&Action>) -> Option<Item<Command>> {
+        let manager = self.peers.file_manager.as_ref()?;
+        let action = reveal.and_then(|action| match action {
+            Action::OpenFileLocation(target) => Some(Action::OpenInFileManager {
+                manager: manager.to_string_lossy().into_owned(),
+                target: target.clone(),
+            }),
+            _ => None,
+        });
+        Some(perform_item(t!(app::actions::open_in_file_manager), action))
+    }
+
+    fn shell_items(&self, cx: &App) -> Vec<Item<Command>> {
         let [reveal, search, properties] = self.shell_actions(cx);
-        [
-            perform_item(t!(app::actions::open_location), reveal),
+        let manager = self.file_manager_item(reveal.as_ref());
+        let mut items = vec![perform_item(t!(app::actions::open_location), reveal)];
+        items.extend(manager);
+        items.extend([
             perform_item(t!(app::actions::search_online), search),
             perform_item(t!(app::actions::properties), properties),
-        ]
+        ]);
+        items
     }
 
     fn picked_service(&self, cx: &App) -> Option<Service> {

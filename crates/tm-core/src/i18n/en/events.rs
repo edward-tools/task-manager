@@ -22,6 +22,18 @@ pub mod category {
     pub fn ai() -> &'static str {
         "AI action"
     }
+    pub fn hardware() -> &'static str {
+        "Hardware"
+    }
+    pub fn update() -> &'static str {
+        "Windows Update"
+    }
+    pub fn install() -> &'static str {
+        "Installs and removals"
+    }
+    pub fn power() -> &'static str {
+        "Startup and shutdown"
+    }
 }
 
 pub mod text {
@@ -73,9 +85,48 @@ pub mod text {
     pub fn service(name: &str) -> String {
         format!("Service \"{name}\" stopped unexpectedly")
     }
+    pub fn hardware() -> &'static str {
+        "The hardware reported an error (WHEA)"
+    }
+    pub fn updated(title: &str) -> String {
+        format!("Windows update installed: {title}")
+    }
+    pub fn update_failed(title: &str) -> String {
+        format!("Windows update failed: {title}")
+    }
+    pub fn installed(what: &str) -> String {
+        format!("Installed {what}")
+    }
+    pub fn install_failed(what: &str) -> String {
+        format!("Installing {what} did not succeed")
+    }
+    pub fn removed(what: &str) -> String {
+        format!("Removed {what}")
+    }
+    pub fn remove_failed(what: &str) -> String {
+        format!("Removing {what} did not succeed")
+    }
+    pub fn boot() -> &'static str {
+        "The PC started"
+    }
+    pub fn shutdown() -> &'static str {
+        "The PC shut down"
+    }
 }
 
 pub mod ai {
+    pub fn not_agreed() -> &'static str {
+        "you didn't allow it"
+    }
+    pub fn said_yes() -> &'static str {
+        "you said yes"
+    }
+    pub fn not_asked() -> &'static str {
+        "not asked"
+    }
+    pub fn no_answer() -> &'static str {
+        "no answer"
+    }
     pub fn done(what: &str) -> String {
         format!("AI did: {what}")
     }
@@ -103,14 +154,53 @@ pub mod ai {
     pub fn refused() -> &'static str {
         "not done"
     }
+    pub fn partial() -> &'static str {
+        "only partly done"
+    }
+}
+
+/// AI actions of File Manager FM (tool codes as in FM's log).
+pub mod fm {
+    pub fn line(text: &str) -> String {
+        format!("File Manager FM | {text}")
+    }
+    pub fn tool(code: &str) -> String {
+        match code {
+            "extract" => "Extract",
+            "compress" => "Compress",
+            "image" => "Convert image",
+            "encode" => "Convert encoding",
+            "split" => "Split",
+            "join" => "Join",
+            "mount" => "Mount",
+            "unmount" => "Unmount",
+            "remote_add" => "Add remote connection",
+            "remote_download" => "Download from remote",
+            "remote_upload" => "Upload to remote",
+            "remote_rename" => "Rename on remote",
+            "remote_delete" => "Delete on remote",
+            "remote_move" => "Move on remote",
+            "propose_rename" => "Rename",
+            "propose_move" => "Move",
+            "propose_trash" => "Recycle",
+            "download_url" => "Download URL",
+            "propose_plan" => "Plan",
+            "undo" => "Undo",
+            other => other,
+        }
+        .to_owned()
+    }
 }
 
 pub mod note {
     pub fn system() -> &'static str {
-        "crashes, disks, graphics, memory and services"
+        "crashes, disks, graphics, memory, services, hardware, updates, startup and shutdown"
+    }
+    pub fn programs() -> &'static str {
+        "program crashes"
     }
     pub fn application() -> &'static str {
-        "program crashes"
+        "program crashes, installs and removals"
     }
     pub fn ai_log() -> &'static str {
         "AI action log"
@@ -123,6 +213,53 @@ pub mod note {
     }
     pub fn unreadable(what: &str) -> String {
         format!("Windows records of {what} could not be read (this does not mean nothing happened)")
+    }
+}
+
+/// "What just happened".
+pub mod report {
+    pub fn cpu() -> &'static str {
+        "CPU"
+    }
+    pub fn memory() -> &'static str {
+        "Memory"
+    }
+    pub fn disk() -> &'static str {
+        "Disk"
+    }
+    pub fn network() -> &'static str {
+        "Network"
+    }
+    pub fn gpu() -> &'static str {
+        "GPU"
+    }
+    pub fn peak(what: &str, value: &str, programs: &[String]) -> String {
+        if programs.is_empty() {
+            format!("{what} peaked at {value}")
+        } else {
+            format!(
+                "{what} peaked at {value} (top then: {})",
+                programs.join(", ")
+            )
+        }
+    }
+    pub fn alert(line: &str) -> String {
+        format!("Alert: {line}")
+    }
+    pub fn repeated(text: &str, count: usize) -> String {
+        format!("{text} ({count} times)")
+    }
+    pub fn title(from: &str, to: &str) -> String {
+        format!("Task Manager TM | What happened from {from} to {to}")
+    }
+    pub fn nothing() -> &'static str {
+        "Nothing was recorded in this period."
+    }
+    pub fn no_usage() -> &'static str {
+        "There is no usage record for this period"
+    }
+    pub fn alerts_unreadable(error: &str) -> String {
+        format!("Could not read past alerts: {error}")
     }
 }
 

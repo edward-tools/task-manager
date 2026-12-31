@@ -8,7 +8,12 @@ use std::path::{Path, PathBuf};
 const DEMO_FILES: [&str; 2] = ["demo.rs", "fake.rs"];
 
 /// 一行一行放行：(檔, 字面值裡的一段, 理由)。
-const LINES: [(&str, &str, &str); 15] = [
+const LINES: [(&str, &str, &str); 16] = [
+    (
+        "tm-win/src/peer.rs",
+        "檔案總管 FM",
+        "FM 版本資訊的產品名稱，要一字不差",
+    ),
     (
         "tm-ai/src/feed.rs",
         "來源只建一次",

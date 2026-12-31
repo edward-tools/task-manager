@@ -21,6 +21,48 @@ pub fn why_label(why: &str) -> String {
 pub fn advice_label(advice: &str) -> String {
     format!("建議：{advice}")
 }
+pub fn seen_label(what: &str) -> String {
+    format!("看到什麼：{what}")
+}
+/// 時間軸上那一類變動：為什麼值得看。
+pub mod change_why {
+    pub fn startup() -> &'static str {
+        "開機就自己執行；裝軟體會加，惡意程式也常靠它一直回來"
+    }
+    pub fn service() -> &'static str {
+        "服務在背景執行，通常權限很高"
+    }
+    pub fn task() -> &'static str {
+        "排程工作可以定時在背景執行程式"
+    }
+    pub fn exclusion() -> &'static str {
+        "排除掉的地方防毒不會檢查"
+    }
+    pub fn log_cleared() -> &'static str {
+        "清掉記錄可能是為了蓋掉做過的事"
+    }
+    pub fn detection() -> &'static str {
+        "Defender 判定它有害或不該出現"
+    }
+}
+/// 時間軸上那一類變動：建議怎麼做。
+pub mod change_advice {
+    pub fn startup() -> &'static str {
+        "到「啟動應用程式」頁看是不是你認得的；不認得就停用並掃描。"
+    }
+    pub fn service() -> &'static str {
+        "剛裝過軟體或驅動就屬正常；不是的話到「服務」頁找到它並掃描。"
+    }
+    pub fn task() -> &'static str {
+        "到「工作排程器」看它要執行什麼；不認得就停用。"
+    }
+    pub fn exclusion() -> &'static str {
+        "不是你加的話，到「Windows 安全性」移除排除項目並掃描。"
+    }
+    pub fn log_cleared() -> &'static str {
+        "不是你或管理工具清的話，中斷網路並掃描。"
+    }
+}
 pub fn row_note(title: &str) -> String {
     format!("值得看一下：{title}")
 }

@@ -1,16 +1,42 @@
-# 工作管理員 TM 1.2.2：給 IT 的說明
+# 工作管理員 TM 1.3.0：給 IT 的說明
 
 依程式原始碼與 release 執行檔的匯入表整理。
 
 ## 是什麼
 
-自行開發的 Windows 工作管理員（Rust，畫面用 GPUI），x64。看程式與效能、事件時間軸（讀 Windows 事件記錄）、資安提醒（只讀、只提醒）、結束程式、管理服務與開機啟動項目，另有給 AI 工具用的本機連線（預設關閉）。
+自行開發的 Windows 工作管理員（Rust，畫面用 GPUI），x64。看程式與效能、事件時間軸（讀 Windows 事件記錄）、嚴重事件提醒與出事自動存證、跟檔案總管 FM 互相跳轉、資安提醒（只讀、只提醒）、結束程式、管理服務與開機啟動項目，另有給 AI 工具用的本機連線（預設關閉）。
+
+## 1.3.0 新增了什麼
+
+### 跟檔案總管 FM 互通
+
+- 找檔案總管 FM：先看同一個使用者、同一個登入工作階段裡正在執行的 `fm.exe`（列舉行程、取它的完整路徑），沒有再看 `%LOCALAPPDATA%\Programs\FileManagerFm\fm.exe`。版本資訊的產品名稱是「檔案總管 FM」且版本 1.6.0 以上才算。開視窗與視窗回到前面時在背景找，最多每 30 秒一次。找不到就不顯示任何相關項目。
+- 開啟 FM：只在使用者點右鍵的「用檔案總管 FM 打開所在資料夾」時，執行 `fm.exe --select <完整路徑>`（參數分開傳）。工作管理員是以系統管理員身分開著時，改經過檔案總管啟動，不把 FM 一起提權。
+- `tm.exe --select-process <PID> <建立時間>`（檔案總管 FM 用）：**只在詳細資料頁選取那個程式，不結束、不執行任何東西**。建立時間不合（PID 被重用）或已經結束時只顯示「那個程式已經結束」。工作管理員已經開著時，新啟動的那個用視窗訊息（`WM_COPYDATA`，固定 12 位元組）把要求交給最近使用的視窗後結束，只交給同一個使用者的視窗；收到的格式不對就丟掉。工作管理員是提權開著時，視窗允許一般身分送這一種訊息進來。
+- 讀 FM 的 AI 紀錄：`%LOCALAPPDATA%\FileManagerFm\ai-log.jsonl`，**唯讀**（允許 FM 同時寫入與刪除），不改、不清；讀不懂的行跳過。內容列在時間軸、整理與 AI 工具的回覆裡；出事存證會收進那一刻前後各 2 分鐘內有的項目。
+- 用到的 API：`CreateToolhelp32Snapshot`、`OpenProcess`（只查詢）、`OpenProcessToken`、版本資訊查詢（找 FM）；`SetWindowSubclass`、`SetPropW`、`EnumWindows`、`SendMessageTimeoutW`、`ChangeWindowMessageFilterEx`、`AllowSetForegroundWindow`（把要求交給已開著的視窗）。
+
+### 事件時間軸多讀的記錄
+
+見下面「事件時間軸讀哪些記錄」的 1.3.0 各列。另外用 `EvtSubscribe` 訂閱新事件，只訂下面這些（表格裡標「嚴重事件」的與程式當掉、沒有回應）：System 記錄的 `Microsoft-Windows-Kernel-Power` 41、`Microsoft-Windows-WER-SystemErrorReporting` 1001、`stornvme`／`storahci` 129、11，`disk` 7、11、51、153、154，`Microsoft-Windows-WHEA-Logger`（嚴重與錯誤層級）；Application 記錄的 `Application Error` 1000、`Application Hang` 1002。
+
+### 嚴重事件提醒與出事自動存證
+
+- 嚴重事件提醒預設開（設定頁可關）：藍屏或不正常關機、磁碟錯誤、硬體錯誤（WHEA）、同一個程式 10 分鐘內當掉 3 次以上。同一種 6 小時內一次。只提醒，不做任何動作。
+- 出事自動存證：提醒跳出來、程式當掉或沒有回應、藍屏／磁碟／硬體錯誤時寫一個檔。內容是觸發原因、前後各 2 分鐘內有的用量紀錄與每秒用最多的程式名稱、那一刻最忙的 20 個程式（名稱與 CPU、記憶體、磁碟、網路用量）、那段時間的事件（含 AI 動作，可能有檔案路徑）。**不存命令列**。一份最多 20 個最忙的程式、100 筆事件、10 個觸發原因。不加密，存在本機，工作管理員 TM 自己不上傳；你開了 AI 連線，AI 工具就讀得到，也可能送到它的服務。工作管理員沒開著時發生的事不補存，除非是剛發生（2 分鐘內）。
+- 位置 `%LOCALAPPDATA%\TaskManagerTm\incidents\`，最多 50 份、30 天、合計 20 MB，設定頁可清除。
+
+### AI 工具
+
+- 新工具 `overview`、`report`；`events` 多了 `snapshot` 參數（讀一份出事存證）與 `snapshots[]`；`job` 多了 `wait_seconds`（最多 50；在等使用者按確認時立刻回並帶 `awaiting_confirmation`）；`overview` 的事件列表帶 `events_range`；給 AI 的出事存證太大時會精簡，省略幾筆寫在 `events_omitted`；檔案總管 FM 的動作分不出有沒有問過時是 `unknown`；各工具多了選填的 `task`（1～40 個英數字、`-`、`_`，只用來分組，寫進 AI 紀錄，不代表授權）。
+- 兩個 MCP 提示 `slow_computer`、`cannot_delete`（只是步驟文字）。
+- `overview` 回最忙程式的路徑、簽章、發行者、使用者名稱與命令列；命令列照原本的遮蔽與「給 AI 看命令列與視窗標題」開關。權限設定與確認方式沒有改。
 
 ## 取得方式
 
 下載位置：`https://github.com/edward-tools/task-manager/releases`。有安裝檔（`.msi`）與免安裝版（檔名結尾 `-portable.zip`，整個解壓縮後執行 `tm.exe`，不寫安裝登記、不建捷徑；設定與紀錄位置跟安裝版一樣）。下面講的安裝與移除指安裝檔。
 
-發佈頁上的安裝檔名是 `task-manager-tm-1.2.2-x64.msi`。
+發佈頁上的安裝檔名是 `task-manager-tm-1.3.0-x64.msi`。
 
 ## 安裝位置與移除
 
@@ -22,10 +48,10 @@
 
 | 動作 | 指令 |
 |---|---|
-| 靜默安裝 | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn` |
-| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
-| 靜默移除 | `msiexec /x task-manager-tm-1.2.2-x64.msi /qn` |
-| 只解開看內容 | `msiexec /a task-manager-tm-1.2.2-x64.msi TARGETDIR=C:\暫存 /qn` |
+| 靜默安裝 | `msiexec /i task-manager-tm-1.3.0-x64.msi /qn` |
+| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.3.0-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
+| 靜默移除 | `msiexec /x task-manager-tm-1.3.0-x64.msi /qn` |
+| 只解開看內容 | `msiexec /a task-manager-tm-1.3.0-x64.msi TARGETDIR=C:\暫存 /qn` |
 
 安裝程式不會關掉使用者開著的程式，也不會自動重開機。升級時工作管理員開著也裝得上，開著的舊程式繼續跑，關掉再開才是新版。安裝成功的回傳碼可能是 0，也可能是 3010，兩個都算成功。開著升級時常見 3010：重開機只是清掉改名留下的舊檔，不重開也不影響使用。移除不刪使用者的設定與紀錄（見下）。
 
@@ -35,7 +61,7 @@
 
 另一個會回傳 1603 的情況：正在**用系統管理員權限**建立傾印檔，等寫完重裝。一般權限建立的傾印不影響安裝。
 
-用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.2.2 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
+用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.3.0 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
 
 ## 四個執行檔
 
@@ -110,22 +136,28 @@
 
 ## 事件時間軸讀哪些記錄
 
-效能頁看 30 分鐘、24 小時、7 天、30 天的圖時在背景讀（開著時每分鐘一次），AI 工具呼叫 `events` 時也讀。只看最近 30 天。一般使用者權限；不讀「安全性」記錄；不清除、不寫入事件記錄；不連網；事件不另外存檔（資安提醒另外記下它看到的變動名稱與時間，見下一節）。
+效能頁看 30 分鐘、24 小時、7 天、30 天的圖時在背景讀（開著時每分鐘一次），AI 工具呼叫 `events`、`overview`、`report` 時也讀。工作管理員開著時，啟動時與出現新的嚴重事件、程式當掉或沒有回應時也讀（提醒與存證用）；每份存證約 2 分鐘後補齊時再讀一次。只看最近 30 天。一般使用者權限；不讀「安全性」記錄；不清除、不寫入事件記錄；不連網；事件不另外存檔（出事自動存證除外；資安提醒另外記下它看到的變動名稱與時間，見下一節）。
 
 | 記錄 | 提供者 | 事件編號 |
 |---|---|---|
-| System | `Microsoft-Windows-Kernel-Power` | 41 |
-| System | `Microsoft-Windows-WER-SystemErrorReporting` | 1001 |
-| System | `stornvme`、`storahci` | 129、11 |
-| System | `disk` | 7、11、51、153、154 |
+| System | `Microsoft-Windows-Kernel-Power`（嚴重事件） | 41 |
+| System | `Microsoft-Windows-WER-SystemErrorReporting`（嚴重事件） | 1001 |
+| System | `stornvme`、`storahci`（嚴重事件） | 129、11 |
+| System | `disk`（嚴重事件） | 7、11、51、153、154 |
 | System | `Display` | 4101 |
 | System | `Microsoft-Windows-Resource-Exhaustion-Detector` | 2004 |
 | System | `Service Control Manager` | 7031、7034 |
-| Application | `Application Error` | 1000 |
-| Application | `Application Hang` | 1002 |
+| Application | `Application Error`（程式當掉，也訂閱） | 1000 |
+| Application | `Application Hang`（沒有回應，也訂閱） | 1002 |
+| System | `Microsoft-Windows-WHEA-Logger`（1.3.0，嚴重事件） | 嚴重與錯誤層級 |
+| System | `Microsoft-Windows-WindowsUpdateClient`（1.3.0） | 19、20 |
+| System | `Microsoft-Windows-Kernel-Boot`（1.3.0） | 27 |
+| System | `Microsoft-Windows-Kernel-General`（1.3.0） | 13 |
+| System | `Microsoft-Windows-Kernel-Power`（1.3.0） | 109 |
+| Application | `MsiInstaller`（1.3.0） | 1033、1034 |
 | Microsoft-Windows-Partition/Diagnostic | （整個記錄） | 1006（只在有磁碟事件時，用來對磁碟型號；含磁碟型號與序號，序號只在本機比對） |
 
-另外讀每個記錄最舊一筆的時間，用來說明紀錄只到哪一天。同一條時間軸也列 TM 自己的 `ai-log.jsonl`。
+另外讀每個記錄最舊一筆的時間，用來說明紀錄只到哪一天。同一條時間軸也列 TM 自己的 `ai-log.jsonl`，以及檔案總管 FM 的（見上）。安裝與移除只列得出用 .msi（Windows Installer）裝的程式，其他方式裝的可能不會出現。
 
 ## 資安提醒讀什麼
 
@@ -154,8 +186,10 @@
 | `%LOCALAPPDATA%\TaskManagerTm\settings.json` | 設定（壞掉時改名成 `settings.broken-*.json`）。含使用者釘住、不再提醒、在背景時一律使用效率模式的程式的完整路徑（路徑裡可能有使用者名稱） |
 | `%LOCALAPPDATA%\TaskManagerTm\settings-new.json` | 1.1.1 起新增那幾項設定的另一份（畫面語言、系統匣長條、釘住清單、不再提醒清單、小視窗多顯示的內容、AI 的各個開關與「AI 要改東西時先問我」、背景效率模式清單與「只在用電池時」、資安提醒的開關），讓舊版視窗改寫 `settings.json` 之後還找得回來 |
 | `%LOCALAPPDATA%\TaskManagerTm\history\` | 跨日紀錄：每分鐘整台總量與當時 CPU、記憶體、磁碟、網路、GPU 用最多的幾個程式名稱，保留 30 天、上限 64 MB |
-| `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | 過去的提醒：時間與提醒文字（含程式名稱、PID、用量）。保留 30 天、最多 2000 則，不加密、不外傳；AI 連線開著時 AI 工具查紀錄會一起拿到 |
+| `%LOCALAPPDATA%\TaskManagerTm\history\alerts.jsonl` | 過去的提醒：時間與提醒文字（含程式名稱、PID、用量）。保留 30 天、最多 2000 則，不加密，工作管理員 TM 自己不上傳；AI 連線開著時 AI 工具查紀錄會一起拿到，也可能送到它的服務 |
 | `%LOCALAPPDATA%\TaskManagerTm\ai-log.jsonl` | AI 動作紀錄（含程式名稱、PID、服務與啟動項目名稱）。最多 1 MB，滿了丟最舊的；設定頁可開啟、清除 |
+| `%LOCALAPPDATA%\TaskManagerTm\incidents\` | 出事自動存證（內容與上限見上） |
+| `%LOCALAPPDATA%\TaskManagerTm\serious.json` | 嚴重事件看到哪裡、哪一種什麼時候提醒過 |
 | `%LOCALAPPDATA%\TaskManagerTm\cpu-history.json`、`history-since.txt` | 應用程式歷程記錄 |
 | `%LOCALAPPDATA%\TaskManagerTm\security.json` | 資安提醒記住的東西（內容見「資安提醒讀什麼」），時間軸的變動最多 500 筆、30 天 |
 | `%TEMP%\tm-whats-new.html` | 按「看更新內容」時寫的小網頁，只負責跳到手冊的那一段 |
@@ -172,7 +206,7 @@
 
 ## 核對雜湊
 
-雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.2.2-x64.msi`，免安裝版是 `task-manager-tm-1.2.2-x64-portable.zip`。
+雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.3.0-x64.msi`，免安裝版是 `task-manager-tm-1.3.0-x64-portable.zip`。
 
 ## 被防毒或 EDR 擋下時
 

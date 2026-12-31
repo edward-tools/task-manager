@@ -7,26 +7,28 @@ description: 用使用者電腦上的「工作管理員 TM」查看電腦狀態�
 
 經由使用者正在用的工作管理員看這台電腦、做他要求的管理動作。
 
-查詢（`processes`、`process`、`performance`、`history`、`events`、`security`、`ports`、`who_locks`、`services`、`startup`、`job`）可以直接做。`end_process`、`set_priority`、`service_control`、`startup_set` 會改東西，只在使用者要求時做；不確定是哪一個程式時先問。
+查詢（`processes`、`process`、`performance`、`history`、`events`、`security`、`ports`、`who_locks`、`services`、`startup`、`job`、`overview`、`report`）可以直接做。`end_process`、`set_priority`、`service_control`、`startup_set` 會改東西，只在使用者要求時做；不確定是哪一個程式時先問。
 
 <!-- tools -->
 | 工具 | 命令列 |
 |---|---|
-| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
-| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>]` |
-| `performance` | `tm-ai performance` |
-| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>]` |
-| `events` | `tm-ai events [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>]` |
-| `security` | `tm-ai security` |
-| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>]` |
-| `who_locks` | `tm-ai who-locks --path <path>` |
-| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>]` |
-| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
-| `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime>` |
-| `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority>` |
-| `service_control` | `tm-ai service-control --name <name> --op <op>` |
-| `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled>` |
-| `job` | `tm-ai job --id <id>` |
+| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--task <task>]` |
+| `performance` | `tm-ai performance [--task <task>]` |
+| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--task <task>]` |
+| `events` | `tm-ai events [--snapshot <snapshot>] [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `security` | `tm-ai security [--task <task>]` |
+| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `who_locks` | `tm-ai who-locks --path <path> [--task <task>]` |
+| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime> [--task <task>]` |
+| `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority> [--task <task>]` |
+| `service_control` | `tm-ai service-control --name <name> --op <op> [--task <task>]` |
+| `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled> [--task <task>]` |
+| `job` | `tm-ai job --id <id> [--wait-seconds <wait_seconds>] [--task <task>]` |
+| `overview` | `tm-ai overview [--task <task>]` |
+| `report` | `tm-ai report [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--task <task>]` |
 <!-- /tools -->
 
 有 MCP 工具（伺服器 `tm`）就用它。沒有才跑命令列，預設安裝位置：
@@ -41,7 +43,9 @@ description: 用使用者電腦上的「工作管理員 TM」查看電腦狀態�
 1. `processes`（預設照 CPU 排；看記憶體用 `sort` 給 `memory`）。記下 `pid` 與 `created_filetime`。
 2. `ports` 帶 `pid`，看它開了哪些連接埠。反過來查某個埠給 `port`。
 3. 使用者要求結束時：`end_process` 帶同一組 `pid` 與 `created_filetime`。
-4. 回覆的 `job.status` 是 `done` 才算結束了；`waiting_user` 時請使用者到畫面上按，隔幾秒用 `job` 查，不要重做。
+4. 回覆的 `job.status` 是 `done` 才算結束了；`waiting_user` 且有 `awaiting_confirmation` 時請使用者到畫面上按，之後用 `job` 查；沒有那一欄是還在做，`job` 帶 `wait_seconds` 等。不要重做。
+
+電腦很慢、問現在怎麼了：先 `overview`。問剛剛發生什麼：`report`。同一次要求的每一步帶同一個 `task`（例如 `slow-0101-2130`，只用來分組，不代表授權）。MCP 提示 `slow_computer`（電腦很慢）、`cannot_delete`（這個刪不掉）是現成的步驟。
 
 ## 讀結果
 

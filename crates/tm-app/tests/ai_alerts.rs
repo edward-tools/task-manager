@@ -117,7 +117,7 @@ fn open(cx: &mut TestAppContext, page: Page) -> App {
     cx.update(tm_app::init);
     let mut main = None;
     // 設定頁很長，視窗開高一點讓每個控制項都點得到。
-    let dimensions = size(px(1280.), px(2400.));
+    let dimensions = size(px(1280.), px(2700.));
     let window = cx.open_window(dimensions, |window, cx| {
         let view = cx.new(|cx| Main::new(options, window, cx));
         main = Some(view.clone());
@@ -599,9 +599,10 @@ fn the_new_switches_work_from_the_keyboard(cx: &mut TestAppContext) {
     }
     app.press("space");
     assert!(app.saved().ai_connection);
-    // 提醒關著時，中間還有「過去的提醒」的查看。
-    app.press("shift-tab");
-    app.press("shift-tab");
+    // 提醒關著時，中間還有「清除存證」、「過去的提醒」的查看、「嚴重事件提醒」開關。
+    for _ in 0..4 {
+        app.press("shift-tab");
+    }
     app.press("space");
     assert!(app.saved().alerts.enabled);
 }

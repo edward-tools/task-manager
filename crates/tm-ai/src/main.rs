@@ -107,7 +107,7 @@ mod cli {
         match command {
             Command::Text(text) => write(&text),
             Command::Ask(ask) => {
-                let answer = client.ask(&ask);
+                let answer = tm_ai::wait::ask(&ask, &mut |a| client.ask(a), || false);
                 let written = write(&encode(&answer));
                 match answer {
                     Answer::Error { code, .. } => ExitCode::from(docs::exit_code(code)),

@@ -99,21 +99,23 @@ Add a standard input/output (stdio) MCP server: name `tm`, command the full path
 <!-- tools -->
 | Tool | Command line |
 |---|---|
-| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
-| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>]` |
-| `performance` | `tm-ai performance` |
-| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>]` |
-| `events` | `tm-ai events [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>]` |
-| `security` | `tm-ai security` |
-| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>]` |
-| `who_locks` | `tm-ai who-locks --path <path>` |
-| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>]` |
-| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>]` |
-| `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime>` |
-| `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority>` |
-| `service_control` | `tm-ai service-control --name <name> --op <op>` |
-| `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled>` |
-| `job` | `tm-ai job --id <id>` |
+| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--task <task>]` |
+| `performance` | `tm-ai performance [--task <task>]` |
+| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--task <task>]` |
+| `events` | `tm-ai events [--snapshot <snapshot>] [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `security` | `tm-ai security [--task <task>]` |
+| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `who_locks` | `tm-ai who-locks --path <path> [--task <task>]` |
+| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime> [--task <task>]` |
+| `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority> [--task <task>]` |
+| `service_control` | `tm-ai service-control --name <name> --op <op> [--task <task>]` |
+| `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled> [--task <task>]` |
+| `job` | `tm-ai job --id <id> [--wait-seconds <wait_seconds>] [--task <task>]` |
+| `overview` | `tm-ai overview [--task <task>]` |
+| `report` | `tm-ai report [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--task <task>]` |
 <!-- /tools -->
 
 ## Error codes

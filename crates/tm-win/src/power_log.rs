@@ -45,6 +45,7 @@ impl Drop for Owned {
 type Entry = (u16, u64, Option<u32>);
 
 /// 一筆事件：編號、時刻（FILETIME）、`EventData` 的各欄文字。
+#[derive(Clone)]
 pub(crate) struct Record {
     pub id: u16,
     pub at: u64,
@@ -55,6 +56,8 @@ pub(crate) struct Record {
     pub bugcheck: Option<String>,
     /// Windows 的原文；只有 [`events_with_text`] 取。
     pub message: String,
+    /// 在這個記錄裡的編號（`EventRecordID`）。
+    pub number: u64,
 }
 
 /// 等下一筆最久幾毫秒。都在背景讀；電腦忙或硬碟剛醒時一秒不夠。
@@ -77,12 +80,18 @@ fn walk(
     filter: PCWSTR,
     paths: &[PCWSTR],
     limit: usize,
+    forward: bool,
     mut each: impl FnMut(EVT_HANDLE, &[EVT_VARIANT]),
 ) -> Option<bool> {
     // SAFETY: 字串在呼叫期間有效；把手由 `Owned` 關。
     let (context, results) = unsafe {
         let context = Owned(EvtCreateRenderContext(Some(paths), EvtRenderContextValues.0).ok()?);
-        let flags = EvtQueryChannelPath.0 | EvtQueryReverseDirection.0;
+        let direction = if forward {
+            EvtQueryForwardDirection.0
+        } else {
+            EvtQueryReverseDirection.0
+        };
+        let flags = EvtQueryChannelPath.0 | direction;
         let results = Owned(EvtQuery(None, channel, filter, flags).ok()?);
         (context, results)
     };
@@ -231,11 +240,13 @@ fn read_records(
     filter: PCWSTR,
     limit: usize,
     with_text: bool,
+    forward: bool,
 ) -> Option<(Vec<Record>, bool)> {
     let paths = [
         w!("Event/System/EventID"),
         w!("Event/System/TimeCreated/@SystemTime"),
         w!("Event/System/Provider/@Name"),
+        w!("Event/System/EventRecordID"),
     ];
     // SAFETY: 不給路徑就是「`EventData` 的全部」；把手由 `Owned` 關。
     let user = unsafe { Owned(EvtCreateRenderContext(None, EvtRenderContextUser.0).ok()?) };
@@ -243,7 +254,7 @@ fn read_records(
     let code = [w!("Event/EventData/Data[@Name='BugcheckCode']")];
     let mut publishers = Publishers::default();
     let mut found = Vec::new();
-    let complete = walk(channel, filter, &paths, limit, |event, all| {
+    let complete = walk(channel, filter, &paths, limit, forward, |event, all| {
         // SAFETY: 型別對了才取。
         let id = (all[0].Type == UINT16).then(|| unsafe { all[0].Anonymous.UInt16Val });
         if let (Some(id), Some(at)) = (id, filetime(&all[1])) {
@@ -263,6 +274,12 @@ fn read_records(
                 provider,
                 bugcheck,
                 message,
+                // SAFETY: 型別對了才取。
+                number: if all[3].Type == UINT64 {
+                    unsafe { all[3].Anonymous.UInt64Val }
+                } else {
+                    0
+                },
             });
         }
     })?;
@@ -293,7 +310,7 @@ fn one_value(event: EVT_HANDLE, path: &[PCWSTR; 1]) -> Option<String> {
 
 /// 新的在前讀 `channel` 裡符合 `filter` 的事件，最多 `limit` 筆；讀不到是 `None`。
 pub(crate) fn events(channel: PCWSTR, filter: PCWSTR, limit: usize) -> Option<Vec<Record>> {
-    read_records(channel, filter, limit, false).map(|r| r.0)
+    read_records(channel, filter, limit, false, false).map(|r| r.0)
 }
 
 /// 同上，多帶 Windows 的原文與藍屏代碼，以及有沒有讀完。
@@ -302,7 +319,17 @@ pub(crate) fn events_with_text(
     filter: PCWSTR,
     limit: usize,
 ) -> Option<(Vec<Record>, bool)> {
-    read_records(channel, filter, limit, true)
+    read_records(channel, filter, limit, true, false)
+}
+
+/// 同 [`events_with_text`]，但舊的在前：照記錄編號接著讀用的。停在一半時讀到的是最舊的
+/// 那幾筆，下次從讀到的最後一筆接。
+pub(crate) fn events_forward(
+    channel: PCWSTR,
+    filter: PCWSTR,
+    limit: usize,
+) -> Option<(Vec<Record>, bool)> {
+    read_records(channel, filter, limit, true, true)
 }
 
 /// 新的在前，每筆只取指定的幾欄：（時刻, 各欄文字）。
@@ -315,7 +342,7 @@ pub(crate) fn fields(
     let mut paths = vec![w!("Event/System/TimeCreated/@SystemTime")];
     paths.extend_from_slice(values);
     let mut found = Vec::new();
-    walk(channel, filter, &paths, limit, |_, all| {
+    walk(channel, filter, &paths, limit, false, |_, all| {
         if let Some(at) = filetime(&all[0]) {
             found.push((at, all[1..].iter().map(text).collect()));
         }

@@ -13,6 +13,7 @@ pub mod feed;
 pub mod mcp;
 pub mod service;
 pub mod tools;
+pub mod wait;
 
 #[cfg(windows)]
 pub mod client;

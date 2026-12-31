@@ -21,7 +21,7 @@ use windows::Win32::Security::Cryptography::{
 };
 use windows::Win32::Security::WinTrust::*;
 use windows::Win32::Storage::FileSystem::{
-    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
 };
 use windows::Win32::System::LibraryLoader::{
     FindResourceW, LOAD_LIBRARY_AS_DATAFILE, LOAD_LIBRARY_AS_IMAGE_RESOURCE, LoadLibraryExW,
@@ -107,6 +107,54 @@ pub fn version_info(path: &str) -> FileInfo {
         out.company = text("CompanyName");
     }
     out
+}
+
+/// 版本資訊裡的產品名稱與檔案版本（互通時認對方用）。
+pub fn product_version(path: &str) -> Option<(String, (u16, u16, u16))> {
+    let path = wide(path);
+    // SAFETY: 路徑以 0 結尾；緩衝大小照系統回報；VerQueryValueW 的指標指在 data 裡。
+    unsafe {
+        let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()).ok()?;
+        let query = |key: &str| -> Option<(*const c_void, u32)> {
+            let key = wide(key);
+            let mut pointer = std::ptr::null_mut::<c_void>();
+            let mut length = 0u32;
+            VerQueryValueW(
+                data.as_ptr().cast(),
+                PCWSTR(key.as_ptr()),
+                &mut pointer,
+                &mut length,
+            )
+            .as_bool()
+            .then_some((pointer.cast_const(), length))
+            .filter(|(p, l)| !p.is_null() && *l > 0)
+        };
+        let (fixed, length) = query(r"\")?;
+        if (length as usize) < size_of::<VS_FIXEDFILEINFO>() {
+            return None;
+        }
+        let fixed = std::ptr::read_unaligned(fixed.cast::<VS_FIXEDFILEINFO>());
+        let version = (
+            (fixed.dwFileVersionMS >> 16) as u16,
+            fixed.dwFileVersionMS as u16,
+            (fixed.dwFileVersionLS >> 16) as u16,
+        );
+        let (translation, length) = query(r"\VarFileInfo\Translation")?;
+        if length < 4 {
+            return None;
+        }
+        let [language, page] = std::ptr::read_unaligned(translation.cast::<[u16; 2]>());
+        let (text, length) = query(&format!(
+            r"\StringFileInfo\{language:04x}{page:04x}\ProductName"
+        ))?;
+        let text = std::slice::from_raw_parts(text.cast::<u16>(), length as usize);
+        Some((from_wide(text).trim().to_owned(), version))
+    }
 }
 
 /// 資訊清單裡 `supportedOS` 的最高版本。

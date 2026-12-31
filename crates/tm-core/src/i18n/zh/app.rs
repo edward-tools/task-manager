@@ -286,6 +286,18 @@ pub mod actions {
     pub fn open_location() -> &'static str {
         "開啟檔案位置"
     }
+    pub fn open_in_file_manager() -> &'static str {
+        "用檔案總管 FM 打開所在資料夾"
+    }
+    pub fn failed_file_manager() -> &'static str {
+        "無法打開檔案總管 FM"
+    }
+    pub fn file_manager_missing() -> &'static str {
+        "找不到 1.6.0 以上的檔案總管 FM"
+    }
+    pub fn process_gone() -> &'static str {
+        "那個程式已經結束"
+    }
     pub fn search_online() -> &'static str {
         "線上搜尋"
     }

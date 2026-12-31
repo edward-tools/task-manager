@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tm_core::action::Action;
 use tm_core::alert::{self, Alert, AlertSettings, Kind, Past, Watcher};
+use tm_core::incident::Trigger;
 use tm_core::model::Text;
 use tm_core::settings::UpdateSpeed;
 use tm_core::slow::{Cause, Judge, Slow};
@@ -29,6 +30,8 @@ pub(super) enum Target {
     Memory,
     Process(ProcessKey),
     Disk(u32),
+    /// 效能頁時間軸上的那一刻（嚴重事件）。
+    Moment(u64),
 }
 
 struct Line {
@@ -37,6 +40,17 @@ struct Line {
     record: alert::Record,
     /// 單一程式的提醒：執行檔路徑。
     path: Option<Text>,
+    /// 嚴重事件的提醒：（哪一種 `serious::Group::key`, 發生的時刻）。
+    serious: Option<(String, u64)>,
+}
+
+impl Line {
+    fn target(&self) -> Target {
+        match self.serious {
+            Some((_, at_ms)) => Target::Moment(at_ms),
+            None => target(self.kind),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -59,6 +73,8 @@ fn target(kind: Kind) -> Target {
         Kind::Memory => Target::Memory,
         Kind::ProcessCpu(key) | Kind::ProcessMemory(key) => Target::Process(key),
         Kind::Disk(_, number) => Target::Disk(number),
+        // 效能頁的時間軸看得到那一刻。
+        Kind::Serious(_) => Target::Cpu,
     }
 }
 
@@ -175,8 +191,14 @@ impl Main {
         let alerts = self.alerts.watcher.check(&self.settings.alerts, snapshot);
         if !self.settings.alerts.enabled {
             self.clear_alerts(cx);
+            self.check_serious(snapshot, notify, Vec::new(), cx);
             return;
         }
+        let triggers = alerts
+            .iter()
+            .map(|a| Trigger::Alert(a.record.clone()))
+            .collect();
+        self.check_serious(snapshot, notify, triggers, cx);
         let Some(first) = alerts.first() else {
             return;
         };
@@ -186,6 +208,7 @@ impl Main {
                 kind: alert.kind,
                 record: alert.record.clone(),
                 path: alert.path.clone(),
+                serious: None,
             });
         }
         self.remember_alerts(&alerts, snapshot.at_ms, notify, cx);
@@ -196,7 +219,10 @@ impl Main {
         // 停在不會每秒重畫的頁面也要看得到。
         cx.notify();
         // 兩個視窗只有記錄者發通知；剛發過就不再發。
-        let now = snapshot.at_ms;
+        self.toast_alerts(&alerts, first, snapshot.at_ms, notify);
+    }
+
+    fn toast_alerts(&mut self, alerts: &[Alert], first: Target, now: u64, notify: bool) {
         let recent = self
             .alerts
             .toasted_at
@@ -210,6 +236,81 @@ impl Main {
                 &body.join("\n"),
             );
         }
+    }
+
+    /// 嚴重事件提醒與自動存證；`triggers` 是這次跳出來的門檻提醒。只有記錄歷史的那個
+    /// 視窗做。
+    fn check_serious(
+        &mut self,
+        snapshot: &Snapshot,
+        recording: bool,
+        triggers: Vec<Trigger>,
+        cx: &mut Context<Self>,
+    ) {
+        if !recording {
+            return;
+        }
+        let found = self.evidence.tick(
+            snapshot.at_ms,
+            snapshot,
+            &self.history,
+            &self.settings.alerts,
+            triggers,
+        );
+        if found.is_empty() {
+            return;
+        }
+        let mut body = Vec::new();
+        for one in found {
+            let alert = one.alert();
+            body.push(alert.line());
+            self.alerts.lines.retain(|l| l.kind != alert.kind);
+            self.alerts.lines.push(Line {
+                kind: alert.kind,
+                record: alert.record.clone(),
+                path: alert.path.clone(),
+                serious: Some((one.group.key(), one.at_ms)),
+            });
+            // 時間寫事情發生的時候（沒開著時發生的也是）。
+            self.remember_alerts(&[alert], one.at_ms, recording, cx);
+        }
+        let extra = self.alerts.lines.len().saturating_sub(LINES);
+        self.alerts.lines.drain(..extra);
+        let Some(first) = self.alerts.lines.last().map(Line::target) else {
+            return;
+        };
+        self.alerts.target = Some(first);
+        self.refresh_incidents(cx);
+        self.notify(
+            Notified::Alert(first),
+            t!(app::alerts::toast_title),
+            &body.join("\n"),
+        );
+        cx.notify();
+    }
+
+    /// 嚴重事件那幾行的「別再提醒」：只關這一種嚴重提醒，程式的用量提醒照舊。
+    fn ignore_serious(&mut self, key: &str, cx: &mut Context<Self>) {
+        let ignored = &mut self.settings.alerts.serious_ignored;
+        if !ignored.iter().any(|k| k == key) {
+            ignored.push(key.to_owned());
+        }
+        self.alerts
+            .lines
+            .retain(|l| l.serious.as_ref().is_none_or(|s| s.0 != key));
+        self.alerts.target = self.alerts.lines.last().map(Line::target);
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// AI 的 `overview` 要跟畫面講同一句：把現在這兩樣交給它。
+    pub(super) fn share_screen_state(&mut self) {
+        if !self.companion.serving_ai() {
+            return;
+        }
+        let slow = self.alerts.slow.as_ref().map(|s| s.said.clone());
+        let lines = self.alerts.lines.iter().map(|l| l.record.clone()).collect();
+        self.companion.set_screen(slow, lines);
     }
 
     pub(super) fn alert_text(&self) -> Option<String> {
@@ -236,16 +337,21 @@ impl Main {
         cx: &mut Context<Self>,
     ) {
         let new: Vec<Past> = alerts.iter().map(|a| Past::new(at_ms, a)).collect();
+        self.keep_past(new, at_ms, recording, cx);
+    }
+
+    fn keep_past(&mut self, new: Vec<Past>, now: u64, recording: bool, cx: &mut Context<Self>) {
         if recording
             && self.real_data
             && let Some(folder) = &self.history_dir
-            && let Err(error) = alert::add_past(folder, &new, at_ms)
+            && let Err(error) = alert::add_past(folder, &new, now)
         {
             self.notice = Some(t!(app::alerts::write_failed(&error.to_string())).into());
             cx.notify();
         }
         self.alerts.past.extend(new);
-        alert::trim_past(&mut self.alerts.past, at_ms);
+        self.alerts.past.sort_by_key(|p| p.at_ms);
+        alert::trim_past(&mut self.alerts.past, now);
     }
 
     /// 開啟時、看清單前讀一次：別的視窗寫的也看得到。
@@ -372,6 +478,25 @@ impl Main {
                         }),
                     );
             }
+            if let Some((key, _)) = line.serious.clone() {
+                // 只有「一直當掉」是針對某個程式。
+                let label = if key.starts_with("program:") {
+                    t!(app::alerts::ignore)
+                } else {
+                    t!(timeline::dont_again)
+                };
+                row = row.child(
+                    popup::button(("alert-ignore", index), label, false, colors)
+                        .h(px(22.))
+                        .min_w(px(64.))
+                        .px(px(8.))
+                        .tab_index(0)
+                        .test_support()
+                        .on_click(cx.listener(move |m, _, _, cx| {
+                            m.ignore_serious(&key, cx);
+                        })),
+                );
+            }
             list = list.child(row);
         }
         list
@@ -405,7 +530,7 @@ impl Main {
                 .is_none_or(|p| !p.eq_ignore_ascii_case(&path))
         });
         // 「查看」跳到剩下最後一行指的地方。
-        self.alerts.target = self.alerts.lines.last().map(|l| target(l.kind));
+        self.alerts.target = self.alerts.lines.last().map(Line::target);
         self.save(cx);
         cx.notify();
     }
@@ -415,13 +540,17 @@ impl Main {
         cx.notify();
     }
 
-    /// 關掉提醒：列出來的收掉。
+    /// 關掉提醒：列出來的門檻提醒收掉（嚴重事件另外有自己的開關）。
     pub(super) fn clear_alerts(&mut self, cx: &mut Context<Self>) {
-        if !self.alerts.lines.is_empty() {
+        let before = self.alerts.lines.len();
+        self.alerts.lines.retain(|l| l.serious.is_some());
+        if self.alerts.lines.len() != before {
             cx.notify();
+            self.alerts.target = self.alerts.lines.last().map(Line::target);
         }
-        self.alerts.lines.clear();
-        self.alerts.target = None;
+        if self.alerts.lines.is_empty() {
+            self.alerts.target = None;
+        }
     }
 
     /// 暫停：持續時間重新起算。
@@ -487,6 +616,11 @@ impl Main {
     ) {
         match target {
             Target::Process(key) => self.show_process(key, window, cx),
+            Target::Moment(at_ms) => {
+                self.show_page(Page::Performance, window, cx);
+                self.run(Command::Device(Device::Cpu), window, cx);
+                self.show_moment(at_ms, cx);
+            }
             Target::Cpu | Target::Memory | Target::Disk(_) => {
                 self.show_page(Page::Performance, window, cx);
                 let device = match target {
@@ -501,6 +635,10 @@ impl Main {
 
     fn change_alerts(&mut self, change: impl FnOnce(&mut AlertSettings), cx: &mut Context<Self>) {
         change(&mut self.settings.alerts);
+        if !self.settings.alerts.serious_events {
+            self.alerts.lines.retain(|l| l.serious.is_none());
+            self.alerts.target = self.alerts.lines.last().map(Line::target);
+        }
         if !self.settings.alerts.enabled {
             self.clear_alerts(cx);
         }
@@ -578,6 +716,29 @@ impl Main {
                 colors,
             ),
         ];
+        list.push(card(
+            t!(timeline::serious_title),
+            t!(timeline::serious_note),
+            self.alert_switch(
+                "alert-serious",
+                settings.serious_events,
+                |a, on| a.serious_events = on,
+                cx,
+            ),
+            colors,
+        ));
+        let clear = segment(
+            "incidents-clear",
+            t!(timeline::incidents_clear),
+            false,
+            colors,
+        )
+        .tab_index(0)
+        .test_support()
+        .on_click(cx.listener(|m, _, w, cx| m.ask_clear_incidents(w, cx)));
+        let note = t!(timeline::incidents_note(self.incident_count()));
+        let snapshots = card(t!(timeline::incidents_title), note, clear, colors);
+        let ignored = !settings.ignored.is_empty() || !settings.serious_ignored.is_empty();
         let past = card(
             t!(app::alerts::history_title),
             t!(app::alerts::history_note),
@@ -589,10 +750,11 @@ impl Main {
         );
         if !settings.enabled {
             // 提醒關著也看得到紀錄、拿得掉忽略的程式。
-            if !settings.ignored.is_empty() {
+            if ignored {
                 list.push(self.ignored_card(colors, cx));
             }
             list.push(past);
+            list.push(snapshots);
             return list;
         }
         for limit in &LIMITS {
@@ -629,12 +791,24 @@ impl Main {
         ));
         list.push(self.ignored_card(colors, cx));
         list.push(past);
+        list.push(snapshots);
         list
+    }
+
+    fn ask_clear_incidents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog = Dialog::new(
+            t!(timeline::incidents_title),
+            t!(timeline::incidents_clear_body),
+            t!(timeline::incidents_clear_ok),
+            Command::ClearIncidents,
+        );
+        self.ask(dialog, window, cx);
     }
 
     fn ignored_card(&self, colors: Palette, cx: &mut Context<Self>) -> Div {
         let mut rows = div().flex().flex_col().gap(px(4.)).max_w(px(460.));
-        if self.settings.alerts.ignored.is_empty() {
+        let alerts = &self.settings.alerts;
+        if alerts.ignored.is_empty() && alerts.serious_ignored.is_empty() {
             rows = rows.child(div().text_color(colors.muted).child(t!(app::alerts::none)));
         }
         for (index, path) in self.settings.alerts.ignored.iter().enumerate() {
@@ -659,6 +833,44 @@ impl Main {
                             .on_click(cx.listener(move |m, _, _, cx| {
                                 m.change_alerts(|a| a.ignored.retain(|p| *p != remove), cx);
                             })),
+                    ),
+            );
+        }
+        for (index, key) in self.settings.alerts.serious_ignored.iter().enumerate() {
+            let remove = key.clone();
+            let name = match key.as_str() {
+                "crash" => t!(timeline::ignored_crash).to_owned(),
+                "disk" => t!(timeline::ignored_disk).to_owned(),
+                "hardware" => t!(timeline::ignored_hardware).to_owned(),
+                other => t!(timeline::ignored_program(
+                    other.strip_prefix("program:").unwrap_or(other)
+                )),
+            };
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(crate::ui::clean(name, false)),
+                    )
+                    .child(
+                        popup::button(
+                            ("unignore-serious", index),
+                            t!(app::alerts::remove),
+                            false,
+                            colors,
+                        )
+                        .h(px(24.))
+                        .min_w(px(56.))
+                        .tab_index(0)
+                        .test_support()
+                        .on_click(cx.listener(move |m, _, _, cx| {
+                            m.change_alerts(|a| a.serious_ignored.retain(|k| *k != remove), cx);
+                        })),
                     ),
             );
         }

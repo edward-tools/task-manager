@@ -366,6 +366,11 @@ pub enum Action {
         elevated: bool,
     },
     OpenFileLocation(Target),
+    /// 用檔案總管 FM 開所在資料夾並選好（`manager` 是找到的 `fm.exe`）。
+    OpenInFileManager {
+        manager: String,
+        target: Target,
+    },
     Properties(Target),
     SearchOnline {
         query: String,
@@ -440,6 +445,12 @@ pub struct ElevatedStatus {
     pub startup_error: Option<String>,
 }
 
+/// 「有新事件」的通知。
+pub trait EventWatch: Send {
+    /// 上次問過之後有沒有新的。
+    fn take(&self) -> bool;
+}
+
 /// 動作的實作：Windows 的（`tm_win::WinActions`）與假的（[`crate::fake::FakeActions`]）。
 pub trait Actions: Send + Sync {
     fn perform(&self, action: Action) -> Pending<Done>;
@@ -470,6 +481,18 @@ pub trait Actions: Send + Sync {
     /// 事件時間軸要的資料（`now_ms` 往前 30 天）。會讀檔與事件記錄，要在背景叫。
     fn event_log(&self, _ai_log: Option<&std::path::Path>, _now_ms: u64) -> crate::events::Events {
         crate::events::Events::default()
+    }
+    /// 嚴重事件與程式當掉：`state` 讀到的位置之後的，和數當掉次數要的前幾分鐘。
+    /// 要在背景叫。
+    fn recent_events(&self, state: &crate::serious::State, _now_ms: u64) -> crate::serious::Recent {
+        crate::serious::Recent {
+            cursors: state.cursors,
+            ..Default::default()
+        }
+    }
+    /// 有新的嚴重事件或程式當掉時通知；做不到是 `None`。
+    fn watch_events(&self) -> Option<Box<dyn EventWatch>> {
+        None
     }
     /// 提權小程式還在：需要系統管理員權限的事不會再跳 Windows 的確認視窗。
     fn helper_active(&self) -> bool {

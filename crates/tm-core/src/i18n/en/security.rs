@@ -25,6 +25,48 @@ pub fn why_label(why: &str) -> String {
 pub fn advice_label(advice: &str) -> String {
     format!("What to do: {advice}")
 }
+pub fn seen_label(what: &str) -> String {
+    format!("What was seen: {what}")
+}
+/// Changes on the timeline: why they are worth a look.
+pub mod change_why {
+    pub fn startup() -> &'static str {
+        "It runs by itself at sign-in; installers add these, and malware often uses one to come back"
+    }
+    pub fn service() -> &'static str {
+        "A service runs in the background, usually with high privileges"
+    }
+    pub fn task() -> &'static str {
+        "A scheduled task can run a program in the background on a timer"
+    }
+    pub fn exclusion() -> &'static str {
+        "Antivirus does not check excluded places"
+    }
+    pub fn log_cleared() -> &'static str {
+        "Clearing a log can be a way to hide what was done"
+    }
+    pub fn detection() -> &'static str {
+        "Defender judged it harmful or unwanted"
+    }
+}
+/// Changes on the timeline: what to do.
+pub mod change_advice {
+    pub fn startup() -> &'static str {
+        "Check the Startup apps page to see whether you know it; if not, disable it and run a scan."
+    }
+    pub fn service() -> &'static str {
+        "Normal right after installing software or a driver; otherwise find it on the Services page and run a scan."
+    }
+    pub fn task() -> &'static str {
+        "Open Task Scheduler to see what it runs; if you don't know it, disable it."
+    }
+    pub fn exclusion() -> &'static str {
+        "If you didn't add it, remove the exclusion in Windows Security and run a scan."
+    }
+    pub fn log_cleared() -> &'static str {
+        "If neither you nor a management tool cleared it, disconnect from the network and run a scan."
+    }
+}
 pub fn row_note(title: &str) -> String {
     format!("Worth a look: {title}")
 }

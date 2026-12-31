@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use crate::format;
+use crate::i18n::Localized;
 use crate::model::{Process, ProcessKey, ProcessKind, Snapshot, Text};
 use crate::rate::MAX_GAP_MS;
 
@@ -33,6 +34,8 @@ pub enum Cause {
 pub struct Slow {
     pub cause: Cause,
     pub text: String,
+    /// 同一句的兩種語言（給 AI 照它那邊的語言回）。
+    pub said: Localized,
     /// 占最多的那個程式（同名合併後最大的那一個程序）。
     pub process: Option<ProcessKey>,
 }
@@ -138,11 +141,15 @@ impl Judge {
             }
         }
         worst.map(|(cause, value, recovering)| {
-            let mut slow = describe(snapshot, cause, value);
-            if recovering {
-                slow.text.push_str(crate::t!(core::slow::recovering));
-            }
-            slow
+            let line = || {
+                let mut slow = describe(snapshot, cause, value);
+                if recovering {
+                    slow.text.push_str(crate::t!(core::slow::recovering));
+                }
+                slow
+            };
+            let said = Localized::new(|| line().text);
+            Slow { said, ..line() }
         })
     }
 }
@@ -207,6 +214,7 @@ fn describe(snapshot: &Snapshot, cause: Cause, value: f64) -> Slow {
     Slow {
         cause,
         text,
+        said: Localized::default(),
         process: process.filter(|_| !shared),
     }
 }

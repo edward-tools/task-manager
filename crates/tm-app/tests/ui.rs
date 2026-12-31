@@ -4052,3 +4052,129 @@ fn a_device_plugged_in_long_after_opening_does_not_take_over(cx: &mut TestAppCon
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// 右鍵選單裡有沒有這一項。
+fn offers(app: &mut App, label: &str) -> bool {
+    let label = label.to_owned();
+    app.read(move |m, _| {
+        m.menu.as_ref().is_some_and(|menu| {
+            menu.items.iter().any(|item| {
+                matches!(item, tm_app::ui::popup::Item::Command { label: l, .. }
+                    if l.as_ref() == label)
+            })
+        })
+    })
+}
+
+#[gpui_kit::test]
+fn the_file_manager_item_only_shows_when_it_is_there(cx: &mut TestAppContext) {
+    const ITEM: &str = "用檔案總管 FM 打開所在資料夾";
+    // 選單很長：視窗開大一點，整張看得到。
+    let mut app = open_sized(cx, Page::Details, None, Some(size(px(1280.), px(1200.))));
+    app.quiet();
+    // 合併的那一列不能開位置：一個程式一列。
+    app.ungroup();
+    app.right_click(("row", 0usize));
+    assert!(offers(&mut app, "開啟檔案位置"));
+    assert!(!offers(&mut app, ITEM), "沒找到 FM 不出現");
+    app.keys("escape");
+    let main = app.main.clone();
+    app.cx.update(|_, cx| {
+        main.update(cx, |main, _| {
+            main.use_file_manager(Some(PathBuf::from(r"C:\假\fm.exe")));
+        });
+    });
+    app.right_click(("row", 0usize));
+    assert!(offers(&mut app, ITEM));
+    assert!(offers(&mut app, "開啟檔案位置"), "原本的保留");
+    app.click(ITEM);
+    let opened = app.actions.performed();
+    assert!(
+        opened.iter().any(|a| matches!(a,
+            Action::OpenInFileManager { manager, .. } if manager == r"C:\假\fm.exe")),
+        "{opened:?}"
+    );
+    // 開的時候發現不能用了（被換成舊版）：說一聲，那一項拿掉。
+    app.actions
+        .answer_with(|_| Err(ActionError::failed(|| "找不到".to_owned())));
+    app.right_click(("row", 0usize));
+    app.click(ITEM);
+    app.right_click(("row", 0usize));
+    assert!(!offers(&mut app, ITEM));
+    assert!(offers(&mut app, "開啟檔案位置"));
+}
+
+#[gpui_kit::test]
+fn a_selection_from_outside_lands_on_the_right_program(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Performance, None);
+    app.quiet();
+    let key = app.read(|m, _| m.snapshot.processes[3].key);
+    let ask = |app: &mut App, key: ProcessKey| {
+        let main = app.main.clone();
+        app.cx.update(|window, cx| {
+            main.update(cx, |main, cx| main.select_process(key, window, cx));
+        });
+        app.settle();
+    };
+    ask(&mut app, key);
+    app.wait_for(|app| app.read(|m, _| m.page == Page::Details));
+    assert_eq!(app.cursor(), Some(RowKey::Process(key)));
+    assert_eq!(app.selected(), 1);
+    assert!(app.read(|m, _| m.notice.is_none()));
+    // 編號一樣、建立時間不同：原本那個已經結束。
+    let reused = ProcessKey {
+        created: key.created + 1,
+        ..key
+    };
+    app.click("performance");
+    ask(&mut app, reused);
+    app.wait_for(|app| app.read(|m, _| m.notice.is_some()));
+    assert_eq!(
+        app.read(|m, _| m.notice.clone().unwrap()),
+        "那個程式已經結束"
+    );
+    assert_eq!(app.read(|m, _| m.page), Page::Performance);
+    // 只選取：沒有叫任何動作。
+    assert!(app.actions.performed().is_empty());
+    // 下一次轉送成功，「已經結束」自己消失。
+    ask(&mut app, key);
+    app.wait_for(|app| app.read(|m, _| m.page == Page::Details));
+    assert!(app.read(|m, _| m.notice.is_none()));
+}
+
+#[gpui_kit::test]
+fn dragging_across_the_timeline_selects_a_range_and_a_click_still_picks_a_moment(
+    cx: &mut TestAppContext,
+) {
+    let mut app = open(cx, Page::Performance, None);
+    app.sample(|snapshot| snapshot.at_ms += 90_000);
+    for range in ["span-30", "span-day"] {
+        app.click(range);
+        app.wait_for(|app| app.exists(("chart", 0usize)));
+        let chart = app.bounds(("chart", 0usize));
+        let at = |part: f32| point(chart.left() + chart.size.width * part, chart.center().y);
+        let left = Some(MouseButton::Left);
+        app.cx
+            .simulate_mouse_down(at(0.3), MouseButton::Left, Modifiers::default());
+        app.cx
+            .simulate_mouse_move(at(0.7), left, Modifiers::default());
+        app.cx
+            .simulate_mouse_up(at(0.8), MouseButton::Left, Modifiers::default());
+        app.settle();
+        assert!(app.exists("selected"), "{range}");
+        assert!(!app.exists("picked"), "{range}");
+        assert!(app.exists("picked-report"), "{range}");
+        assert!(!app.exists("export-picked"), "{range}");
+        app.click("picked-report");
+        assert!(app.exists("sheet"), "{range}");
+        app.click("sheet-close");
+        assert!(app.exists("selected"), "{range}");
+
+        app.cx.simulate_click(at(0.5), Modifiers::default());
+        app.settle();
+        assert!(app.exists("picked"), "{range}");
+        assert!(!app.exists("selected"), "{range}");
+        app.click("unpick");
+        assert!(!app.exists("picked") && !app.exists("selected"), "{range}");
+    }
+}

@@ -10,6 +10,7 @@ use tm_core::{Actions, Source};
 
 pub mod companion;
 pub mod demo;
+pub mod evidence;
 pub mod keys;
 pub mod language;
 pub mod shell;
@@ -18,6 +19,14 @@ pub mod ui;
 pub mod views;
 
 pub use views::{Main, Page};
+
+/// 跟 FM 互通的啟動參數：開好之後選哪個程式、接不接別的 `tm.exe` 轉來的。
+#[derive(Default)]
+pub struct Handover {
+    pub select: Option<tm_core::ProcessKey>,
+    /// `tm_win::handoff::identity`；沒有就不接。
+    pub id: Option<String>,
+}
 
 pub enum DataSource {
     Live(Box<dyn Source>),
@@ -57,7 +66,7 @@ pub fn init(cx: &mut App) {
     keys::bind(cx);
 }
 
-pub fn run(options: Options, language: language::LanguageContext) {
+pub fn run(options: Options, language: language::LanguageContext, handover: Handover) {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
@@ -112,6 +121,16 @@ pub fn run(options: Options, language: language::LanguageContext) {
                 });
                 // 視窗開好、根元件在了，才塗得到底色。
                 let _ = handle.update(cx, |_, window, cx| theme::backdrop(window, cx));
+                let _ = handle.update(cx, |_, window, cx| {
+                    main.update(cx, |main, cx| {
+                        if let Some(id) = &handover.id {
+                            main.listen_for_selects(id, !activate, window, cx);
+                        }
+                        if let Some(key) = handover.select {
+                            main.select_process(key, window, cx);
+                        }
+                    });
+                });
                 #[cfg(windows)]
                 if let Some(watcher) = watcher {
                     // 視窗一關就不用再等通知，監看跟著放掉。

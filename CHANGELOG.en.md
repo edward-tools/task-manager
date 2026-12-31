@@ -2,6 +2,22 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.3.0 (2027-01-01)
+
+**New**
+
+- **Jump between File Manager FM and TM** (needs File Manager FM 1.6.0 or later): right-click a program or startup item for "Open folder in File Manager FM"; when FM says a file is in use it can bring you to TM with that program selected (selected only, never ended). A portable version is found only while running.
+- **The timeline** adds Windows updates, installs and removals, startup and shutdown, hardware errors and FM's AI actions; you can show one kind only, AI actions of one request are folded together, and you can drag across a graph to select a period. Installs and removals cover programs installed with an .msi (Windows Installer); others may not show up.
+- **Serious event alerts** (on by default, can be turned off): blue screen or unexpected shutdown, disk error, hardware error, the same program crashing 3 or more times in 10 minutes; once per kind every 6 hours.
+- **What just happened**: usage peaks, events, AI actions and alerts of a period on one page, in time order; save as text or copy. It says what happened, not why.
+- **Incident snapshots**: on an alert, a crash or a serious event, the usage records that exist within 2 minutes before and after and the busiest programs are saved (things that happened while TM was closed are not saved afterwards, unless within the last 2 minutes); at most 50, 30 days, 20 MB; can be cleared. No command lines.
+- **AI tools**: `overview` (everything at once), `report`, reading snapshots, replying when an action is done, a shared id for one request, and two ready-made requests, "The PC is slow" and "I can't delete this".
+
+**When upgrading**
+
+- Your settings are unchanged. Serious event alerts and incident snapshots are new and on from the start.
+- Snapshots are kept in `%LOCALAPPDATA%\TaskManagerTm\incidents\`; they hold program names and usage, and AI action entries may hold file paths.
+
 ## 1.2.2 (2027-01-01)
 
 **Security fixes**
