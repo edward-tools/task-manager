@@ -297,6 +297,8 @@ pub struct EventState {
     reveal: Option<u64>,
     /// 下一次畫到選好的那一列時捲到它。
     to_row: Rc<Cell<bool>>,
+    /// 捲到那一列時上面的長圖還在讀：讀好會把清單往下推，要再捲一次。
+    row_again: bool,
     /// 效能頁的捲軸：點清單後捲回圖。
     pub(super) scroll: ScrollHandle,
 }
@@ -512,6 +514,13 @@ impl Main {
         self.events.jumped_what = None;
         self.events.reveal = Some(at_ms);
         self.load_long(true, cx);
+    }
+
+    /// 長圖讀好了：剛捲到的那一列被推走的話，再捲一次。
+    pub(super) fn long_ready(&mut self) {
+        if std::mem::take(&mut self.events.row_again) {
+            self.events.to_row.set(true);
+        }
     }
 
     /// 跳到某個事件時，長圖需要讀哪個範圍。
@@ -759,6 +768,7 @@ impl Main {
         }
         self.events.jumped_what = Some(what);
         self.events.to_row.set(true);
+        self.events.row_again = self.long.loading.is_some();
         cx.notify();
     }
 
@@ -1068,6 +1078,7 @@ impl Main {
             .when(selected, |this| this.bg(colors.card))
             .on_click(cx.listener(move |m, _, _, cx| {
                 m.events.reveal = None;
+                m.events.row_again = false;
                 m.perf.picked = Some(at);
                 m.events.jumped = Some(at);
                 m.events.jumped_what = Some(what.clone());

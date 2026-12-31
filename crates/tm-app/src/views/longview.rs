@@ -27,7 +27,7 @@ const RELOAD_MS: u64 = MINUTE_MS;
 pub struct LongState {
     /// （範圍, 讀的時刻, 時間軸）。
     pub data: Option<(Range, u64, Rc<Timeline>)>,
-    loading: Option<Range>,
+    pub(super) loading: Option<Range>,
     /// 上次什麼時候去讀哪個範圍（讀失敗也算，才不會每秒重試）。
     pub(super) tried: Option<(Range, u64)>,
     generation: u64,
@@ -120,6 +120,7 @@ impl Main {
                     }
                     Err(why) => main.long.error = Some(why.into()),
                 }
+                main.long_ready();
                 cx.notify();
             });
         })
