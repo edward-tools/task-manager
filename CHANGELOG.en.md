@@ -2,6 +2,17 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.2.2 (2027-01-01)
+
+**Security fixes**
+
+- In 1.2.1 and earlier, a fake DLL with the same name as a Windows component, placed next to the program, could be loaded by TM. This mostly concerns the portable version kept in a folder such as Downloads, where all sorts of files end up. These components are now loaded only from Windows' own folders.
+- Updating is recommended. Keep the portable version in a folder of its own, not mixed with other downloads.
+
+**Upgrade notes**
+
+- No changes to features, screens or settings.
+
 ## 1.2.1 (2026-12-31)
 
 **New**

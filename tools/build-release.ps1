@@ -133,7 +133,12 @@ try {
         }
     }
     # All four load their imports from System32 only: the PE load configuration says so
-    # (DependentLoadFlags = 0x800).
+    # (DependentLoadFlags = 0x800). That flag does not cover what those DLLs import in turn,
+    # so anything loaded before main must be a KnownDLL (or comctl32, redirected by the
+    # manifest); everything else is delay-loaded, after main has restricted the search path.
+    $atStartup = 'advapi32.dll', 'combase.dll', 'comctl32.dll', 'gdi32.dll', 'imm32.dll',
+        'kernel32.dll', 'ntdll.dll', 'ole32.dll', 'oleaut32.dll', 'psapi.dll', 'setupapi.dll',
+        'shell32.dll', 'user32.dll'
     foreach ($exe in 'tm.exe', 'tm-admin.exe', 'tm-dump.exe', 'tm-ai.exe') {
         $b = [IO.File]::ReadAllBytes((Join-Path $stage $exe))
         $pe = [BitConverter]::ToInt32($b, 0x3c)
@@ -152,6 +157,31 @@ try {
             }
         }
         if ($flags -ne 0x800) { throw "$exe was not linked with /DEPENDENTLOADFLAG:0x800" }
+        function Get-Offset([uint32]$address) {
+            for ($i = 0; $i -lt $sections; $i++) {
+                $s = $table + 40 * $i
+                $size = [BitConverter]::ToUInt32($b, $s + 8)
+                $start = [BitConverter]::ToUInt32($b, $s + 12)
+                if ($address -ge $start -and $address -lt $start + $size) {
+                    return $address - $start + [BitConverter]::ToUInt32($b, $s + 20)
+                }
+            }
+            throw "$exe has a bad import table"
+        }
+        # The import directory is the second data directory; 20 bytes per DLL, name at +12.
+        $at = Get-Offset ([BitConverter]::ToUInt32($b, $optional + 120))
+        $count = 0
+        while (($name = [BitConverter]::ToUInt32($b, $at + 12)) -ne 0) {
+            $start = Get-Offset $name
+            $end = [Array]::IndexOf($b, [byte]0, [int]$start)
+            $dll = [Text.Encoding]::ASCII.GetString($b, $start, $end - $start).ToLower()
+            if (-not $dll.StartsWith('api-ms-') -and $atStartup -notcontains $dll) {
+                throw "$exe loads $dll at startup: add it to the DELAYLOAD list in its build.rs"
+            }
+            $at += 20
+            $count++
+        }
+        if ($count -eq 0) { throw "${exe}: no imports found, the check did not run" }
     }
     foreach ($exe in 'tm.exe', 'tm-admin.exe', 'tm-dump.exe', 'tm-ai.exe') {
         $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $stage $exe)))

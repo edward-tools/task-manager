@@ -1,4 +1,4 @@
-# Task Manager TM 1.2.1: notes for IT
+# Task Manager TM 1.2.2: notes for IT
 
 Compiled from the program's source code and the import tables of the release executables.
 
@@ -10,7 +10,7 @@ A task manager for Windows, developed independently (Rust, UI built with GPUI), 
 
 Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
 
-The installer on the release page is named `task-manager-tm-1.2.1-x64.msi`.
+The installer on the release page is named `task-manager-tm-1.2.2-x64.msi`.
 
 ## Install location and uninstall
 
@@ -22,10 +22,10 @@ The installer on the release page is named `task-manager-tm-1.2.1-x64.msi`.
 
 | Action | Command |
 |---|---|
-| Silent install | `msiexec /i task-manager-tm-1.2.1-x64.msi /qn` |
-| Silent install with a set language | `msiexec /i task-manager-tm-1.2.1-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
-| Silent uninstall | `msiexec /x task-manager-tm-1.2.1-x64.msi /qn` |
-| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.2.1-x64.msi TARGETDIR=C:\Temp /qn` |
+| Silent install | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.2.2-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.2.2-x64.msi TARGETDIR=C:\Temp /qn` |
 
 The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
 
@@ -35,7 +35,7 @@ After upgrading from 1.1.0, if a 1.1.0 window is still open, the new version sho
 
 Another case that returns 1603: a memory dump is being created **with administrator rights**. Wait for it to finish and install again. A dump created with standard rights does not affect installation.
 
-Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.2.1 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
+Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.2.2 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
 
 ## The four executables
 
@@ -54,7 +54,7 @@ After the user approves the UAC prompt once, `tm-admin.exe` stays running. **It 
 
 `tm-admin.exe` enables `SeDebugPrivilege` at startup and while it runs. Reason: if elevation used a different administrator account, it could not open the signed-in user's processes without this privilege.
 
-Self-imposed restrictions of `tm-admin.exe`: at startup it records the contents of `tm-dump.exe` in the same folder, runs it for a dump only if the contents still match, and other programs cannot modify it during the dump. The parent process must be the original process that started it, still alive, and located in the same folder. The pipe name uses a 128-bit random value, the pipe accepts a single local connection, and the helper verifies that the other end is its parent process. It exits when the parent process ends. Release builds also carry the SHA-256 of the `tm-dump.exe` of the same version: before creating a dump with administrator rights (`tm-admin.exe`, or an elevated `tm.exe`) it is checked, and on a mismatch it is not run and no file is created. Compare with `Get-FileHash` on the files in the install folder. In release builds `tm.exe` carries the SHA-256 of the `tm-admin.exe` of the same version and checks the contents and real location before starting it, holding the file so that other programs cannot change it meanwhile; on a mismatch it is not started (and no UAC prompt appears). All four executables load their imported DLLs from System32 only. When a dump is not completed, only the file created by this attempt is deleted; if the chosen location leads elsewhere (a folder link), no file is created.
+Self-imposed restrictions of `tm-admin.exe`: at startup it records the contents of `tm-dump.exe` in the same folder, runs it for a dump only if the contents still match, and other programs cannot modify it during the dump. The parent process must be the original process that started it, still alive, and located in the same folder. The pipe name uses a 128-bit random value, the pipe accepts a single local connection, and the helper verifies that the other end is its parent process. It exits when the parent process ends. Release builds also carry the SHA-256 of the `tm-dump.exe` of the same version: before creating a dump with administrator rights (`tm-admin.exe`, or an elevated `tm.exe`) it is checked, and on a mismatch it is not run and no file is created. Compare with `Get-FileHash` on the files in the install folder. In release builds `tm.exe` carries the SHA-256 of the `tm-admin.exe` of the same version and checks the contents and real location before starting it, holding the file so that other programs cannot change it meanwhile; on a mismatch it is not started (and no UAC prompt appears). All four executables load their imported DLLs, including the ones those bring in, from System32 only. In 1.2.1 and earlier the indirectly loaded ones were not covered: a fake DLL with the same name placed in the program folder could be loaded, which mainly affects the portable version kept in a shared or download folder. Updating is recommended, with the portable version in a folder of its own. When a dump is not completed, only the file created by this attempt is deleted; if the chosen location leads elsewhere (a folder link), no file is created.
 
 ## Network
 
@@ -172,7 +172,7 @@ Starting with 1.1.3, the installer and portable version on the release page are 
 
 ## Verifying hashes
 
-The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.2.1-x64.msi` and the portable version is `task-manager-tm-1.2.1-x64-portable.zip`.
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.2.2-x64.msi` and the portable version is `task-manager-tm-1.2.2-x64-portable.zip`.
 
 ## If antivirus or EDR blocks it
 

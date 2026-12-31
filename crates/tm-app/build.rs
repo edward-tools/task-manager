@@ -32,6 +32,38 @@ fn main() {
     }
     // 靜態匯入的 DLL 只從 System32 載入。
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    // 上面那個旗標只管直接匯入的；這些系統 DLL 自己再匯入的照樣會先找程式旁邊。
+    // 改成延後載入：`main` 限定只從 System32 找之後才載入，連帶的那些也一樣。
+    // KnownDLLs 裡的不用列；comctl32 要靠資訊清單轉到新版，維持原樣。
+    for dll in [
+        "bcrypt",
+        "bcryptprimitives",
+        "cfgmgr32",
+        "crypt32",
+        "d3d11",
+        "dcomp",
+        "dwmapi",
+        "dwrite",
+        "dxcore",
+        "dxgi",
+        "gdiplus",
+        "icuuc",
+        "iphlpapi",
+        "pdh",
+        "powrprof",
+        "rstrtmgr",
+        "uiautomationcore",
+        "userenv",
+        "version",
+        "wevtapi",
+        "winmm",
+        "wintrust",
+        "wlanapi",
+        "wtsapi32",
+    ] {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
+    }
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
     let mut resource = winresource::WindowsResource::new();
     resource
         .set_language(0x0404) // 繁體中文（台灣）

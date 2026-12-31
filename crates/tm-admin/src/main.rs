@@ -5,6 +5,7 @@
 
 #[cfg(windows)]
 fn main() {
+    tm_win::system_dlls::system_dlls_only();
     let args = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned());

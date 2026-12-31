@@ -4,6 +4,12 @@
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
+    // 第一件事：之後載入的 DLL 只從 System32 找（見 `tm_win::system_dlls`）。
+    // SAFETY: 只改這個行程的搜尋順序。
+    let _ = unsafe {
+        use windows::Win32::System::LibraryLoader::*;
+        SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS)
+    };
     cli::run()
 }
 

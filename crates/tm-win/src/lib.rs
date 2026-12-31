@@ -35,6 +35,7 @@ mod services;
 mod startup;
 mod sys;
 mod system;
+pub mod system_dlls;
 mod track;
 pub mod tray;
 mod users;

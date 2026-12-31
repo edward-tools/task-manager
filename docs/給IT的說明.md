@@ -1,4 +1,4 @@
-# 工作管理員 TM 1.2.1：給 IT 的說明
+# 工作管理員 TM 1.2.2：給 IT 的說明
 
 依程式原始碼與 release 執行檔的匯入表整理。
 
@@ -10,7 +10,7 @@
 
 下載位置：`https://github.com/edward-tools/task-manager/releases`。有安裝檔（`.msi`）與免安裝版（檔名結尾 `-portable.zip`，整個解壓縮後執行 `tm.exe`，不寫安裝登記、不建捷徑；設定與紀錄位置跟安裝版一樣）。下面講的安裝與移除指安裝檔。
 
-發佈頁上的安裝檔名是 `task-manager-tm-1.2.1-x64.msi`。
+發佈頁上的安裝檔名是 `task-manager-tm-1.2.2-x64.msi`。
 
 ## 安裝位置與移除
 
@@ -22,10 +22,10 @@
 
 | 動作 | 指令 |
 |---|---|
-| 靜默安裝 | `msiexec /i task-manager-tm-1.2.1-x64.msi /qn` |
-| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.2.1-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
-| 靜默移除 | `msiexec /x task-manager-tm-1.2.1-x64.msi /qn` |
-| 只解開看內容 | `msiexec /a task-manager-tm-1.2.1-x64.msi TARGETDIR=C:\暫存 /qn` |
+| 靜默安裝 | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn` |
+| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.2.2-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
+| 靜默移除 | `msiexec /x task-manager-tm-1.2.2-x64.msi /qn` |
+| 只解開看內容 | `msiexec /a task-manager-tm-1.2.2-x64.msi TARGETDIR=C:\暫存 /qn` |
 
 安裝程式不會關掉使用者開著的程式，也不會自動重開機。升級時工作管理員開著也裝得上，開著的舊程式繼續跑，關掉再開才是新版。安裝成功的回傳碼可能是 0，也可能是 3010，兩個都算成功。開著升級時常見 3010：重開機只是清掉改名留下的舊檔，不重開也不影響使用。移除不刪使用者的設定與紀錄（見下）。
 
@@ -35,7 +35,7 @@
 
 另一個會回傳 1603 的情況：正在**用系統管理員權限**建立傾印檔，等寫完重裝。一般權限建立的傾印不影響安裝。
 
-用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.2.1 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
+用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.2.2 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
 
 ## 四個執行檔
 
@@ -54,7 +54,7 @@
 
 `tm-admin.exe` 啟動與執行期間會開啟 `SeDebugPrivilege`。原因：提權時用的若是另一個管理員帳號，沒有這個權限打不開原本登入者的程式。
 
-`tm-admin.exe` 的自我限制：啟動時記下同資料夾 `tm-dump.exe` 的內容，建傾印時內容一樣才執行，傾印期間別的程式改不了它；父程式必須是還活著的那一個、且與它放在同一個資料夾；管道名稱是 128 位元亂數、管道只收一個本機連線，它會核對管道另一端是父程式；父程式結束它就結束。release 版另外記著同一版 `tm-dump.exe` 的 SHA-256：以系統管理員身分建立傾印檔（`tm-admin.exe`，或提權開著的 `tm.exe`）前核對，不符就不執行、不建立檔案。出版雜湊可用 `Get-FileHash` 對安裝資料夾裡的檔案。release 版的 `tm.exe` 內記著同一版 `tm-admin.exe` 的 SHA-256，啟動它之前核對內容與實際位置，啟動期間別的程式改不了它；不符就不啟動（也不跳 Windows 確認視窗）。四個執行檔匯入的 DLL 只從 System32 載入。傾印檔沒寫完時，只刪這次自己建的那個檔案；選的位置會連到別處（資料夾連結）時不建立。
+`tm-admin.exe` 的自我限制：啟動時記下同資料夾 `tm-dump.exe` 的內容，建傾印時內容一樣才執行，傾印期間別的程式改不了它；父程式必須是還活著的那一個、且與它放在同一個資料夾；管道名稱是 128 位元亂數、管道只收一個本機連線，它會核對管道另一端是父程式；父程式結束它就結束。release 版另外記著同一版 `tm-dump.exe` 的 SHA-256：以系統管理員身分建立傾印檔（`tm-admin.exe`，或提權開著的 `tm.exe`）前核對，不符就不執行、不建立檔案。出版雜湊可用 `Get-FileHash` 對安裝資料夾裡的檔案。release 版的 `tm.exe` 內記著同一版 `tm-admin.exe` 的 SHA-256，啟動它之前核對內容與實際位置，啟動期間別的程式改不了它；不符就不啟動（也不跳 Windows 確認視窗）。四個執行檔匯入的 DLL（含它們連帶載入的）只從 System32 載入。1.2.1 以前連帶載入的那一部分沒有限制到：程式資料夾裡有同名的假 DLL 時可能被載入，主要影響放在共用或下載資料夾的免安裝版。建議更新，並把免安裝版放在自己專用的資料夾。傾印檔沒寫完時，只刪這次自己建的那個檔案；選的位置會連到別處（資料夾連結）時不建立。
 
 ## 網路
 
@@ -172,7 +172,7 @@
 
 ## 核對雜湊
 
-雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.2.1-x64.msi`，免安裝版是 `task-manager-tm-1.2.1-x64-portable.zip`。
+雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.2.2-x64.msi`，免安裝版是 `task-manager-tm-1.2.2-x64-portable.zip`。
 
 ## 被防毒或 EDR 擋下時
 

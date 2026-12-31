@@ -16,6 +16,11 @@ fn does_not_import_memory_access_functions() {
 }
 
 #[test]
+fn loads_its_dlls_from_system32_only() {
+    pe::assert_loads_only_from_system32(EXE);
+}
+
+#[test]
 fn has_manifest_and_version_information() {
     pe::check_resources(EXE, "tm-admin.exe");
 }

@@ -146,11 +146,8 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>Security notices</b>: when something looks out of the ordinary, a line at the top of the window says there are things to look at. Notices only: nothing is blocked or ended. On by default, and you can turn it off. (<a href="#security">10</a>)</li>
-<li><b>Temperature of a sleeping graphics card</b>: the last value read before it slept, marked "asleep". (<a href="#other">4.4</a>)</li>
-<li><b>AI can read the notices</b>: a new look-only tool, <code>security</code>. (<a href="#ai">12</a>)</li>
-<li><b>Administrator rights for AI are separate</b>: a Windows prompt you approved on screen is not used for AI; Windows asks again when AI needs it.</li>
-<li><b>One more check before a dump</b>: when creating a dump as administrator, <code>tm-dump.exe</code> is not run if it differs from the one shipped with this version.</li>
+<li><b>Security fix</b>: in 1.2.1 and earlier, a fake DLL with the same name as a Windows component, placed next to the program, could be loaded (mainly when the portable version sat in a folder such as Downloads). These components are now loaded only from Windows' own folders. Updating is recommended. (<a href="#portable">Portable version</a>)</li>
+<li>No changes to features, screens or settings.</li>
 </ul>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
@@ -179,7 +176,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ul>
 <h3 id="portable">Portable version</h3>
 <ol>
-<li>After checking it, extract the whole <code>-portable.zip</code> into a folder of your choice (not just one file).</li>
+<li>After checking it, extract the whole <code>-portable.zip</code> into a folder of its own (not just one file, and not mixed with other downloads).</li>
 <li>Double-click <code>tm.exe</code>. Handle Windows warnings as above.</li>
 </ol>
 <ul>
