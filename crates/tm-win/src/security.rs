@@ -473,7 +473,11 @@ mod tests {
         );
         println!("{protection:?}");
         assert!(state.entries.is_some_and(|e| e.len() > 20));
-        assert!(protection.firewall.is_some());
+        // 伺服器版 Windows 沒有安全中心：兩個都問不到。
+        assert_eq!(
+            protection.firewall.is_some(),
+            protection.antivirus.is_some()
+        );
         let places = probe.places();
         assert!(places.windows.ends_with("windows") && places.risky.len() >= 4);
     }

@@ -270,7 +270,8 @@ fn what_the_ai_asks_for_does_not_borrow_the_screens_elevation() {
 
     assert_eq!(load(&actions), Ok(Done::ElevatedDataLoaded));
     assert_eq!(launches.load(Ordering::SeqCst), 1);
-    assert!(!ai.holds_admin(), "AI 不借用畫面的提權");
+    // 看小程式，不看 `holds_admin`：測試本身以系統管理員執行時那個一直是真的。
+    assert!(!ai.helper_active(), "AI 不借用畫面的提權");
     assert_eq!(load(ai.as_ref()), Ok(Done::ElevatedDataLoaded));
     assert_eq!(launches.load(Ordering::SeqCst), 2, "AI 另外問一次");
     // 各自沿用自己的。
@@ -285,7 +286,7 @@ fn what_the_ai_asks_for_does_not_borrow_the_screens_elevation() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!ai.holds_admin());
+    assert!(!ai.helper_active());
     assert_eq!(load(ai.as_ref()), Ok(Done::ElevatedDataLoaded));
     assert_eq!(launches.load(Ordering::SeqCst), 3);
     assert!(actions.helper_active());
