@@ -1,10 +1,14 @@
-# Task Manager TM 1.3.0: notes for IT
+# Task Manager TM 1.4.0: notes for IT
 
 Compiled from the program's source code and the import tables of the release executables.
 
 ## What it is
 
 A task manager for Windows, developed independently (Rust, UI built with GPUI), x64. It shows processes and performance and an event timeline (read from the Windows event logs), alerts on serious events, saves incident snapshots, works with File Manager FM, gives security notices (read-only, notices only), ends processes, manages services and startup apps, and has a local connection for AI tools (off by default).
+
+## What's new in 1.4.0
+
+AI tool queries take an optional `fields`, so the reply keeps only the listed fields. `tm-ai.exe` simply drops the other fields from the reply on its side: what can be read, the permission switches, confirmations, the records read and the files stored are all unchanged.
 
 ## What's new in 1.3.0
 
@@ -36,7 +40,7 @@ See the 1.3.0 rows under the event timeline records below. `EvtSubscribe` is als
 
 Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
 
-The installer on the release page is named `task-manager-tm-1.3.0-x64.msi`.
+The installer on the release page is named `task-manager-tm-1.4.0-x64.msi`.
 
 ## Install location and uninstall
 
@@ -48,10 +52,10 @@ The installer on the release page is named `task-manager-tm-1.3.0-x64.msi`.
 
 | Action | Command |
 |---|---|
-| Silent install | `msiexec /i task-manager-tm-1.3.0-x64.msi /qn` |
-| Silent install with a set language | `msiexec /i task-manager-tm-1.3.0-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
-| Silent uninstall | `msiexec /x task-manager-tm-1.3.0-x64.msi /qn` |
-| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.3.0-x64.msi TARGETDIR=C:\Temp /qn` |
+| Silent install | `msiexec /i task-manager-tm-1.4.0-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.4.0-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.4.0-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.4.0-x64.msi TARGETDIR=C:\Temp /qn` |
 
 The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
 
@@ -61,7 +65,7 @@ After upgrading from 1.1.0, if a 1.1.0 window is still open, the new version sho
 
 Another case that returns 1603: a memory dump is being created **with administrator rights**. Wait for it to finish and install again. A dump created with standard rights does not affect installation.
 
-Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.3.0 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
+Some computers may have had a failed upgrade with an installer for 1.0.2 or earlier, where Task Manager TM no longer appears in Installed apps but its files are still there. On these, installing 1.4.0 directly works (do not reinstall the old version first; that returns 1603). When you later uninstall on such a computer, program files, shortcuts and registry values may be left behind (the old version's component registration is still there). Delete these items manually: `%LOCALAPPDATA%\Programs\TaskManagerTm\`; "工作管理員 TM.lnk" ("Task Manager TM.lnk" if English was chosen at install) on the desktop and in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`); and `HKCU\Software\TaskManagerTm`. After you delete the files by hand, Windows may still hold the old installation registration. This does not affect reinstalling or use.
 
 ## The four executables
 
@@ -206,7 +210,7 @@ Starting with 1.1.3, the installer and portable version on the release page are 
 
 ## Verifying hashes
 
-The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.3.0-x64.msi` and the portable version is `task-manager-tm-1.3.0-x64-portable.zip`.
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.4.0-x64.msi` and the portable version is `task-manager-tm-1.4.0-x64-portable.zip`.
 
 ## If antivirus or EDR blocks it
 

@@ -150,13 +150,9 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">這一版更新了什麼</h2>
 <ul>
-<li><b>跟檔案總管 FM 互相跳轉</b>：在程式上按右鍵可以用檔案總管 FM 打開它所在的資料夾；檔案總管 FM 那邊「檔案被占用」時也能跳到這裡選好那個程式。需要檔案總管 FM 1.6.0 以上。（<a href="#fm">說明</a>）</li>
-<li><b>時間軸看得到更多</b>：Windows 更新、安裝與移除、開關機、硬體錯誤，以及檔案總管 FM 的 AI 動作；圖上可以按住拖曳選一段。（<a href="#events">說明</a>）</li>
-<li><b>嚴重事件提醒</b>（預設開著）：藍屏或不正常關機、磁碟錯誤、硬體錯誤、某個程式一直當掉。（<a href="#serious">說明</a>）</li>
-<li><b>整理剛才發生什麼</b>與<b>出事自動存證</b>：把一段時間的事整理成一頁；出事時自動存下那一刻前後有的用量紀錄。（<a href="#report">整理</a>、<a href="#incidents">存證</a>）</li>
-<li><b>AI 工具</b>：一次看完現況、整理一段時間、讀出事存證、做完再回覆，另有兩個現成問法。（<a href="#ai-quick">說明</a>）</li>
+<li><b>AI 工具可以只拿要的欄位</b>：查詢時多一個選填的 <code>fields</code>，AI 讀得比較少。（<a href="#ai-quick">說明</a>）</li>
 </ul>
-<p>升級後原本的設定不變。嚴重事件提醒與出事存證是新的，裝好就開著；提醒可以在設定關掉。</p>
+<p>畫面和原本的設定都不變。</p>
 
 <h2 id="install">1　安裝、升級、移除</h2>
 <p>到 <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a> 下載其中一種：</p>
@@ -860,6 +856,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <h3 id="ai-quick">一次看完、整理、等結果</h3>
 <ul>
 <li><b>一次看完現況</b>（<code>overview</code>）：問「電腦為什麼慢」，AI 一次拿到整機用量、各項最忙的程式（含路徑與簽章；命令列照你的「給 AI 看命令列與視窗標題」開關）、近 10 分鐘走勢、30 分鐘高峰、24 小時內最新的事件（最多 15 筆）、安全提醒，以及畫面上「為什麼慢」那一行。我們用示範資料測同一題、各測 3 次，AI 呼叫工具的次數由 12～13 次降到 1～3 次。</li>
+<li><b>只拿要的欄位</b>（<code>fields</code>）：例如列程式時只要名稱和記憶體，回覆就只有這兩欄，總筆數照樣附上。查詢類的工具可以帶（<code>report</code>、<code>job</code> 沒有這個參數）；不帶就跟以前一樣；欄位名寫錯，回覆會列出可用的。這是 AI 工具自己決定要不要帶，你不用設定。</li>
 <li><b>整理一段時間</b>（<code>report</code>）：跟畫面上的「整理剛才發生什麼」同一種內容。</li>
 <li><b>讀出事存證</b>（<code>events</code>）：問「剛剛當掉那一次，那時在忙什麼」。</li>
 <li><b>做完再回</b>：動作進行中時，AI 可以等到做完或失敗才回覆（一次最多 50 秒，還沒好就再等）。還在等你按確認時會立刻回，請你先按，之後再查。</li>

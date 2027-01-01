@@ -41,7 +41,7 @@ $shots = @(
     @{ name = 'settings'; page = 'settings'; steps = @() }
     @{ name = 'low-memory'; page = 'processes'; extra = @('/lowmemory'); steps = @() }
     @{ name = 'narrow'; page = 'processes'; width = 800; height = 560; steps = @() }
-    # 驗收：寬 900、最大化、150% 縮放、不透明、高對比（只改本程式自己的旗標，不動系統設定）。
+    # 檢查用的畫面：寬 900、最大化、150% 縮放、不透明、高對比（只改本程式自己的旗標，不動系統設定）。
     @{ name = 'w900-processes'; page = 'processes'; width = 900; height = 700; steps = @() }
     @{ name = 'w900-performance'; page = 'performance'; width = 900; height = 700; steps = @() }
     @{ name = 'w900-settings'; page = 'settings'; width = 900; height = 700; steps = @() }

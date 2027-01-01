@@ -158,7 +158,7 @@ pub fn run(options: Options, language: language::LanguageContext, handover: Hand
         });
 }
 
-/// 系統現在的透明效果與高對比。`TM_LOOK=opaque|contrast` 是驗收用的：只影響這個程式。
+/// 系統現在的透明效果與高對比。`TM_LOOK=opaque|contrast` 是檢查畫面用的：只影響這個程式。
 #[cfg(windows)]
 fn current_effects() -> theme::Effects {
     let look = tm_win::appearance::system_look();

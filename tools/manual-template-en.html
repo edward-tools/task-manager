@@ -150,13 +150,9 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>Jump between File Manager FM and here</b>: right-click a program to open its folder in File Manager FM; when File Manager says a file is in use, it can bring you here with that program selected. Needs File Manager FM 1.6.0 or later. (<a href="#fm">Details</a>)</li>
-<li><b>More on the timeline</b>: Windows updates, installs and removals, startup and shutdown, hardware errors, and the AI actions of File Manager FM; drag across a graph to select a period. (<a href="#events">Details</a>)</li>
-<li><b>Serious event alerts</b> (on by default): blue screens or unexpected shutdowns, disk errors, hardware errors, a program that keeps crashing. (<a href="#serious">Details</a>)</li>
-<li><b>What just happened</b> and <b>incident snapshots</b>: put a period on one page, and save the usage around the moment when something goes wrong. (<a href="#report">Summary</a>, <a href="#incidents">Snapshots</a>)</li>
-<li><b>AI tools</b>: see everything at once, summarize a period, read snapshots, reply when the work is done, and two ready-made requests. (<a href="#ai-quick">Details</a>)</li>
+<li><b>AI tools can ask for just the fields they need</b>: queries take an optional <code>fields</code>, so the AI reads less. (<a href="#ai-quick">Details</a>)</li>
 </ul>
-<p>Your settings are unchanged after upgrading. Serious event alerts and incident snapshots are new and on from the start; the alerts can be turned off in Settings.</p>
+<p>The screens and your settings are unchanged.</p>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
 <p>Download one of these from <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a>:</p>
@@ -815,6 +811,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <h3 id="ai-quick">See everything, summarize, wait</h3>
 <ul>
 <li><b>Everything at once</b> (<code>overview</code>): ask "why is my PC slow" and AI gets total usage, the busiest programs (with path and signature; command lines as your "Show AI command lines and window titles" switch allows), the last 10 minutes, the 30-minute peaks, the newest events of the last 24 hours (at most 15), security notices and the on-screen "why slow" line. We ran the same question 3 times each on sample data: the AI went from 12–13 tool calls to 1–3.</li>
+<li><b>Only the fields needed</b> (<code>fields</code>): for example, ask for just the name and memory when listing programs and the reply has only those two, with the total still included. The query tools accept it (not <code>report</code> or <code>job</code>); without it nothing changes; a wrong name gets the list of valid ones back. The AI tool decides whether to use it; there is nothing for you to set.</li>
 <li><b>Summarize a period</b> (<code>report</code>): the same kind of content as "What just happened" on screen.</li>
 <li><b>Read incident snapshots</b> (<code>events</code>): ask "what was going on when it crashed just now".</li>
 <li><b>Reply when done</b>: while an action is running, AI can wait until it is done or has failed (at most 50 seconds at a time, then it waits again). While it is waiting for your confirmation it answers at once, asking you to click, and checks later.</li>

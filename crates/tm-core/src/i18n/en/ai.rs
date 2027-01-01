@@ -107,6 +107,9 @@ pub mod param {
     pub fn category() -> &'static str {
         "Only one category: crash, disk, display, memory, program, service, ai, security, hardware, update, install, power."
     }
+    pub fn fields() -> &'static str {
+        "Optional. Return only these fields, to read less: names as found in the reply (section names for performance and overview). A wrong name lists the valid ones."
+    }
     pub fn task() -> &'static str {
         "Optional. Use the same id for all steps of one request (e.g. slow-0101-2130): 1-40 letters, digits, - or _. It only groups records; it grants nothing."
     }
@@ -249,6 +252,12 @@ pub mod cli {
     }
     pub fn wrong_type(tool: &str, name: &str, expect: &str) -> String {
         format!("{name} of {tool} must be {expect}.")
+    }
+    pub fn unknown_field(tool: &str, wrong: &str, known: &str) -> String {
+        format!("{tool} has no field {wrong}; available: {known}")
+    }
+    pub fn field_list() -> &'static str {
+        "a list of field names"
     }
     pub fn bad_task() -> &'static str {
         "task must be 1-40 letters, digits, - or _."

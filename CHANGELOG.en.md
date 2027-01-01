@@ -2,6 +2,16 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.4.0 (2027-01-01)
+
+**Improved**
+
+- **AI tools can ask for just the fields they need**: queries take an optional `fields`. One measured example (sample data, listing 30 programs with only name and memory): the reply goes from about 9.3 KB to about 1.7 KB. The query tools accept it (not `report` or `job`); totals and ranges of a list are still included; a wrong name lists the valid ones.
+
+**When upgrading**
+
+- The screens and settings are unchanged. Without `fields` replies are as before. AI tools see the new parameter after they reconnect.
+
 ## 1.3.0 (2027-01-01)
 
 **New**

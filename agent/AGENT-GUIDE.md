@@ -9,22 +9,22 @@
 <!-- tools -->
 | 工具 | 命令列 |
 |---|---|
-| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--task <task>]` |
-| `performance` | `tm-ai performance [--task <task>]` |
-| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--task <task>]` |
-| `events` | `tm-ai events [--snapshot <snapshot>] [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `security` | `tm-ai security [--task <task>]` |
-| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `who_locks` | `tm-ai who-locks --path <path> [--task <task>]` |
-| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--fields <fields>] [--task <task>]` |
+| `performance` | `tm-ai performance [--fields <fields>] [--task <task>]` |
+| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--fields <fields>] [--task <task>]` |
+| `events` | `tm-ai events [--snapshot <snapshot>] [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `security` | `tm-ai security [--fields <fields>] [--task <task>]` |
+| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `who_locks` | `tm-ai who-locks --path <path> [--fields <fields>] [--task <task>]` |
+| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
 | `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime> [--task <task>]` |
 | `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority> [--task <task>]` |
 | `service_control` | `tm-ai service-control --name <name> --op <op> [--task <task>]` |
 | `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled> [--task <task>]` |
 | `job` | `tm-ai job --id <id> [--wait-seconds <wait_seconds>] [--task <task>]` |
-| `overview` | `tm-ai overview [--task <task>]` |
+| `overview` | `tm-ai overview [--fields <fields>] [--task <task>]` |
 | `report` | `tm-ai report [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--task <task>]` |
 <!-- /tools -->
 
@@ -94,6 +94,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `filter`：名稱、發行者、PID、路徑、命令列、連接埠一起找；空白分開的詞全部要符合。`:8080` 只找連接埠。
 - `limit`：預設 30，上限 200。
 - `offset`：翻頁用。
+- `fields`：選填，只回這些欄位（清單，例如 `["pid","name","memory_bytes"]`；命令列 `--fields pid,name,memory_bytes`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `processes[]`：`pid`、`created_filetime`（字串）、`name`、`image`、`category`（app、background、windows）、`status`（running、suspended、not_responding）、`cpu_percent`（占整台）、`memory_bytes`、`disk_bytes_per_second`、`network_bits_per_second`、`gpu_percent`、`npu_percent`、`ports`；另有 `total`、`has_more`、`next_offset`、`at_unix_ms`。
@@ -103,12 +104,14 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 
 - `pid`：必填。
 - `created_filetime`：選填；給了就核對，不是同一個程式回 `replaced`。
+- `fields`：選填，只回 `process` 裡的這些欄位；`origin`、`curve` 也要列出名字才回。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `process`：上面的欄位加上 `parent_pid`、`signature`（verified、unsigned、invalid、unreadable＝讀不到檔案、not_checked_network_location＝在網路位置沒有檢查；還沒查完是 `null`）、`publisher`（`signature` 是 verified 時是簽署者，取不到簽署者名稱時是檔案自己寫的公司名；不是 verified 時只是檔案自己寫的，可以亂寫）、`description`、`path`、`command_line`、`user`、`architecture`、`elevated`、`priority`、`efficiency_mode`、`threads`、`handles`、`cpu_seconds`、`working_set_bytes`、`commit_bytes`、`gpu_engine`、`npu_engine`、`power_estimate`、`window_titles`、`services`。畫面上開著或釘住這個程式的曲線時，另有 `curve`：最近 30 分鐘、最多 60 點，每點 `at_unix_ms`、`processes`、`cpu_percent`、`memory_bytes`、`disk_bytes_per_second`、`network_bits_per_second`、`gpu_percent`（讀不到或沒在執行是 null）、`gap_before`（跟前一點中間斷過：睡眠或暫停更新）。併成一點時，程序數取那段最多的，數值是有在執行時的平均。另有 `origin`（怎麼啟動的）：`parents`（上層程式，近的在前）、`startup_matched_by_path`、`scheduled_tasks_matched_by_path`（只是比對路徑，回報時寫「可能來自」）、`crashes_last_30_days`（同檔名）；讀不到的是 `null`。`may_be_incomplete_no_permission` 是 true：有些項目沒有權限讀，回報時要講可能不完整。`not_finished_in_time` 列出太慢、這次沒查完的來源。
 
 ### performance
 
+- `fields`：選填，只回這幾個區塊：`cpu`、`memory`、`disks`、`networks`、`gpus`、`npus`、`battery`。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `cpu`、`memory`、`disks[]`、`networks[]`、`gpus[]`、`npus[]`。CPU 溫度與風扇 Windows 沒有提供，沒有這些欄位。有電池的電腦另有 `battery`：`percent`、`plugged_in`、`charging`、`watts`（正的是充電、負的是放電）、`remaining_seconds`、`designed_capacity_mwh`、`full_charge_capacity_mwh`、`cycle_count`，讀不到的是 `null`；沒有電池時 `battery` 是 `null`。
@@ -125,6 +128,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `to_unix_ms`：結束時刻，預設現在。
 - `at_unix_ms`：只看某一刻。
 - `limit`：最多幾個點，預設 60，上限 500。
+- `fields`：選填，只回這些欄位（清單，例如 `["at_unix_ms","cpu_percent","top_cpu"]`；命令列 `--fields at_unix_ms,cpu_percent,top_cpu`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `points[]`：`at_unix_ms`、`samples`、`cpu_percent`、`memory_in_use_bytes`、`disk_read_bytes_per_second`、`disk_write_bytes_per_second`、`network_send_bits_per_second`、`network_receive_bits_per_second`、`gpu_percent`、`top_cpu[]`、`top_memory[]`、`top_disk[]`（`bytes_per_second`，讀加寫）、`top_network[]`（`bits_per_second`，收加送）、`top_gpu[]`（`gpu_percent`）（同名的程式合併）。`top_disk`、`top_network`、`top_gpu` 是 `null` 表示當時沒記（舊版的紀錄，或那時一個程式的數字都讀不到），空陣列表示沒有程式在用。查一段時間時另外回 `alerts[]`（`at_unix_ms`、`text`，這段時間 TM 提醒過的事，最多最新的 50 則，全部幾則在 `alerts_total`）。給 `at_unix_ms` 時回 `point`，那一刻沒有紀錄是 `null` 加 `reason`。
@@ -140,6 +144,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `category`：`crash`、`disk`、`display`、`memory`、`program`、`service`、`ai`、`security`、`hardware`、`update`、`install`、`power`。
 - `limit`：預設 50，上限 200。
 - `offset`：翻頁用。
+- `fields`：選填，只回這些欄位（清單，例如 `["last_unix_ms","category","text"]`；命令列 `--fields last_unix_ms,category,text`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 跟效能頁圖下面的「這段時間發生的事」同一份。輸出 `events[]`（新的在前，相同的事緊鄰或相隔 10 分鐘內合成一筆）：`first_unix_ms`、`last_unix_ms`、`count`、`category`、`text`（白話的一句）、`sources[]`（`provider`、`event_id`、`message`＝Windows 事件的原文，拿不到時是事件的欄位）；AI 動作另有 `ai`（`tool`、`target`、`result`、`confirmation`、`app`＝tm 或 fm、有帶時 `task`），它的 `event_id` 是 `null`。沒給 `category` 時另有 `snapshots[]`（出事時自動存的現場：`id`、`at_unix_ms`、`reasons`）。另有 `complete` 與 `notes[]`：紀錄只剩一部分或讀不到時 `complete` 是 `false`，空清單不代表沒有問題。
@@ -148,6 +153,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 
 ### security
 
+- `fields`：選填，只回這些欄位（清單，例如 `["title","fact","path"]`；命令列 `--fields title,fact,path`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 沒有參數。使用者問「有沒有要注意的」「是不是中毒了」「那行提醒是什麼」時用。跟視窗最上面「有 N 件要看」同一份清單。輸出 `enabled`（提醒是不是開著）、`findings[]`（`kind`、`title`、`fact`、`why`、`advice`、`name`、`path`、`first_seen_unix_ms`）、`dismissed`（按過「這個我知道」的件數）、`complete`。`complete` 是 `false` 時另有 `notes[]`，講哪一類沒查到（或提醒關著、沒有查）：這時空清單不能說沒有要注意的。
@@ -161,6 +167,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `listening`：`true` 只看沒有遠端位址的。
 - `limit`：預設 50，上限 500。
 - `offset`：翻頁用。
+- `fields`：選填，只回這些欄位（清單，例如 `["local_port","pid","name"]`；命令列 `--fields local_port,pid,name`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `connections[]`：`protocol`、`local_address`、`local_port`、`remote_address`、`remote_port`、`state`、`pid`、`created_filetime`、`name`；另有 `complete`（`false` 表示清單可能不全）。`name` 是 `null` 表示擁有者已經結束或查不到。
@@ -168,6 +175,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 ### who_locks
 
 - `path`：必填，完整路徑。只收這台電腦的磁碟與已對應的網路磁碟（`X:\…`）；網路路徑（`\\伺服器\…`）與裝置路徑回 `bad_request`。
+- `fields`：選填，只回這些欄位（清單，例如 `["pid","name"]`；命令列 `--fields pid,name`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `path`、`processes[]`（`pid`、`created_filetime`、`name`、`status`）。`processes` 是空的代表沒有人占用；檔案不存在或沒有權限看時回 `not_found`，查不到時回 `failed` 或 `busy`，跟「沒有人占用」不要混為一談。
@@ -178,6 +186,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `state`：running 或 stopped。
 - `limit`：預設 50，上限 500。
 - `offset`：翻頁用。
+- `fields`：選填，只回這些欄位（清單，例如 `["name","state"]`；命令列 `--fields name,state`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `services[]`：`name`、`description`、`group`、`state`、`pid`、`created_filetime`。沒在執行的服務 `pid` 是 `null`。篩到剛好一個服務時另有 `events_last_30_days`（啟動失敗、非預期終止等，每筆 `at`、`what`；事件記錄讀不到就沒有這個欄位；正常停止 Windows 不記）。
@@ -187,6 +196,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 - `filter`：名稱、發行者、命令列、捷徑檔名或登錄值名稱。
 - `limit`：預設 50，上限 500。
 - `offset`：翻頁用。
+- `fields`：選填，只回這些欄位（清單，例如 `["name","enabled","impact"]`；命令列 `--fields name,enabled,impact`），其他像 `total`、`has_more` 照舊。寫錯回 `bad_request` 並列出可用的。
 - `task`：選填，同一次要求的共用編號（見「共用編號」）。
 
 輸出 `items[]`：`source`、`name`、`enabled`、`kind`、`running`、`signature`（值同 `process`）、`publisher`、`command_line`、`impact`（none、not_measured、low、medium、high）、`startup_disk_bytes`、`startup_cpu_ms`。開機量測的資料要使用者在「啟動應用程式」頁按「讀取啟動影響」（需要系統管理員權限）才會讀，程式已經提權也一樣要按；還沒讀時 `startup_disk_bytes`、`startup_cpu_ms` 是 `null`，`impact` 是 `not_measured`（停用的是 `none`）或 `null`。
@@ -235,6 +245,7 @@ MCP 的工具名稱與參數用底線（`end_process`、`created_filetime`），
 
 ### overview
 
+- `fields`：選填，只回這幾個區塊，例如 `["usage","why_slow"]`（名稱同下面的輸出）。
 - `task`：選填，同一次要求的共用編號。
 
 問電腦狀況（很慢、現在怎麼了）先用它，通常一次就夠；問剛剛發生什麼用 `report`。輸出 `why_slow`（跟畫面「為什麼慢」那一行同一個判斷；沒有就照實說沒有）、`usage`（整機 `cpu_percent`、`memory`、`disks[]` 含剩餘空間與回應時間、`networks[]`、`gpus[]`、`battery`）、`busiest[]`（CPU、記憶體、磁碟、網路、GPU 各前 3 名，同名合併，最多 9 個；`top_in` 寫它在哪幾項前 3；帶全部用量，以及最忙那個程序的 `pid`、`created_filetime`、`path`、`signature`、`publisher`、`command_line`、`user`）、`last_10_minutes[]`、`peaks_last_30_minutes[]`、`events_last_24_hours[]`（最新的 15 筆；全部幾筆在 `events_total`，`events_range` 寫列出幾筆／共幾筆）、`security_findings[]`、`open_alerts[]`（畫面上還列著的提醒）。

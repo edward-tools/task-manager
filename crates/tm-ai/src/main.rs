@@ -106,8 +106,10 @@ mod cli {
         };
         match command {
             Command::Text(text) => write(&text),
-            Command::Ask(ask) => {
+            Command::Ask(mut ask) => {
+                let wanted = tm_ai::fields::take(&mut ask.args);
                 let answer = tm_ai::wait::ask(&ask, &mut |a| client.ask(a), || false);
+                let answer = tm_ai::fields::apply(&ask.tool, answer, &wanted);
                 let written = write(&encode(&answer));
                 match answer {
                     Answer::Error { code, .. } => ExitCode::from(docs::exit_code(code)),
@@ -204,7 +206,7 @@ mod cli {
                         tools::Type::Integer => "1".into(),
                         tools::Type::Boolean => "true".into(),
                         tools::Type::Text => "x".into(),
-                        tools::Type::Choice(c) => c[0].into(),
+                        tools::Type::Choice(c) | tools::Type::Fields(c) => c[0].into(),
                     });
                 }
                 let Ok(Command::Ask(ask)) = parse(&words) else {

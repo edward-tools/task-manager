@@ -12,22 +12,22 @@ Queries (`processes`, `process`, `performance`, `history`, `events`, `security`,
 <!-- tools -->
 | Tool | Command line |
 |---|---|
-| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--task <task>]` |
-| `performance` | `tm-ai performance [--task <task>]` |
-| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--task <task>]` |
-| `events` | `tm-ai events [--snapshot <snapshot>] [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `security` | `tm-ai security [--task <task>]` |
-| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `who_locks` | `tm-ai who-locks --path <path> [--task <task>]` |
-| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
-| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>] [--task <task>]` |
+| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--fields <fields>] [--task <task>]` |
+| `performance` | `tm-ai performance [--fields <fields>] [--task <task>]` |
+| `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--fields <fields>] [--task <task>]` |
+| `events` | `tm-ai events [--snapshot <snapshot>] [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--category <category>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `security` | `tm-ai security [--fields <fields>] [--task <task>]` |
+| `ports` | `tm-ai ports [--port <port>] [--pid <pid>] [--listening <listening>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `who_locks` | `tm-ai who-locks --path <path> [--fields <fields>] [--task <task>]` |
+| `services` | `tm-ai services [--filter <filter>] [--state <state>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `startup` | `tm-ai startup [--filter <filter>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
 | `end_process` | `tm-ai end-process --pid <pid> --created-filetime <created_filetime> [--task <task>]` |
 | `set_priority` | `tm-ai set-priority --pid <pid> --created-filetime <created_filetime> --priority <priority> [--task <task>]` |
 | `service_control` | `tm-ai service-control --name <name> --op <op> [--task <task>]` |
 | `startup_set` | `tm-ai startup-set --source <source> --name <name> --enabled <enabled> [--task <task>]` |
 | `job` | `tm-ai job --id <id> [--wait-seconds <wait_seconds>] [--task <task>]` |
-| `overview` | `tm-ai overview [--task <task>]` |
+| `overview` | `tm-ai overview [--fields <fields>] [--task <task>]` |
 | `report` | `tm-ai report [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--task <task>]` |
 <!-- /tools -->
 

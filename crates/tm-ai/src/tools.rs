@@ -13,6 +13,8 @@ pub enum Type {
     Text,
     Boolean,
     Choice(&'static [&'static str]),
+    /// 欄位名稱的清單（`fields`），只收這些名稱。
+    Fields(&'static [&'static str]),
 }
 
 #[derive(Debug)]
@@ -93,6 +95,149 @@ pub const EVENT_CATEGORIES: &[&str] = &[
 ];
 pub const SERVICE_STATES: &[&str] = &["running", "stopped"];
 
+const fn fields(names: &'static [&'static str]) -> Param {
+    optional(crate::fields::NAME, Type::Fields(names), || {
+        t!(ai::param::fields)
+    })
+}
+
+const PROCESSES_FIELDS: &[&str] = &[
+    "pid",
+    "created_filetime",
+    "name",
+    "image",
+    "category",
+    "status",
+    "cpu_percent",
+    "memory_bytes",
+    "disk_bytes_per_second",
+    "network_bits_per_second",
+    "gpu_percent",
+    "npu_percent",
+    "ports",
+];
+const PROCESS_FIELDS: &[&str] = &[
+    "pid",
+    "created_filetime",
+    "name",
+    "image",
+    "category",
+    "status",
+    "cpu_percent",
+    "memory_bytes",
+    "disk_bytes_per_second",
+    "network_bits_per_second",
+    "gpu_percent",
+    "npu_percent",
+    "ports",
+    "parent_pid",
+    "signature",
+    "publisher",
+    "description",
+    "path",
+    "command_line",
+    "user",
+    "architecture",
+    "elevated",
+    "priority",
+    "efficiency_mode",
+    "threads",
+    "handles",
+    "cpu_seconds",
+    "working_set_bytes",
+    "commit_bytes",
+    "gpu_engine",
+    "npu_engine",
+    "power_estimate",
+    "window_titles",
+    "services",
+    "origin",
+    "curve",
+];
+const PERFORMANCE_FIELDS: &[&str] = &[
+    "cpu", "memory", "disks", "networks", "gpus", "npus", "battery",
+];
+const HISTORY_FIELDS: &[&str] = &[
+    "at_unix_ms",
+    "samples",
+    "cpu_percent",
+    "memory_in_use_bytes",
+    "disk_read_bytes_per_second",
+    "disk_write_bytes_per_second",
+    "network_send_bits_per_second",
+    "network_receive_bits_per_second",
+    "gpu_percent",
+    "top_cpu",
+    "top_memory",
+    "top_disk",
+    "top_network",
+    "top_gpu",
+];
+const EVENTS_FIELDS: &[&str] = &[
+    "first_unix_ms",
+    "last_unix_ms",
+    "category",
+    "text",
+    "count",
+    "sources",
+    "ai",
+];
+const SECURITY_FIELDS: &[&str] = &[
+    "kind",
+    "title",
+    "fact",
+    "why",
+    "advice",
+    "name",
+    "path",
+    "first_seen_unix_ms",
+];
+const PORTS_FIELDS: &[&str] = &[
+    "protocol",
+    "local_address",
+    "local_port",
+    "state",
+    "pid",
+    "remote_address",
+    "remote_port",
+    "created_filetime",
+    "name",
+];
+const WHO_LOCKS_FIELDS: &[&str] = &["pid", "created_filetime", "name", "status"];
+const SERVICES_FIELDS: &[&str] = &[
+    "name",
+    "description",
+    "group",
+    "state",
+    "pid",
+    "created_filetime",
+];
+const STARTUP_FIELDS: &[&str] = &[
+    "source",
+    "name",
+    "enabled",
+    "kind",
+    "running",
+    "signature",
+    "publisher",
+    "command_line",
+    "impact",
+    "startup_disk_bytes",
+    "startup_cpu_ms",
+];
+const OVERVIEW_FIELDS: &[&str] = &[
+    "why_slow",
+    "usage",
+    "busiest",
+    "last_10_minutes",
+    "peaks_last_30_minutes",
+    "events_last_24_hours",
+    "events_total",
+    "events_range",
+    "security_findings",
+    "open_alerts",
+];
+
 pub static TOOLS: [Tool; 17] = [
     Tool {
         name: "processes",
@@ -102,6 +247,7 @@ pub static TOOLS: [Tool; 17] = [
             optional("filter", Type::Text, || t!(ai::param::filter)),
             optional("limit", Type::Integer, || t!(ai::param::limit_processes)),
             OFFSET,
+            fields(PROCESSES_FIELDS),
             TASK,
         ],
         description: || t!(ai::tool::processes),
@@ -114,6 +260,7 @@ pub static TOOLS: [Tool; 17] = [
             optional("created_filetime", Type::Text, || {
                 t!(ai::param::check_created)
             }),
+            fields(PROCESS_FIELDS),
             TASK,
         ],
         description: || t!(ai::tool::process),
@@ -121,7 +268,7 @@ pub static TOOLS: [Tool; 17] = [
     Tool {
         name: "performance",
         effect: Effect::Look,
-        params: &[TASK],
+        params: &[fields(PERFORMANCE_FIELDS), TASK],
         description: || t!(ai::tool::performance),
     },
     Tool {
@@ -135,6 +282,7 @@ pub static TOOLS: [Tool; 17] = [
             optional("to_unix_ms", Type::Integer, || t!(ai::param::to_unix_ms)),
             optional("at_unix_ms", Type::Integer, || t!(ai::param::at_unix_ms)),
             optional("limit", Type::Integer, || t!(ai::param::limit_points)),
+            fields(HISTORY_FIELDS),
             TASK,
         ],
         description: || t!(ai::tool::history),
@@ -154,6 +302,7 @@ pub static TOOLS: [Tool; 17] = [
             }),
             optional("limit", Type::Integer, || t!(ai::param::limit_events)),
             OFFSET,
+            fields(EVENTS_FIELDS),
             TASK,
         ],
         description: || t!(ai::tool::events),
@@ -161,7 +310,7 @@ pub static TOOLS: [Tool; 17] = [
     Tool {
         name: "security",
         effect: Effect::Look,
-        params: &[TASK],
+        params: &[fields(SECURITY_FIELDS), TASK],
         description: || t!(ai::tool::security),
     },
     Tool {
@@ -173,6 +322,7 @@ pub static TOOLS: [Tool; 17] = [
             optional("listening", Type::Boolean, || t!(ai::param::listening)),
             optional("limit", Type::Integer, || t!(ai::param::limit_list)),
             OFFSET,
+            fields(PORTS_FIELDS),
             TASK,
         ],
         description: || t!(ai::tool::ports),
@@ -180,7 +330,11 @@ pub static TOOLS: [Tool; 17] = [
     Tool {
         name: "who_locks",
         effect: Effect::Look,
-        params: &[required("path", Type::Text, || t!(ai::param::path)), TASK],
+        params: &[
+            required("path", Type::Text, || t!(ai::param::path)),
+            fields(WHO_LOCKS_FIELDS),
+            TASK,
+        ],
         description: || t!(ai::tool::who_locks),
     },
     Tool {
@@ -193,6 +347,7 @@ pub static TOOLS: [Tool; 17] = [
             }),
             optional("limit", Type::Integer, || t!(ai::param::limit_list)),
             OFFSET,
+            fields(SERVICES_FIELDS),
             TASK,
         ],
         description: || t!(ai::tool::services),
@@ -204,6 +359,7 @@ pub static TOOLS: [Tool; 17] = [
             optional("filter", Type::Text, || t!(ai::param::startup_filter)),
             optional("limit", Type::Integer, || t!(ai::param::limit_list)),
             OFFSET,
+            fields(STARTUP_FIELDS),
             TASK,
         ],
         description: || t!(ai::tool::startup),
@@ -265,7 +421,7 @@ pub static TOOLS: [Tool; 17] = [
     Tool {
         name: "overview",
         effect: Effect::Look,
-        params: &[TASK],
+        params: &[fields(OVERVIEW_FIELDS), TASK],
         description: || t!(ai::tool::overview),
     },
     Tool {
@@ -378,6 +534,31 @@ pub fn check(tool: &Tool, mut args: Map<String, Value>) -> Result<Map<String, Va
             continue;
         };
         let good = match param.kind {
+            Type::Fields(known) => {
+                // 命令列給成 `a,b`。
+                if let Some(text) = value.as_str() {
+                    *value = text.split(',').collect::<Vec<_>>().into();
+                }
+                let Some(list) = value
+                    .as_array()
+                    .filter(|list| list.iter().all(Value::is_string))
+                else {
+                    return Err(t!(ai::cli::wrong_type(
+                        tool.name,
+                        param.name,
+                        t!(ai::cli::field_list)
+                    )));
+                };
+                let wrong = list
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .find(|name| !known.contains(name));
+                if let Some(wrong) = wrong {
+                    let known = known.join(", ");
+                    return Err(t!(ai::cli::unknown_field(tool.name, wrong, &known)));
+                }
+                true
+            }
             Type::Integer => value.as_u64().is_some(),
             Type::Boolean => value.is_boolean(),
             Type::Text => {
@@ -398,6 +579,7 @@ pub fn check(tool: &Tool, mut args: Map<String, Value>) -> Result<Map<String, Va
                 Type::Boolean => t!(ai::cli::boolean).to_owned(),
                 Type::Text => t!(ai::cli::text).to_owned(),
                 Type::Choice(choices) => t!(ai::cli::choices(choices)),
+                Type::Fields(_) => t!(ai::cli::field_list).to_owned(),
             };
             return Err(t!(ai::cli::wrong_type(tool.name, param.name, &expect)));
         }
@@ -419,7 +601,7 @@ pub fn from_command_line(tool: &Tool, words: &[String]) -> Result<Map<String, Va
         let value = match param.kind {
             Type::Integer => text.parse::<u64>().ok().map(Value::from),
             Type::Boolean => text.parse::<bool>().ok().map(Value::from),
-            Type::Text | Type::Choice(_) => None,
+            Type::Text | Type::Choice(_) | Type::Fields(_) => None,
         }
         .unwrap_or_else(|| Value::String(text.clone()));
         if args.insert(param.name.to_owned(), value).is_some() {

@@ -129,6 +129,49 @@ mod tests {
         .map(|(name, lang, text)| (name, lang, text.replace("\r\n", "\n")))
     }
 
+    /// 說明裡每個 `fields` 的範例，照著傳都不會被退回。
+    #[test]
+    fn every_fields_example_is_accepted() {
+        for (name, lang, text) in documents() {
+            let _pin = i18n::pin(lang);
+            let mut tool = None;
+            for line in text.lines() {
+                if let Some(heading) = line.strip_prefix("### ") {
+                    tool = crate::tools::find(heading.trim());
+                }
+                let Some(tool) = tool.filter(|_| line.starts_with("- `fields`")) else {
+                    continue;
+                };
+                let mut examples: Vec<serde_json::Value> = Vec::new();
+                if let Some((_, rest)) = line.split_once("`[\"") {
+                    let list = rest.split_once("\"]`").expect("範例沒結束").0;
+                    examples.push(list.split("\",\"").collect::<Vec<_>>().into());
+                }
+                if let Some((_, rest)) = line.split_once("`--fields ") {
+                    examples.push(rest.split('`').next().unwrap().into());
+                }
+                for example in examples {
+                    let mut args = serde_json::Map::new();
+                    args.insert("fields".into(), example.clone());
+                    // 必填的參數給個合型別的值。
+                    for param in tool.params.iter().filter(|p| p.required) {
+                        let value = match param.kind {
+                            crate::tools::Type::Integer => 1.into(),
+                            _ => "x".into(),
+                        };
+                        args.insert(param.name.into(), value);
+                    }
+                    let checked = crate::tools::check(tool, args);
+                    assert!(
+                        checked.is_ok(),
+                        "{name} {}: {example} {checked:?}",
+                        tool.name
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_three_documents_list_the_same_tools_and_codes() {
         for (name, lang, text) in documents() {

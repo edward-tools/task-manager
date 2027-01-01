@@ -10,6 +10,7 @@ use std::thread;
 use serde_json::{Map, Value, json};
 use tm_core::t;
 
+use crate::fields;
 use crate::service::{Answer, Ask};
 use crate::tools::Code;
 use crate::tools::{self, Effect, TOOLS, Tool, Type};
@@ -70,7 +71,7 @@ where
     let mut waiting: VecDeque<Call> = VecDeque::new();
     // 進行中的那一個：(第幾個, 呼叫)。
     let mut running: Option<(u64, Call)> = None;
-    let mut worker: Option<Sender<(u64, Ask)>> = None;
+    let mut worker: Option<Sender<(u64, Ask, Vec<String>)>> = None;
     let mut started = 0;
     let mut ended = false;
     // 正在等工作做完的 `job`：各自一條執行緒與連線，不擋排隊的呼叫。
@@ -81,7 +82,7 @@ where
         {
             started += 1;
             let send = worker.get_or_insert_with(|| work(connect.clone(), events.clone()));
-            send.send((started, call.ask.clone()))
+            send.send((started, call.ask.clone(), call.fields.clone()))
                 .map_err(|_| io::Error::other(t!(ai::mcp::thread_stopped)))?;
             running = Some((started, call));
         }
@@ -178,6 +179,8 @@ struct Call {
     id: Value,
     modern: bool,
     ask: Ask,
+    /// 回覆只留這些欄位。
+    fields: Vec<String>,
 }
 
 /// 一則訊息要怎麼處理。
@@ -217,15 +220,17 @@ fn read_in_background(mut input: impl BufRead + Send + 'static, events: Sender<E
 fn work<A>(
     connect: Arc<impl Fn() -> A + Send + Sync + 'static>,
     events: Sender<Event>,
-) -> Sender<(u64, Ask)>
+) -> Sender<(u64, Ask, Vec<String>)>
 where
     A: FnMut(&Ask) -> Answer,
 {
-    let (send, jobs) = mpsc::channel::<(u64, Ask)>();
+    let (send, jobs) = mpsc::channel::<(u64, Ask, Vec<String>)>();
     thread::spawn(move || {
         let mut ask = connect();
-        for (number, request) in jobs {
-            let result = tool_result(fit_history(&request, &mut ask));
+        for (number, request, wanted) in jobs {
+            // 先切欄位再看放不放得下：欄位少，列得比較多。
+            let mut cut = |a: &Ask| fields::apply(&a.tool, ask(a), &wanted);
+            let result = tool_result(fit_history(&request, &mut cut));
             if events.send(Event::Done(number, result)).is_err() {
                 return;
             }
@@ -450,6 +455,7 @@ fn schema(tool: &Tool) -> Value {
             Type::Boolean => json!({"type": "boolean"}),
             Type::Text => json!({"type": "string"}),
             Type::Choice(choices) => json!({"type": "string", "enum": choices}),
+            Type::Fields(_) => json!({"type": "array", "items": {"type": "string"}}),
         };
         property["description"] = (param.help)().into();
         properties.insert(param.name.to_owned(), property);
@@ -506,14 +512,18 @@ fn call(id: Value, modern: bool, params: &Value) -> Step {
     };
     // 參數不對當工具錯誤回，模型看得到原因可以改。
     match tools::check(tool, args) {
-        Ok(args) => Step::Call(Box::new(Call {
-            id,
-            modern,
-            ask: Ask {
-                tool: tool.name.to_owned(),
-                args,
-            },
-        })),
+        Ok(mut args) => {
+            let wanted = fields::take(&mut args);
+            Step::Call(Box::new(Call {
+                id,
+                modern,
+                ask: Ask {
+                    tool: tool.name.to_owned(),
+                    args,
+                },
+                fields: wanted,
+            }))
+        }
         Err(message) => {
             let result = tool_result(Answer::error(tools::Code::BadRequest, message));
             Step::Reply(reply(id, finish(modern, Ok(result))))

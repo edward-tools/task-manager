@@ -54,7 +54,7 @@ With the connection on, you decide what AI may do:
 
 Everything is allowed by default.
 
-AI can also get the whole current state in one call (`overview`), summarize a period (`report`), read incident snapshots and wait until an action is done before replying. Tools that support MCP prompts offer two ready-made requests, "The PC is slow" and "I can't delete this" (in Claude Code: `/mcp__tm__slow_computer`, `/mcp__tm__cannot_delete`).
+AI can also get the whole current state in one call (`overview`), summarize a period (`report`), read incident snapshots and wait until an action is done before replying. Queries take an optional `fields` to get back only what is needed (not `report` or `job`). Tools that support MCP prompts offer two ready-made requests, "The PC is slow" and "I can't delete this" (in Claude Code: `/mcp__tm__slow_computer`, `/mcp__tm__cannot_delete`).
 
 - **"Ask me before AI changes anything" is on for new installations**: you confirm each change in the program. Upgrades keep your previous setting.
 - With it off, ordinary actions are done as soon as the AI asks. "Only when the user asks" is a rule written in the instructions for the AI.

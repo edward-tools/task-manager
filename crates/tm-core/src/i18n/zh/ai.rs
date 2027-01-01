@@ -107,6 +107,9 @@ pub mod param {
     pub fn category() -> &'static str {
         "只看一類：crash、disk、display、memory、program、service、ai、security、hardware、update、install、power。"
     }
+    pub fn fields() -> &'static str {
+        "選填。只回這些欄位，省字數：填回傳裡的欄位名（performance、overview 是區塊名），寫錯會列出可用的。"
+    }
     pub fn task() -> &'static str {
         "選填。同一次要求的步驟用同一個編號（例如 slow-0101-2130），1～40 個英數字、-、_；只用來分組，不代表授權。"
     }
@@ -249,6 +252,12 @@ pub mod cli {
     }
     pub fn wrong_type(tool: &str, name: &str, expect: &str) -> String {
         format!("{tool} 的 {name} 要是{expect}。")
+    }
+    pub fn unknown_field(tool: &str, wrong: &str, known: &str) -> String {
+        format!("{tool} 沒有欄位 {wrong}；可用的：{known}")
+    }
+    pub fn field_list() -> &'static str {
+        "欄位名稱的清單"
     }
     pub fn bad_task() -> &'static str {
         "task 要是 1～40 個英數字、-、_。"

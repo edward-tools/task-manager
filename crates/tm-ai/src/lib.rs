@@ -10,6 +10,7 @@
 
 pub mod docs;
 pub mod feed;
+pub mod fields;
 pub mod mcp;
 pub mod service;
 pub mod tools;

@@ -74,6 +74,8 @@ MCP 是讓 AI 直接呼叫程式功能的標準接法。
 | `startup_set` | 啟用或停用開機啟動項目（有些市集應用程式改不了，會打開 Windows 的啟動設定讓你自己切換） |
 | `job` | 查動作的結果（可以等到做完再回） |
 
+查詢類的工具可以帶選填的 `fields`，只回要的欄位（`report`、`job` 沒有）。
+
 另有兩個現成問法（MCP 提示）：「電腦很慢」與「這個刪不掉」；在 Claude Code 打 `/mcp__tm__slow_computer`、`/mcp__tm__cannot_delete`（`tm` 是你加 MCP 時取的名字）。
 
 會改東西的只有 `end_process`、`set_priority`、`service_control`、`startup_set` 四個，其他都只是查看。
