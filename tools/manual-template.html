@@ -150,7 +150,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">這一版更新了什麼</h2>
 <ul>
-<li><b>AI 工具可以只拿要的欄位</b>：查詢時多一個選填的 <code>fields</code>，AI 讀得比較少。（<a href="#ai-quick">說明</a>）</li>
+<li><b>資安提醒多了「太久沒更新」</b>：Windows 超過 45 天沒裝累積更新，或 WebView2 超過 60 天沒更新，會列在「有 N 件要看」裡。（<a href="#security-what">說明</a>）</li>
 </ul>
 <p>畫面和原本的設定都不變。</p>
 
@@ -757,11 +757,13 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>看不見視窗的 PowerShell，指令裡有從網路下載的寫法，或指令經過編碼</td><td>不會</td></tr>
 <tr><td><kbd>Windows</kbd>+<kbd>R</kbd> 的「執行」紀錄裡，有一筆指令的寫法是從網路下載或經過編碼（常見於被網頁騙著貼上的指令）</td><td>會</td></tr>
 <tr><td>防毒或防火牆沒開或需要處理（照 Windows 安全中心）、SmartScreen 關著、有漏洞驅動程式的封鎖清單關著、記憶體完整性原本開著被關掉</td><td>會</td></tr>
+<tr><td>Windows 超過 45 天沒裝累積更新；WebView2 現在用的版本裝了超過 60 天</td><td>不會</td></tr>
 <tr><td>Defender 最近一天抓到東西（滿一天就從清單拿掉）</td><td>會</td></tr>
 <tr><td>出現遠端控制軟體（例如 AnyDesk、TeamViewer、RustDesk、快速助手）</td><td>不會</td></tr>
 <tr><td>沒簽章的程式在對外接聽（防火牆允許的話，別的電腦連得到它）</td><td>不會</td></tr>
 </table>
 <p>每一件最多通知一次。從編輯器、建置工具、AI 寫程式工具開出的 PowerShell 不提；開發時的編譯資料夾不算「暫存資料夾」。工作管理員自己的四個程式（在自己的安裝位置）不列。</p>
+<p>「太久沒更新」兩種更新之後就自己拿掉；按 <b class="ui">這個我知道</b> 只略過這一次，之後更新過又太久沒更新會再列。讀不到、沒裝 WebView2 或電腦時間不對時不列。怎麼做：Windows 到「設定」→「Windows Update」按「檢查更新」，裝完重新開機；WebView2 平常會自己更新，重新開機、連著網路放一陣子再看，還是沒變就到微軟的 WebView2 下載頁裝最新版。</p>
 <h3 id="security-first">第一次開</h3>
 <p>本來就有的開機啟動項目、服務、排程工作、正在跑的遠端控制軟體、已經在對外接聽的程式，都先記成認得的，不會一次跳一堆。第一次開之前 Defender 抓到的只進時間軸。其他的（例如防護沒開、暫存資料夾裡的未簽章程式、「執行」紀錄）第一次就會列出來。</p>
 <h3 id="security-known">這個我知道、再提醒</h3>
@@ -770,7 +772,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>上層程式不對、文件或瀏覽器開出命令列工具：只略過同一個上層程式開的（連它的完整路徑一起認，清單上只顯示名稱）。看不見視窗的 PowerShell：只略過同一個指令（指令代號分大小寫，只差數字算同一個）。「執行」紀錄：只略過那一筆。清單裡看得到上層程式或指令代號（<code>#</code> 後面那串）。</li>
 <li>拿回來：<b class="ui">設定 → 其他選項 → 資安提醒</b> 下面的清單，按 <b class="ui">再提醒</b>。</li>
 <li>列出來的項目，程式結束了也還在清單上；按「這個我知道」，或把工作管理員整個關掉再開。遠端控制軟體和對外接聽的程式只提一次，重開後不再列。</li>
-<li>Windows 防護類的，修好之後會自己消失（一小時查一次）。</li>
+<li>Windows 防護類與「太久沒更新」，修好之後會自己消失（一小時查一次）。</li>
 </ul>
 <!--fig:settings-security|265,975,1332,215|286,1078,1290,95|設定頁的資安提醒開關與略過清單|略過的項目列在 <b class="ui">資安提醒</b> 下面，按 <b class="ui">再提醒</b> 拿回來。圖裡是示範資料。-->
 <h3 id="security-timeline">時間軸上的「安全」</h3>

@@ -109,6 +109,12 @@ pub fn switched_off() -> &'static str {
 }
 
 pub mod title {
+    pub fn windows_update_old() -> &'static str {
+        "Windows hasn't been updated in a long time"
+    }
+    pub fn webview2_old() -> &'static str {
+        "WebView2 hasn't been updated in a long time"
+    }
     pub fn wrong_place() -> &'static str {
         "System program name in the wrong place"
     }
@@ -163,6 +169,12 @@ pub mod title {
 }
 
 pub mod fact {
+    pub fn windows_update_old(date: &str, days: &str) -> String {
+        format!("Windows last installed a cumulative update on {date}, {days} days ago")
+    }
+    pub fn webview2_old(date: &str, days: &str) -> String {
+        format!("The WebView2 in use was installed on {date}, {days} days ago")
+    }
     pub fn wrong_place(name: &str, path: &str) -> String {
         format!("{name} is at {path}")
     }
@@ -225,6 +237,12 @@ pub mod fact {
 }
 
 pub mod why {
+    pub fn windows_update_old() -> &'static str {
+        "Monthly cumulative updates carry security fixes; without them known holes stay open"
+    }
+    pub fn webview2_old() -> &'static str {
+        "Many programs use it to show web content, and old versions keep known holes"
+    }
     pub fn wrong_place() -> &'static str {
         "Some malware hides elsewhere under a system program's name"
     }
@@ -279,6 +297,12 @@ pub mod why {
 }
 
 pub mod advice {
+    pub fn windows_update() -> &'static str {
+        "Go to Settings → Windows Update and choose Check for updates, then restart when it is done."
+    }
+    pub fn webview2() -> &'static str {
+        "It normally updates itself: restart the PC, leave it online for a while, and look again. If it still has not changed, install the latest version from Microsoft's WebView2 download page."
+    }
     pub fn impostor() -> &'static str {
         "Open the file location and check you recognize it; if not, scan the computer."
     }

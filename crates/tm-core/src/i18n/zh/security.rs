@@ -105,6 +105,12 @@ pub fn switched_off() -> &'static str {
 }
 
 pub mod title {
+    pub fn windows_update_old() -> &'static str {
+        "Windows 太久沒更新"
+    }
+    pub fn webview2_old() -> &'static str {
+        "WebView2 太久沒更新"
+    }
     pub fn wrong_place() -> &'static str {
         "系統程式的名稱，位置不對"
     }
@@ -159,6 +165,12 @@ pub mod title {
 }
 
 pub mod fact {
+    pub fn windows_update_old(date: &str, days: &str) -> String {
+        format!("Windows 上次裝累積更新是 {date}，已經 {days} 天")
+    }
+    pub fn webview2_old(date: &str, days: &str) -> String {
+        format!("現在用的 WebView2 是 {date} 裝的，已經 {days} 天")
+    }
     pub fn wrong_place(name: &str, path: &str) -> String {
         format!("{name} 在 {path}")
     }
@@ -219,6 +231,12 @@ pub mod fact {
 }
 
 pub mod why {
+    pub fn windows_update_old() -> &'static str {
+        "每月的累積更新帶安全性修正，沒裝就還留著已知漏洞"
+    }
+    pub fn webview2_old() -> &'static str {
+        "很多程式用它顯示網頁內容，舊版留著已知漏洞"
+    }
     pub fn wrong_place() -> &'static str {
         "有些惡意程式借系統程式的名字藏在別處"
     }
@@ -273,6 +291,12 @@ pub mod why {
 }
 
 pub mod advice {
+    pub fn windows_update() -> &'static str {
+        "到「設定」→「Windows Update」，按「檢查更新」，裝完重新開機。"
+    }
+    pub fn webview2() -> &'static str {
+        "它平常會自己更新：重新開機、連著網路放一陣子再看。還是沒變，就到微軟的 WebView2 下載頁裝最新版。"
+    }
     pub fn impostor() -> &'static str {
         "開啟檔案位置確認是不是你認得的程式；不認得就用防毒掃描。"
     }

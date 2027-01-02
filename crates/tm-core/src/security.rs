@@ -46,6 +46,10 @@ pub enum Kind {
     SmartScreenOff,
     BlocklistOff,
     MemoryIntegrityOff,
+    /// 太久沒裝 Windows 累積更新。
+    WindowsUpdateOld,
+    /// WebView2 太久沒更新。
+    Webview2Old,
     /// B8
     Detection,
     /// B9
@@ -55,7 +59,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::WrongPlace,
         Self::WrongParent,
         Self::Lookalike,
@@ -70,6 +74,8 @@ impl Kind {
         Self::SmartScreenOff,
         Self::BlocklistOff,
         Self::MemoryIntegrityOff,
+        Self::WindowsUpdateOld,
+        Self::Webview2Old,
         Self::Detection,
         Self::RemoteControl,
         Self::NewListener,
@@ -92,6 +98,8 @@ impl Kind {
             Self::SmartScreenOff => "smartscreen_off",
             Self::BlocklistOff => "driver_blocklist_off",
             Self::MemoryIntegrityOff => "memory_integrity_off",
+            Self::WindowsUpdateOld => "windows_update_old",
+            Self::Webview2Old => "webview2_old",
             Self::Detection => "defender_detection",
             Self::RemoteControl => "remote_control_software",
             Self::NewListener => "new_unsigned_listener",
@@ -124,6 +132,8 @@ impl Kind {
                 | Self::SmartScreenOff
                 | Self::BlocklistOff
                 | Self::MemoryIntegrityOff
+                | Self::WindowsUpdateOld
+                | Self::Webview2Old
         )
     }
 
@@ -143,6 +153,8 @@ impl Kind {
             Self::SmartScreenOff => t!(security::title::smartscreen_off),
             Self::BlocklistOff => t!(security::title::blocklist_off),
             Self::MemoryIntegrityOff => t!(security::title::memory_integrity_off),
+            Self::WindowsUpdateOld => t!(security::title::windows_update_old),
+            Self::Webview2Old => t!(security::title::webview2_old),
             Self::Detection => t!(security::title::detection),
             Self::RemoteControl => t!(security::title::remote_control),
             Self::NewListener => t!(security::title::new_listener),
@@ -165,6 +177,8 @@ impl Kind {
             Self::SmartScreenOff => t!(security::why::smartscreen_off),
             Self::BlocklistOff => t!(security::why::blocklist_off),
             Self::MemoryIntegrityOff => t!(security::why::memory_integrity_off),
+            Self::WindowsUpdateOld => t!(security::why::windows_update_old),
+            Self::Webview2Old => t!(security::why::webview2_old),
             Self::Detection => t!(security::why::detection),
             Self::RemoteControl => t!(security::why::remote_control),
             Self::NewListener => t!(security::why::new_listener),
@@ -186,6 +200,8 @@ impl Kind {
             | Self::SmartScreenOff
             | Self::BlocklistOff
             | Self::MemoryIntegrityOff => t!(security::advice::protection),
+            Self::WindowsUpdateOld => t!(security::advice::windows_update),
+            Self::Webview2Old => t!(security::advice::webview2),
             Self::Detection => t!(security::advice::detection),
             Self::RemoteControl => t!(security::advice::remote_control),
             Self::NewListener => t!(security::advice::listener),
@@ -278,6 +294,8 @@ impl Finding {
             Kind::SmartScreenOff => t!(security::fact::smartscreen_off).into(),
             Kind::BlocklistOff => t!(security::fact::blocklist_off).into(),
             Kind::MemoryIntegrityOff => t!(security::fact::memory_integrity_off).into(),
+            Kind::WindowsUpdateOld => t!(security::fact::windows_update_old(other, &self.mark)),
+            Kind::Webview2Old => t!(security::fact::webview2_old(other, &self.mark)),
             Kind::Detection => t!(security::fact::detection(name)),
             Kind::RemoteControl => t!(security::fact::remote_control(name)),
             Kind::NewListener => t!(security::fact::new_listener(name, path)),
@@ -849,10 +867,35 @@ pub struct Logged {
     pub name: String,
 }
 
+/// 某個東西最近一次裝好的時間。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub at_ms: u64,
+    /// 本地時區的日期（`YYYY-MM-DD`）。
+    pub date: String,
+}
+
+/// 更新裝到哪了。`None`＝讀不到或沒裝。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Updates {
+    pub windows: Option<Installed>,
+    pub webview2: Option<Installed>,
+}
+
+const WINDOWS_OLD_DAYS: u64 = 45;
+const WEBVIEW2_OLD_DAYS: u64 = 60;
+
+/// 超過 `limit` 天才回傳天數；裝好的時間在未來（時鐘不對）不算。
+fn old_days(installed_ms: u64, now_ms: u64, limit: u64) -> Option<u64> {
+    let days = now_ms.checked_sub(installed_ms)? / (24 * 60 * 60 * 1000);
+    (days > limit).then_some(days)
+}
+
 /// 另外查回來的系統狀態。`None`／空的＝這次沒查或查不到。
 #[derive(Clone, Debug, Default)]
 pub struct SystemState {
     pub protection: Option<Protection>,
+    pub updates: Updates,
     pub entries: Option<Vec<Entry>>,
     pub listening: Option<Listening>,
     pub run_dialog: Vec<String>,
@@ -905,6 +948,18 @@ pub struct Ignored {
 }
 
 impl Ignored {
+    /// 略過清單上的一列。電腦的狀態沒有對象名稱，只寫種類（與日期）。
+    pub fn line(&self) -> String {
+        let title = self.kind.title();
+        if !self.kind.is_state() {
+            t!(security::line(title, &self.label()))
+        } else if self.extra.is_empty() {
+            title.into()
+        } else {
+            t!(security::line(title, &self.extra))
+        }
+    }
+
     pub fn label(&self) -> String {
         if self.extra.is_empty() {
             self.subject.clone()
@@ -987,6 +1042,8 @@ impl Book {
                     Kind::HiddenPowershell | Kind::RunDialog => {
                         format!("#{}", short(&finding.mark))
                     }
+                    // 裝好的日期：同一種略過好幾次時才分得出來。
+                    Kind::WindowsUpdateOld | Kind::Webview2Old => finding.other.clone(),
                     _ => String::new(),
                 },
             });
@@ -1131,6 +1188,22 @@ impl Book {
                     .filter(|(_, off)| *off)
                     .map(|(kind, _)| Finding::new(kind, kind.code())),
             );
+        }
+        let updates = &state.updates;
+        for (kind, installed, limit) in [
+            (Kind::WindowsUpdateOld, &updates.windows, WINDOWS_OLD_DAYS),
+            (Kind::Webview2Old, &updates.webview2, WEBVIEW2_OLD_DAYS),
+        ] {
+            let Some(installed) = installed else { continue };
+            if let Some(days) = old_days(installed.at_ms, now_ms, limit) {
+                found.push(Finding {
+                    // 「這個我知道」只認這一次裝的；天數不進代號。
+                    signer: installed.at_ms.to_string(),
+                    other: installed.date.clone(),
+                    mark: days.to_string(),
+                    ..Finding::new(kind, kind.code())
+                });
+            }
         }
         found.extend(state.run_dialog.iter().filter_map(|entry| {
             let program = pasted_command(entry)?;

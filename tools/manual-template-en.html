@@ -150,7 +150,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>AI tools can ask for just the fields they need</b>: queries take an optional <code>fields</code>, so the AI reads less. (<a href="#ai-quick">Details</a>)</li>
+<li><b>Security notices now point out missing updates</b>: Windows with no cumulative update installed for more than 45 days, or WebView2 not updated for more than 60 days, is listed with the things to look at. (<a href="#security-what">Details</a>)</li>
 </ul>
 <p>The screens and your settings are unchanged.</p>
 
@@ -720,11 +720,13 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>PowerShell with a hidden window whose command contains download instructions or is encoded</td><td>No</td></tr>
 <tr><td>An entry in the <kbd>Windows</kbd>+<kbd>R</kbd> Run history holding a command written to download from the network or run encoded text (typical of commands a web page tricks people into pasting)</td><td>Yes</td></tr>
 <tr><td>Virus protection or firewall off or needing attention (as Windows Security Center reports it), SmartScreen off, the vulnerable driver blocklist off, memory integrity turned off after being on</td><td>Yes</td></tr>
+<tr><td>No Windows cumulative update installed for more than 45 days; the WebView2 version in use was installed more than 60 days ago</td><td>No</td></tr>
 <tr><td>Something Defender found in the last day (removed from the list after a day)</td><td>Yes</td></tr>
 <tr><td>Remote control software appearing (AnyDesk, TeamViewer, RustDesk, Quick Assist and the like)</td><td>No</td></tr>
 <tr><td>Unsigned program listening on an external network interface (other computers can reach it if the firewall allows)</td><td>No</td></tr>
 </table>
 <p>Each item notifies at most once. PowerShell started by editors, build tools or AI coding tools is left out, and developers' build folders don't count as temporary folders. Task Manager TM's own four programs, in their install folder, are not listed.</p>
+<p>The two update items go away once you update. <b class="ui">I know about this</b> dismisses only the current one: if a later update also gets old, it is listed again. Nothing is listed when the date can't be read, WebView2 isn't installed, or the PC clock is wrong. What to do: for Windows, go to Settings → Windows Update and choose Check for updates, then restart when it is done; WebView2 normally updates itself, so restart the PC, leave it online for a while and look again, and if it still has not changed, install the latest version from Microsoft's WebView2 download page.</p>
 <h3 id="security-first">The first run</h3>
 <p>Startup entries, services and scheduled tasks you already have, remote control software already running and programs already listening are recorded as known, so you don't get a flood. Things Defender found before the first run only go on the timeline. Other things (protection off, an unsigned program in a temporary folder, Run history) are listed the first time.</p>
 <h3 id="security-known">"I know about this" and "Remind me again"</h3>
@@ -733,7 +735,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>Wrong parent program, or a document app or browser starting a command tool: only the same parent is dismissed (recognized by its full path; the list shows just the name). Hidden PowerShell: only the same command (the command code is case sensitive; commands that differ only in numbers count as the same). Run history: only that entry. The dismissed list shows the parent program or the command code (after <code>#</code>).</li>
 <li>To undo: <b class="ui">Settings → Other options → Security notices</b>, then <b class="ui">Remind me again</b>.</li>
 <li>Listed items stay even after the program ends; dismiss them, or close Task Manager TM completely and open it again. Remote control software and listening programs are mentioned once and not listed after reopening.</li>
-<li>Windows protection items go away by themselves once fixed (checked every hour).</li>
+<li>Windows protection and missing-update items go away by themselves once fixed (checked every hour).</li>
 </ul>
 <!--fig:settings-security|265,975,1332,215|286,1078,1290,95|The Security notices switch and the dismissed list in Settings|Dismissed items are listed under <b class="ui">Security notices</b>; <b class="ui">Remind me again</b> brings one back. The picture uses sample data.-->
 <h3 id="security-timeline">"Security" on the timeline</h3>

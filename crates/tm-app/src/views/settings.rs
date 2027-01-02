@@ -487,7 +487,7 @@ impl Main {
             );
         for (index, item) in ignored.iter().enumerate() {
             let key = item.key.clone();
-            let line = t!(security::line(item.kind.title(), &item.label()));
+            let line = item.line();
             rows = rows.child(
                 div()
                     .flex()

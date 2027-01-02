@@ -2,6 +2,16 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.4.1 (2027-01-02)
+
+**New**
+
+- **Security notices now include "not updated in a long time"**: when no Windows cumulative update has been installed for more than 45 days, or the WebView2 version in use (the Windows component many programs use to show web content) was installed more than 60 days ago, the "worth a look" list gets one more line with the date, how many days ago, and how to update. It goes away by itself after an update; once you choose "I know about this" it stays hidden, unless a later update gets old as well.
+
+**When upgrading**
+
+- It only reads records on this PC: no network access, no Windows notification, and it never updates anything for you. If nothing is out of date you will not see any change.
+
 ## 1.4.0 (2027-01-01)
 
 **Improved**

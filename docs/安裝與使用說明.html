@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>工作管理員 TM 1.4.0 安裝與使用說明</title>
+<title>工作管理員 TM 1.4.1 安裝與使用說明</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 12h4l3 8 5-16 3 8h5' fill='none' stroke='%231f66d8' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;--bg:#fdfeff;--side:#f3f6fa;--card:#f7f9fc;--fg:#1b2430;--dim:#56627a;--line:#dfe4ec;--accent:#1f66d8;--soft:#dbe9ff;--warn:#fdf3dd;--warnline:#b36b00;--mark:#d6336c}
@@ -97,7 +97,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <div class="layout">
 <nav aria-label="目錄">
 <p class="brand">工作管理員 TM</p>
-<small>版本 1.4.0 安裝與使用說明</small>
+<small>版本 1.4.1 安裝與使用說明</small>
 <ol>
 <li><a href="#new">這一版更新了什麼</a></li>
 <li><a href="#install">1　安裝、升級、移除</a></li>
@@ -146,11 +146,11 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </nav>
 <main>
 <h1>工作管理員 TM 安裝與使用說明</h1>
-<p class="lead">版本 1.4.0。一個 Windows 工作管理員：看電腦現在在忙什麼、過去 30 天忙過什麼，也能結束程式。圖片點一下可以放大。圖裡的程式、數字、路徑都是示範資料。</p>
+<p class="lead">版本 1.4.1。一個 Windows 工作管理員：看電腦現在在忙什麼、過去 30 天忙過什麼，也能結束程式。圖片點一下可以放大。圖裡的程式、數字、路徑都是示範資料。</p>
 
 <h2 id="new">這一版更新了什麼</h2>
 <ul>
-<li><b>AI 工具可以只拿要的欄位</b>：查詢時多一個選填的 <code>fields</code>，AI 讀得比較少。（<a href="#ai-quick">說明</a>）</li>
+<li><b>資安提醒多了「太久沒更新」</b>：Windows 超過 45 天沒裝累積更新，或 WebView2 超過 60 天沒更新，會列在「有 N 件要看」裡。（<a href="#security-what">說明</a>）</li>
 </ul>
 <p>畫面和原本的設定都不變。</p>
 
@@ -162,8 +162,8 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ul>
 <div class="box warn">
 <p><b>下載後先核對檔案，再打開。</b>程式沒有數位簽章，Windows 認不出是誰做的。在下載的檔案所在的資料夾開 PowerShell，照你手上的檔名打這一行：</p>
-<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.4.0-x64.msi</pre></div>
-<p>發佈頁上的安裝檔叫 <code>task-manager-tm-1.4.0-x64.msi</code>。免安裝版就把檔名換成你下載的 <code>.zip</code>。</p>
+<div class="cmd"><pre>Get-FileHash -LiteralPath .\task-manager-tm-1.4.1-x64.msi</pre></div>
+<p>發佈頁上的安裝檔叫 <code>task-manager-tm-1.4.1-x64.msi</code>。免安裝版就把檔名換成你下載的 <code>.zip</code>。</p>
 <p>把算出來的值跟發佈頁上 <code>SHA256SUMS.txt</code> 列的值比對（安裝檔和 zip 都有），一樣才往下做；不一樣就不要打開。公司電腦跳出警告或被擋下，交給 IT 處理。想確認檔案是從哪份原始碼編出來的，做法在專案首頁的 README「怎麼驗證安裝檔」。</p>
 </div>
 <h3 id="msi">用安裝檔</h3>
@@ -757,11 +757,13 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <tr><td>看不見視窗的 PowerShell，指令裡有從網路下載的寫法，或指令經過編碼</td><td>不會</td></tr>
 <tr><td><kbd>Windows</kbd>+<kbd>R</kbd> 的「執行」紀錄裡，有一筆指令的寫法是從網路下載或經過編碼（常見於被網頁騙著貼上的指令）</td><td>會</td></tr>
 <tr><td>防毒或防火牆沒開或需要處理（照 Windows 安全中心）、SmartScreen 關著、有漏洞驅動程式的封鎖清單關著、記憶體完整性原本開著被關掉</td><td>會</td></tr>
+<tr><td>Windows 超過 45 天沒裝累積更新；WebView2 現在用的版本裝了超過 60 天</td><td>不會</td></tr>
 <tr><td>Defender 最近一天抓到東西（滿一天就從清單拿掉）</td><td>會</td></tr>
 <tr><td>出現遠端控制軟體（例如 AnyDesk、TeamViewer、RustDesk、快速助手）</td><td>不會</td></tr>
 <tr><td>沒簽章的程式在對外接聽（防火牆允許的話，別的電腦連得到它）</td><td>不會</td></tr>
 </table>
 <p>每一件最多通知一次。從編輯器、建置工具、AI 寫程式工具開出的 PowerShell 不提；開發時的編譯資料夾不算「暫存資料夾」。工作管理員自己的四個程式（在自己的安裝位置）不列。</p>
+<p>「太久沒更新」兩種更新之後就自己拿掉；按 <b class="ui">這個我知道</b> 只略過這一次，之後更新過又太久沒更新會再列。讀不到、沒裝 WebView2 或電腦時間不對時不列。怎麼做：Windows 到「設定」→「Windows Update」按「檢查更新」，裝完重新開機；WebView2 平常會自己更新，重新開機、連著網路放一陣子再看，還是沒變就到微軟的 WebView2 下載頁裝最新版。</p>
 <h3 id="security-first">第一次開</h3>
 <p>本來就有的開機啟動項目、服務、排程工作、正在跑的遠端控制軟體、已經在對外接聽的程式，都先記成認得的，不會一次跳一堆。第一次開之前 Defender 抓到的只進時間軸。其他的（例如防護沒開、暫存資料夾裡的未簽章程式、「執行」紀錄）第一次就會列出來。</p>
 <h3 id="security-known">這個我知道、再提醒</h3>
@@ -770,7 +772,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>上層程式不對、文件或瀏覽器開出命令列工具：只略過同一個上層程式開的（連它的完整路徑一起認，清單上只顯示名稱）。看不見視窗的 PowerShell：只略過同一個指令（指令代號分大小寫，只差數字算同一個）。「執行」紀錄：只略過那一筆。清單裡看得到上層程式或指令代號（<code>#</code> 後面那串）。</li>
 <li>拿回來：<b class="ui">設定 → 其他選項 → 資安提醒</b> 下面的清單，按 <b class="ui">再提醒</b>。</li>
 <li>列出來的項目，程式結束了也還在清單上；按「這個我知道」，或把工作管理員整個關掉再開。遠端控制軟體和對外接聽的程式只提一次，重開後不再列。</li>
-<li>Windows 防護類的，修好之後會自己消失（一小時查一次）。</li>
+<li>Windows 防護類與「太久沒更新」，修好之後會自己消失（一小時查一次）。</li>
 </ul>
 <figure><div class="shot" style="max-width:1066px"><button type="button" class="zoom" aria-label="放大圖片"><img src="data:image/webp;base64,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" width="1332" height="215" alt="設定頁的資安提醒開關與略過清單"></button><span class="mark " style="left:1.58%;top:47.91%;width:96.85%;height:44.19%" aria-hidden="true"></span></div><figcaption>略過的項目列在 <b class="ui">資安提醒</b> 下面，按 <b class="ui">再提醒</b> 拿回來。圖裡是示範資料。</figcaption></figure>
 <h3 id="security-timeline">時間軸上的「安全」</h3>

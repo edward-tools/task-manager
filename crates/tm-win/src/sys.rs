@@ -295,6 +295,15 @@ pub fn local_time(filetime: u64) -> Option<String> {
     ))
 }
 
+/// 只要本地日期（`YYYY-MM-DD`）。
+pub fn local_date(filetime: u64) -> Option<String> {
+    let local = local_parts(filetime)?;
+    Some(format!(
+        "{}-{:02}-{:02}",
+        local.wYear, local.wMonth, local.wDay
+    ))
+}
+
 /// 同上，寫到秒。
 pub fn local_time_seconds(filetime: u64) -> Option<String> {
     let second = local_parts(filetime)?.wSecond;

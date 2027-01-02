@@ -18,7 +18,7 @@ A task manager for Windows written in Rust (the interface uses [GPUI](https://gi
 - **Works with File Manager FM** (1.6.0 or later): "Open folder in File Manager FM" on right-click; when FM says a file is in use it can bring you here with that program selected.
 - **Serious event alerts** (on by default, can be turned off): blue screen or unexpected shutdown, disk error, hardware error, a program that keeps crashing.
 - **What just happened** and **incident snapshots**: a period on one page; the usage and busiest programs around the moment something went wrong.
-- **Security notices**: mentions things that look out of the ordinary (a system program name in the wrong place, protection turned off, something Defender found), with what was seen and why it is worth a look. Notices only, nothing is blocked; it is not antivirus and does not scan files; you can turn it off.
+- **Security notices**: mentions things that look out of the ordinary (a system program name in the wrong place, protection turned off, something Defender found, Windows not updated in a long time), with what was seen and why it is worth a look. Notices only, nothing is blocked; it is not antivirus and does not scan files; you can turn it off.
 - **Disk free space and temperature**, **CPU watts, throttling and per-core speed**: no driver is installed; what can't be read shows "—".
 - **Who's using a file**, when you can't delete it.
 - **What's keeping the PC awake**, with the reason.

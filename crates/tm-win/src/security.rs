@@ -5,7 +5,8 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tm_core::security::{
-    ChangeKind, Entry, Listening, Logged, Places, Probe, Protection, SystemState,
+    ChangeKind, Entry, Installed, Listening, Logged, Places, Probe, Protection, SystemState,
+    Updates,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -29,7 +30,7 @@ use windows::core::{BSTR, GUID, Interface, PCSTR, PCWSTR, w};
 use crate::ports;
 use crate::power_log;
 use crate::startup::expand;
-use crate::sys::{Key, from_wide};
+use crate::sys::{Key, from_wide, local_date};
 
 const RUN_KEYS: [&str; 2] = [
     r"Software\Microsoft\Windows\CurrentVersion\Run",
@@ -199,6 +200,63 @@ fn protection() -> Protection {
         )
         .map(|v| v != 0),
     }
+}
+
+const PACKAGES: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages";
+const WEBVIEW2: &str = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+
+fn installed(filetime: u64) -> Option<Installed> {
+    Some(Installed {
+        at_ms: unix_ms(filetime),
+        date: local_date(filetime)?,
+    })
+}
+
+/// 最近一次裝好的 Windows 累積更新（含免重開的 hotpatch）。
+fn windows_update() -> Option<Installed> {
+    let packages = Key::open(HKEY_LOCAL_MACHINE, PACKAGES, KEY_WOW64_64KEY)?;
+    let newest = packages
+        .subkeys()
+        .into_iter()
+        .filter(|name| {
+            name.starts_with("Package_for_RollupFix")
+                || name.to_ascii_lowercase().contains("hotpatch")
+        })
+        .filter_map(|name| {
+            let path = format!(r"{PACKAGES}\{name}");
+            let key = Key::open(HKEY_LOCAL_MACHINE, &path, KEY_WOW64_64KEY)?;
+            // 112＝已安裝。
+            if key.dword("CurrentState")? != 112 {
+                return None;
+            }
+            let high = u64::from(key.dword("InstallTimeHigh")?);
+            Some(high << 32 | u64::from(key.dword("InstallTimeLow")?))
+        })
+        .max()?;
+    installed(newest)
+}
+
+/// 現在用的 WebView2 那一版的資料夾是什麼時候建的。
+fn webview2() -> Option<Installed> {
+    let folder = [
+        (
+            HKEY_LOCAL_MACHINE,
+            format!(r"SOFTWARE\WOW6432Node\{WEBVIEW2}"),
+        ),
+        (HKEY_CURRENT_USER, format!(r"Software\{WEBVIEW2}")),
+    ]
+    .into_iter()
+    .find_map(|(root, path)| {
+        let key = Key::open(root, &path, KEY_WOW64_64KEY)?;
+        let version = key
+            .string("pv")
+            .filter(|v| !v.is_empty() && v != "0.0.0.0")?;
+        Some(Path::new(&key.string("location")?).join(version))
+    })?;
+    let created = std::fs::metadata(folder).ok()?.created().ok()?;
+    let since = created.duration_since(UNIX_EPOCH).ok()?;
+    installed((since.as_nanos() / 100) as u64 + 116_444_736_000_000_000)
 }
 
 /// 開機啟動：Run、RunOnce、兩個啟動資料夾。
@@ -428,6 +486,10 @@ impl Probe for WinProbe {
     fn slow(&self) -> SystemState {
         SystemState {
             protection: Some(protection()),
+            updates: Updates {
+                windows: windows_update(),
+                webview2: webview2(),
+            },
             entries: entries(),
             ..self.quick()
         }
@@ -480,6 +542,18 @@ mod tests {
         );
         let places = probe.places();
         assert!(places.windows.ends_with("windows") && places.risky.len() >= 4);
+    }
+
+    /// 印出這台讀到的兩個日期。
+    #[test]
+    #[ignore = "看這台電腦的實際值"]
+    fn update_dates() {
+        let started = Instant::now();
+        let (windows, webview2) = (windows_update(), webview2());
+        println!(
+            "{:?}：Windows {windows:?}、WebView2 {webview2:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

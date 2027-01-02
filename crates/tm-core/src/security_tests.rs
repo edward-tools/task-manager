@@ -789,3 +789,80 @@ fn command_fingerprints_keep_the_case_but_flags_do_not_care() {
         key("powershell -w hidden -ENC ZABpAHIAIABjADoAXABhAGIA").as_str()
     );
 }
+
+#[test]
+fn updates_are_listed_only_after_the_limit() {
+    const DAY: u64 = 86_400_000;
+    let now = 1_000 * DAY;
+    let listed = |windows: Option<u64>, webview2: Option<u64>| {
+        let installed = |at_ms| Installed {
+            at_ms,
+            date: "2026-11-10".into(),
+        };
+        let state = SystemState {
+            updates: Updates {
+                windows: windows.map(installed),
+                webview2: webview2.map(installed),
+            },
+            ..SystemState::default()
+        };
+        Book::default()
+            .take_state(&state, &[], now)
+            .into_iter()
+            .map(|f| f.kind)
+            .collect::<Vec<_>>()
+    };
+    // 剛好 45／60 天（差一點到 46／61 天也是）不列。
+    assert!(listed(Some(now - 46 * DAY + 1), Some(now - 61 * DAY + 1)).is_empty());
+    assert_eq!(
+        listed(Some(now - 46 * DAY), Some(now - 61 * DAY)),
+        [Kind::WindowsUpdateOld, Kind::Webview2Old]
+    );
+    // 讀不到、時間在未來。
+    assert!(listed(None, None).is_empty());
+    assert!(listed(Some(now + DAY), Some(now + DAY)).is_empty());
+}
+
+#[test]
+fn an_old_update_stays_dismissed_until_a_newer_one_gets_old() {
+    const DAY: u64 = 86_400_000;
+    let round = |book: &mut Book, installed_at: u64, now: u64| {
+        let state = SystemState {
+            protection: Some(Protection::default()),
+            updates: Updates {
+                windows: Some(Installed {
+                    at_ms: installed_at,
+                    date: "2026-11-10".into(),
+                }),
+                webview2: None,
+            },
+            ..SystemState::default()
+        };
+        let found = book.take_state(&state, &[], now);
+        assert!(book.merge(Vec::new(), found, true, now).is_empty());
+    };
+    let mut book = Book::default();
+    let first = 100 * DAY;
+    round(&mut book, first, first + 53 * DAY);
+    assert_eq!(book.current.len(), 1);
+    assert!(book.current[0].fact().contains("53"));
+    // 隔天還是同一件，天數跟著變。
+    let key = book.current[0].key();
+    round(&mut book, first, first + 54 * DAY);
+    assert_eq!(book.current[0].key(), key);
+    assert!(book.current[0].fact().contains("54"));
+    // 更新了就拿掉。
+    round(&mut book, first + 54 * DAY, first + 55 * DAY);
+    assert!(book.current.is_empty());
+    // 略過只蓋這一次。
+    round(&mut book, first, first + 55 * DAY);
+    let finding = book.current[0].clone();
+    book.ignore(&finding);
+    // 略過清單寫日期，不露出內部代號。
+    let line = book.ignored[0].line();
+    assert!(line.contains("2026-11-10") && !line.contains("windows_update_old"));
+    round(&mut book, first, first + 56 * DAY);
+    assert!(book.current.is_empty());
+    round(&mut book, first + 60 * DAY, first + 110 * DAY);
+    assert_eq!(book.current.len(), 1);
+}
