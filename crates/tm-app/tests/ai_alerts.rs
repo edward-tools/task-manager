@@ -92,6 +92,11 @@ fn next_name(name: &str) -> String {
 }
 
 fn open(cx: &mut TestAppContext, page: Page) -> App {
+    open_as(cx, page, false)
+}
+
+/// `elevated`＝TM 以系統管理員身分執行。
+fn open_as(cx: &mut TestAppContext, page: Page, elevated: bool) -> App {
     let name = next_name("ai-alerts");
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(&name);
     let _ = std::fs::remove_dir_all(&folder);
@@ -110,7 +115,7 @@ fn open(cx: &mut TestAppContext, page: Page) -> App {
         no_activate: true,
         low_memory: false,
         actions: actions.clone(),
-        elevated: false,
+        elevated,
         security: None,
     };
     cx.background_executor.allow_parking();
@@ -1100,4 +1105,87 @@ fn taking_over_from_another_window_updates_the_screen(cx: &mut TestAppContext) {
         redraws.load(Ordering::SeqCst) >= 1,
         "畫面停在「另一個視窗」"
     );
+}
+
+/// 「先問我」旁寫清楚：關著時停服務、停用啟動項目會直接做。
+#[test]
+fn the_ask_first_note_says_what_happens_when_it_is_off() {
+    use tm_core::i18n;
+    let note = i18n::zh::app::ai::ask_note();
+    // 只說開放給 AI 的動作，需要系統管理員權限時 Windows 仍會問。
+    assert!(
+        note.contains("開放給 AI 的動作") && note.contains("停止服務、停用啟動項目"),
+        "{note}"
+    );
+    assert!(
+        note.contains("需要重新取得系統管理員權限時，Windows 仍會詢問"),
+        "{note}"
+    );
+    let note = i18n::en::app::ai::ask_note();
+    assert!(
+        note.contains("actions you allow AI") && note.contains("stopping services"),
+        "{note}"
+    );
+    assert!(
+        note.contains("Windows still asks when administrator rights need to be obtained again"),
+        "{note}"
+    );
+    for text in [
+        i18n::zh::app::ai::admin_warning(),
+        i18n::en::app::ai::admin_warning(),
+    ] {
+        assert!(
+            text.contains("開放給 AI 的動作") || text.contains("actions you allow AI"),
+            "{text}"
+        );
+    }
+}
+
+/// 系統管理員身分、AI 連線開著、「先問我」關著：AI 狀態旁有提醒；只顯示，不改設定、不跳視窗。
+#[gpui_kit::test]
+fn an_elevated_window_that_never_asks_says_so_beside_the_ai_status(cx: &mut TestAppContext) {
+    let mut app = open_as(cx, Page::Settings, true);
+    let warned = |app: &mut App| {
+        let side = app.exists("ai-status-warning");
+        assert_eq!(side, app.exists("ai-admin-warning"));
+        side
+    };
+    let ask = |app: &mut App, ask: bool| {
+        app.update(move |main, _, cx| {
+            main.settings.ai_ask_first = ask;
+            main.companion.set_ask_first(ask);
+            cx.notify();
+        })
+    };
+    ask(&mut app, false);
+    assert!(!warned(&mut app), "AI 連線沒開");
+    app.turn_ai_on();
+    assert!(warned(&mut app));
+    assert!(app.title().is_none());
+    assert!(!app.read(|m| m.settings.ai_ask_first));
+    ask(&mut app, true);
+    assert!(!warned(&mut app), "會先問");
+    ask(&mut app, false);
+    // 最小的視窗側欄只剩圖示，提醒的記號還在；提示文字裡狀態與提醒都在。
+    app.cx.simulate_resize(size(px(640.), px(420.)));
+    app.settle();
+    assert!(app.exists("ai-status-warning"));
+    let hint = app.read(|m| m.ai_status_tip()).unwrap();
+    for part in [
+        tm_core::i18n::zh::app::ai::serving(),
+        tm_core::i18n::zh::app::ai::admin_warning_short(),
+    ] {
+        assert!(hint.contains(part), "{hint}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_normal_window_never_shows_the_admin_reminder(cx: &mut TestAppContext) {
+    let mut app = open(cx, Page::Settings);
+    app.turn_ai_on();
+    app.update(|main, _, cx| {
+        main.settings.ai_ask_first = false;
+        cx.notify();
+    });
+    assert!(!app.exists("ai-status-warning") && !app.exists("ai-admin-warning"));
 }

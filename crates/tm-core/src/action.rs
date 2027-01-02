@@ -366,7 +366,7 @@ pub enum Action {
         elevated: bool,
     },
     OpenFileLocation(Target),
-    /// 用檔案總管 FM 開所在資料夾並選好（`manager` 是找到的 `fm.exe`）。
+    /// 用檔案總管 FM 開所在資料夾並選好（`manager` 是找到的 FM 主程式）。
     OpenInFileManager {
         manager: String,
         target: Target,

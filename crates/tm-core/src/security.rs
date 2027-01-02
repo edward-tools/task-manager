@@ -356,12 +356,18 @@ pub struct Change {
     pub kind: ChangeKind,
     #[serde(default)]
     pub name: String,
+    /// 名稱沒變、執行內容換了（只有啟動項目、服務、排程工作）。
+    #[serde(default)]
+    pub replaced: bool,
 }
 
 impl Change {
     pub fn text(&self) -> String {
         let name = &self.name;
         match self.kind {
+            ChangeKind::Startup if self.replaced => t!(security::change::startup_replaced(name)),
+            ChangeKind::Service if self.replaced => t!(security::change::service_replaced(name)),
+            ChangeKind::Task if self.replaced => t!(security::change::task_replaced(name)),
             ChangeKind::Startup => t!(security::change::startup(name)),
             ChangeKind::Service => t!(security::change::service(name)),
             ChangeKind::Task => t!(security::change::task(name)),
@@ -857,6 +863,8 @@ pub struct Protection {
 pub struct Entry {
     pub kind: ChangeKind,
     pub name: String,
+    /// 它執行什麼（指令原文，只用來算指紋，不存）；`None`＝讀不到。
+    pub content: Option<String>,
 }
 
 /// Windows 事件記錄裡的一筆。
@@ -933,6 +941,172 @@ pub fn steady_name(name: &str) -> String {
     out
 }
 
+const PROGRAM_TYPES: [&str; 13] = [
+    ".exe", ".dll", ".sys", ".com", ".cmd", ".bat", ".ps1", ".vbs", ".js", ".jar", ".py", ".msc",
+    ".scr",
+];
+
+/// `C:\`、`\…`、`%名稱%\`、`.\`，或帶 `\` 的相對程式路徑。`主機\執行個體` 不算。
+fn starts_path(text: &str) -> bool {
+    let word = text
+        .split(|c: char| c.is_whitespace() || c == '"')
+        .next()
+        .unwrap_or_default();
+    let drive = word.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && word.get(1..3) == Some(r":\");
+    drive
+        || word.starts_with('\\')
+        || word.starts_with(r".\")
+        || word.starts_with(r"..\")
+        || word.starts_with('%') && word.contains(r"%\")
+        || word.contains('\\') && PROGRAM_TYPES.iter().any(|t| word.ends_with(t))
+}
+
+/// 比對執行內容用：不分大小寫；檔案路徑裡的版本號與驅動資料夾的雜湊換掉，其他照原樣。
+fn steady_content(content: &str) -> String {
+    content
+        .to_lowercase()
+        .split_inclusive(['\r', '\n'])
+        .map(|line| {
+            let fields: Vec<&str> = line.split_inclusive('\t').collect();
+            match fields[..] {
+                // 排程工作：種類、程式、參數、工作資料夾。
+                [kind, path, arguments, folder] => [
+                    kind.to_owned(),
+                    steady_whole(path),
+                    steady_command(arguments, false),
+                    steady_whole(folder),
+                ]
+                .concat(),
+                _ => steady_command(line, true),
+            }
+        })
+        .collect()
+}
+
+/// 整欄就是一個路徑。
+fn steady_whole(field: &str) -> String {
+    if starts_path(field.trim_start_matches('"')) {
+        steady_path(field)
+    } else {
+        field.to_owned()
+    }
+}
+
+/// 一行指令，一個一個參數看。`program_first`：開頭是程式，沒加引號也可以含空白。
+fn steady_command(line: &str, program_first: bool) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    let mut first = program_first;
+    while let Some(c) = rest.chars().next() {
+        let used = if c.is_whitespace() {
+            out.push(c);
+            c.len_utf8()
+        } else if c == '"' {
+            let inner = &rest[1..];
+            let close = inner.find('"').unwrap_or(inner.len());
+            out.push('"');
+            out.push_str(&steady_quoted(&inner[..close]));
+            if close < inner.len() {
+                out.push('"');
+            }
+            (close + 2).min(rest.len())
+        } else if let Some(end) = first.then(|| spaced_program(rest)).flatten() {
+            out.push_str(&steady_path(&rest[..end]));
+            end
+        } else {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || c == '"')
+                .unwrap_or(rest.len());
+            out.push_str(&steady_argument(&rest[..end], end));
+            end
+        };
+        first &= c.is_whitespace();
+        rest = &rest[used..];
+    }
+    out
+}
+
+/// 引號裡的：是路徑就以引號為界（後面接了參數的，到程式副檔名為止）。
+fn steady_quoted(inner: &str) -> String {
+    steady_argument(inner, program_end(inner).unwrap_or(inner.len()))
+}
+
+/// `路徑`、`/名稱:路徑`、`--名稱=路徑`：路徑到 `end` 為止換版號，其他照原樣。
+fn steady_argument(text: &str, end: usize) -> String {
+    let path = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .find(|&at| (at == 0 || text[..at].ends_with(['=', ':'])) && starts_path(&text[at..]));
+    match path {
+        Some(at) if at < end => [
+            &text[..at],
+            &steady_path(&text[at..end]),
+            &steady_command(&text[end..], false),
+        ]
+        .concat(),
+        _ if text.contains(char::is_whitespace) => steady_command(text, false),
+        _ => text.to_owned(),
+    }
+}
+
+/// 沒加引號、路徑含空白的程式（服務的 `ImagePath` 常這樣寫）到哪裡為止。
+fn spaced_program(text: &str) -> Option<usize> {
+    let end = starts_path(text).then(|| program_end(text)).flatten()?;
+    let head = &text[..end];
+    let another = head.get(3..).is_some_and(|tail| tail.contains(r":\"));
+    (!another && !head.contains('"') && !head.contains(" -") && !head.contains(" /")).then_some(end)
+}
+
+fn program_end(text: &str) -> Option<usize> {
+    PROGRAM_TYPES
+        .iter()
+        .flat_map(|t| text.match_indices(t).map(|(at, t)| at + t.len()))
+        .filter(|&end| {
+            text[end..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace() || c == ',' || c == '"')
+        })
+        .min()
+}
+
+fn steady_path(path: &str) -> String {
+    // `DriverStore\FileRepository\名稱.inf_amd64_<雜湊>\`：更新驅動就換一個雜湊。
+    const DRIVERS: &str = r"\driverstore\filerepository\";
+    let mut path = path.to_owned();
+    if let Some(at) = path.find(DRIVERS) {
+        let from = at + DRIVERS.len();
+        let to = path[from..].find('\\').map_or(path.len(), |i| from + i);
+        if let Some(under) = path[from..to].rfind('_') {
+            let hash = from + under + 1..to;
+            if hash.len() >= 8 && path[hash.clone()].bytes().all(|b| b.is_ascii_hexdigit()) {
+                path.replace_range(hash, "#");
+            }
+        }
+    }
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path.as_str();
+    while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(rest.len());
+        // 結尾的點是副檔名之類的，不算版本號的一部分。
+        let number = rest[..end].trim_end_matches('.');
+        // `\\` 後面那個是網路上的主機位址，不是版本號。
+        if number.contains('.') && !out.ends_with(r"\\") {
+            out.push('#');
+        } else {
+            out.push_str(number);
+        }
+        rest = &rest[number.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 const DETECTION_MS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -976,6 +1150,8 @@ pub struct Book {
     /// 見過的啟動項目、服務、排程（[`steady_name`]）。
     pub entries: BTreeSet<String>,
     pub entries_seeded: bool,
+    /// 每個名稱上次看到的執行內容指紋（同名在好幾個位置就好幾個）。
+    pub contents: BTreeMap<String, BTreeSet<String>>,
     /// 第一次開時就在接聽的程式（小寫路徑）、就在跑的遠端控制軟體。
     pub listeners: BTreeSet<String>,
     pub listeners_seeded: bool,
@@ -1076,7 +1252,53 @@ impl Book {
             at_ms,
             kind,
             name: name.to_owned(),
+            replaced: false,
         });
+    }
+
+    /// 清單裡的新名稱，與名稱沒變、執行內容換了的，放進時間軸。
+    fn take_entries(&mut self, entries: &[Entry], now_ms: u64) {
+        // 同名的合起來看；有一處讀不到就整個名稱這次不比。
+        let mut seen: BTreeMap<String, (&Entry, Option<BTreeSet<String>>)> = BTreeMap::new();
+        for entry in entries {
+            let key = format!("{}|{}", entry.kind.code(), steady_name(&entry.name));
+            if self.entries.insert(key.clone()) && self.entries_seeded {
+                self.change(now_ms, entry.kind, &entry.name);
+            }
+            let (_, marks) = seen
+                .entry(key)
+                .or_insert_with(|| (entry, Some(BTreeSet::new())));
+            match (&entry.content, marks.as_mut()) {
+                (Some(content), Some(marks)) => {
+                    marks.insert(fingerprint(&steady_content(content)));
+                }
+                _ => *marks = None,
+            }
+        }
+        for (key, (entry, marks)) in seen {
+            let Some(marks) = marks else { continue };
+            // 沒記過的（剛升級、剛看到）只記下來。
+            let replaced = self.entries_seeded
+                && self
+                    .contents
+                    .get(&key)
+                    .is_some_and(|known| !marks.is_subset(known));
+            if replaced {
+                self.changes.push(Change {
+                    at_ms: now_ms,
+                    kind: entry.kind,
+                    name: entry.name.clone(),
+                    replaced: true,
+                });
+            }
+            // 少了一處（或這次沒看到）不算，記著的不拿掉；換掉了才整組換新。
+            if replaced {
+                self.contents.insert(key, marks);
+            } else {
+                self.contents.entry(key).or_default().extend(marks);
+            }
+        }
+        self.entries_seeded = true;
     }
 
     fn trim(&mut self, now_ms: u64) {
@@ -1125,13 +1347,7 @@ impl Book {
         self.answer("events", !state.logs_failed);
         self.answer("listening", state.listening.is_some());
         if let Some(entries) = &state.entries {
-            for entry in entries {
-                let key = format!("{}|{}", entry.kind.code(), steady_name(&entry.name));
-                if self.entries.insert(key) && self.entries_seeded {
-                    self.change(now_ms, entry.kind, &entry.name);
-                }
-            }
-            self.entries_seeded = true;
+            self.take_entries(entries, now_ms);
         }
         if let Some(listening) = &state.listening {
             self.seed_listeners(listening, processes);

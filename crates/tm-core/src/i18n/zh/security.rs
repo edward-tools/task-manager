@@ -333,6 +333,15 @@ pub mod change {
     pub fn task(name: &str) -> String {
         format!("新增排程工作：{name}")
     }
+    pub fn startup_replaced(name: &str) -> String {
+        format!("啟動項目的執行內容變了：{name}")
+    }
+    pub fn service_replaced(name: &str) -> String {
+        format!("服務的執行內容變了：{name}")
+    }
+    pub fn task_replaced(name: &str) -> String {
+        format!("排程工作的執行內容變了：{name}")
+    }
     pub fn exclusion(name: &str) -> String {
         format!("Defender 掃描排除項目有變動：{name}")
     }

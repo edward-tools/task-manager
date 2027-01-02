@@ -1,7 +1,7 @@
 //! 資安提醒要另外查的東西。全部只讀、一般使用者權限、不連網；查不到就留空。
 //! 判斷在 `tm_core::security`。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tm_core::security::{
@@ -18,7 +18,8 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::System::TaskScheduler::{
-    IExecAction, ITaskFolder, ITaskService, TASK_ACTION_EXEC, TASK_ENUM_HIDDEN, TaskScheduler,
+    IComHandlerAction, IExecAction, IRegisteredTask, ITaskFolder, ITaskService,
+    TASK_ACTION_COM_HANDLER, TASK_ACTION_EXEC, TASK_ENUM_HIDDEN, TaskScheduler,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
@@ -29,7 +30,7 @@ use windows::core::{BSTR, GUID, Interface, PCSTR, PCWSTR, w};
 
 use crate::ports;
 use crate::power_log;
-use crate::startup::expand;
+use crate::startup::{expand, shortcut};
 use crate::sys::{Key, from_wide, local_date};
 
 const RUN_KEYS: [&str; 2] = [
@@ -261,10 +262,11 @@ fn webview2() -> Option<Installed> {
 
 /// 開機啟動：Run、RunOnce、兩個啟動資料夾。
 fn startup_entries(found: &mut Vec<Entry>) {
-    let mut add = |name: String| {
+    let mut add = |name: String, content: Option<String>| {
         found.push(Entry {
             kind: ChangeKind::Startup,
             name,
+            content,
         });
     };
     for (root, view) in [
@@ -274,21 +276,77 @@ fn startup_entries(found: &mut Vec<Entry>) {
     ] {
         for path in RUN_KEYS {
             if let Some(key) = Key::open(root, path, view) {
-                for (name, _, _) in key.values().items {
-                    add(name);
+                for (name, kind, data) in key.values().items {
+                    add(name, registry_text(kind, &data));
                 }
             }
         }
     }
-    for folder in [FOLDERID_Startup, FOLDERID_CommonStartup] {
-        let files = known_folder(&folder).and_then(|p| std::fs::read_dir(p).ok());
-        for file in files.into_iter().flatten().flatten() {
+    // 捷徑要用 COM 讀。
+    // SAFETY: 成功才對應地 CoUninitialize。
+    let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let folders =
+        [FOLDERID_Startup, FOLDERID_CommonStartup].map(|id| known_folder(&id).map(PathBuf::from));
+    folder_entries(&folders, found);
+    if initialized {
+        // SAFETY: COM 物件都已釋放，與上面的初始化成對。
+        unsafe { CoUninitialize() };
+    }
+}
+
+/// 啟動資料夾裡的檔案。有一個資料夾讀不到時，裡面可能有同名的：
+/// 這次從資料夾看到的內容都算未知。
+fn folder_entries(folders: &[Option<PathBuf>], found: &mut Vec<Entry>) {
+    let first = found.len();
+    let mut complete = true;
+    for folder in folders {
+        let files = match folder.as_ref().map(std::fs::read_dir) {
+            Some(Ok(files)) => files,
+            Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            _ => {
+                complete = false;
+                continue;
+            }
+        };
+        for file in files {
+            let Ok(file) = file else {
+                complete = false;
+                continue;
+            };
             let name = file.file_name().to_string_lossy().into_owned();
             if !name.eq_ignore_ascii_case("desktop.ini") {
-                add(name);
+                found.push(Entry {
+                    kind: ChangeKind::Startup,
+                    name,
+                    content: startup_file(&file.path()),
+                });
             }
         }
     }
+    if !complete {
+        for entry in &mut found[first..] {
+            entry.content = None;
+        }
+    }
+}
+
+/// 啟動資料夾裡的一個檔案會執行什麼：捷徑看指向與參數，其他看檔案內容。
+fn startup_file(path: &Path) -> Option<String> {
+    if path.is_dir() {
+        return Some(String::new());
+    }
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+    {
+        let (target, arguments) = shortcut(path)?;
+        // 指向不是檔案的捷徑沒有路徑，看捷徑檔本身。
+        if !target.is_empty() {
+            return Some(format!("\"{target}\" {arguments}"));
+        }
+    }
+    let bytes = std::fs::read(path).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Win32 服務（不含驅動程式）。
@@ -299,13 +357,69 @@ fn service_entries(found: &mut Vec<Entry>) -> bool {
     for name in all.subkeys() {
         let kind = number(HKEY_LOCAL_MACHINE, &format!(r"{SERVICES}\{name}"), "Type");
         if kind.is_some_and(|k| k & 0x30 != 0) {
+            let content = service_command(&name);
             found.push(Entry {
                 kind: ChangeKind::Service,
                 name,
+                content,
             });
         }
     }
     true
+}
+
+/// 服務執行什麼：執行檔命令列，放在 `svchost` 裡的再加它載入的 DLL。讀不到是 `None`。
+fn service_command(name: &str) -> Option<String> {
+    let path = format!(r"{SERVICES}\{name}");
+    let key = Key::open(HKEY_LOCAL_MACHINE, &path, KEY_WOW64_64KEY)?;
+    let image = key.string("ImagePath")?;
+    let parameters = if key
+        .subkeys()
+        .iter()
+        .any(|k| k.eq_ignore_ascii_case("Parameters"))
+    {
+        // 有這個機碼卻打不開：不知道裡面是什麼。
+        let path = format!(r"{path}\Parameters");
+        Key::open(HKEY_LOCAL_MACHINE, &path, KEY_WOW64_64KEY)?.string("ServiceDll")
+    } else {
+        None
+    };
+    let dll = parameters.or_else(|| key.string("ServiceDll"));
+    Some(format!("{image}\n{}", dll.unwrap_or_default()))
+}
+
+/// 排程工作執行什麼。讀不到是 `None`。
+fn task_command(task: &IRegisteredTask) -> Option<String> {
+    // SAFETY: COM 呼叫；索引照集合的數量（從 1 開始）。
+    unsafe {
+        let actions = task.Definition().ok()?.Actions().ok()?;
+        let mut count = 0;
+        actions.Count(&mut count).ok()?;
+        let mut out = String::new();
+        for index in 1..=count {
+            let action = actions.get_Item(index).ok()?;
+            let mut kind = Default::default();
+            action.Type(&mut kind).ok()?;
+            let mut parts = [BSTR::new(), BSTR::new(), BSTR::new()];
+            if kind == TASK_ACTION_EXEC {
+                let exec: IExecAction = action.cast().ok()?;
+                exec.Path(&mut parts[0]).ok()?;
+                exec.Arguments(&mut parts[1]).ok()?;
+                exec.WorkingDirectory(&mut parts[2]).ok()?;
+            } else if kind == TASK_ACTION_COM_HANDLER {
+                let handler: IComHandlerAction = action.cast().ok()?;
+                handler.ClassId(&mut parts[0]).ok()?;
+                handler.Data(&mut parts[1]).ok()?;
+            }
+            out.push_str(&kind.0.to_string());
+            for part in parts {
+                out.push('\t');
+                out.push_str(&part.to_string());
+            }
+            out.push('\n');
+        }
+        Some(out)
+    }
 }
 
 /// 使用者寫得進去的位置上的程式。
@@ -353,6 +467,7 @@ fn walk_tasks(at: &ITaskFolder, windows: &str, found: &mut Vec<Entry>) {
                     found.push(Entry {
                         kind: ChangeKind::Task,
                         name,
+                        content: task_command(&task),
                     });
                 }
             }
@@ -561,5 +676,36 @@ mod tests {
         let value = r"HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths\C:\x y = 0x0";
         assert_eq!(exclusion(value).as_deref(), Some(r"Paths\C:\x y"));
         assert_eq!(exclusion(r"HKLM\SOFTWARE\Other = 0x1"), None);
+    }
+}
+
+#[cfg(test)]
+mod startup_folder_tests {
+    use super::*;
+
+    /// 有一個啟動資料夾讀不到：裡面可能有同名的，這次兩邊的內容都算未知。
+    #[test]
+    fn an_unreadable_startup_folder_makes_the_folder_items_unknown() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/testdata")
+            .join(format!("startup-folders-{}", std::process::id()));
+        let good = root.join("good");
+        std::fs::create_dir_all(&good).unwrap();
+        std::fs::write(good.join("a.cmd"), "echo a").unwrap();
+        // 是檔案不是資料夾：列不出來。
+        let broken = root.join("broken");
+        std::fs::write(&broken, "x").unwrap();
+        let read = |other: Option<std::path::PathBuf>| {
+            let mut found = Vec::new();
+            folder_entries(&[Some(good.clone()), other], &mut found);
+            found.into_iter().map(|e| e.content).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            read(Some(root.join("missing"))),
+            [Some("echo a".to_owned())]
+        );
+        assert_eq!(read(Some(broken)), [None]);
+        assert_eq!(read(None), [None]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

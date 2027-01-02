@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use tm_core::action::{Action, Actions, Target};
 use tm_win::actions::WinActions;
-use tm_win::peer::{file_manager_arguments, running_programs, usable_file_manager};
+use tm_win::peer::{
+    file_manager_arguments, file_manager_candidates, running_programs, usable_file_manager,
+};
 use windows::Win32::System::LibraryLoader::{
     BeginUpdateResourceW, EndUpdateResourceW, UpdateResourceW,
 };
@@ -147,6 +149,44 @@ fn only_a_new_enough_file_manager_counts() {
     all.push(newer.clone());
     assert_eq!(usable_file_manager(all), Some(good));
     assert_eq!(usable_file_manager([newer.clone()]), Some(newer));
+}
+
+#[test]
+fn both_program_names_are_looked_for_and_the_new_one_comes_first() {
+    let root = folder("names");
+    let local = root.join("local");
+    let installed = local.join("Programs").join("FileManagerFm");
+    // 每一輪找一次：回傳合用的那一個。
+    let find = |running: &[&PathBuf]| {
+        usable_file_manager(file_manager_candidates(
+            |name| {
+                running
+                    .iter()
+                    .filter(|p| p.file_name().is_some_and(|n| n == name))
+                    .map(|p| (*p).clone())
+                    .collect()
+            },
+            Some(local.clone()),
+        ))
+    };
+    let named = |folder: &Path, name: &str| {
+        let file = program(folder, FM, (1, 8, 1));
+        let renamed = folder.join(name);
+        std::fs::rename(file, &renamed).unwrap();
+        renamed
+    };
+    assert_eq!(find(&[]), None);
+    let installed_old = named(&installed, "fm.exe");
+    assert_eq!(find(&[]), Some(installed_old.clone()));
+    let installed_new = named(&installed, "FileManagerFm.exe");
+    let installed_old = named(&installed, "fm.exe");
+    assert_eq!(find(&[]), Some(installed_new));
+    // 正在執行的比安裝位置的先。
+    let running_old = named(&root.join("a"), "fm.exe");
+    assert_eq!(find(&[&running_old]), Some(running_old.clone()));
+    let running_new = named(&root.join("b"), "FileManagerFm.exe");
+    assert_eq!(find(&[&running_old, &running_new]), Some(running_new));
+    assert!(installed_old.exists());
 }
 
 #[test]

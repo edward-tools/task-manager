@@ -17,7 +17,8 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 use crate::sys::{Handle, from_wide};
 
-const PROGRAM: &str = "fm.exe";
+/// FM 主程式的檔名：新的在前（1.8.1 起改名），舊的也認。
+const PROGRAMS: [&str; 2] = ["FileManagerFm.exe", "fm.exe"];
 /// 安裝版的資料夾（跟 FM 的 `mkmsi` 一樣）。
 const FOLDER: &str = "FileManagerFm";
 const PRODUCT: &str = "檔案總管 FM";
@@ -25,14 +26,21 @@ const OLDEST: (u16, u16, u16) = (1, 6, 0);
 
 /// 先看正在執行的，再看安裝版；版本資訊不對的當沒有。會列舉行程、讀檔，要在背景叫。
 pub fn find_file_manager() -> Option<PathBuf> {
-    let installed = std::env::var_os("LOCALAPPDATA").map(|local| {
-        PathBuf::from(local)
-            .join("Programs")
-            .join(FOLDER)
-            .join(PROGRAM)
-    });
-    // 正在執行的沒有合的才讀安裝位置。
-    usable_file_manager(running_programs(PROGRAM)).or_else(|| usable_file_manager(installed))
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    usable_file_manager(file_manager_candidates(running_programs, local))
+}
+
+/// 要看的位置，照先後：正在執行的（新檔名先）、安裝位置（新檔名先）。
+pub fn file_manager_candidates(
+    running: impl Fn(&str) -> Vec<PathBuf>,
+    local_app_data: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = PROGRAMS.iter().flat_map(|name| running(name)).collect();
+    if let Some(local) = local_app_data {
+        let folder = local.join("Programs").join(FOLDER);
+        found.extend(PROGRAMS.map(|name| folder.join(name)));
+    }
+    found
 }
 
 /// 第一個版本合用的。
@@ -125,7 +133,7 @@ pub(crate) fn user_of(process: u32) -> Option<String> {
     crate::query::sid_string(user.User.Sid)
 }
 
-/// `fm.exe --select <完整路徑>`：參數一個一個傳。
+/// `FileManagerFm.exe --select <完整路徑>`：參數一個一個傳。
 pub(crate) fn select_in_file_manager(manager: &str, path: &str) -> std::io::Result<()> {
     let child = Command::new(manager).arg("--select").arg(path).spawn()?;
     // 讓它（或它轉交的那個）能到最前面。

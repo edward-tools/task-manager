@@ -14,7 +14,7 @@ const LOOK_AGAIN: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub(super) struct Peers {
-    /// 找到的 `fm.exe`；沒有就不出現任何跟 FM 有關的項目。
+    /// 找到的 FM 主程式；沒有就不出現任何跟 FM 有關的項目。
     pub file_manager: Option<PathBuf>,
     looked: Option<Instant>,
     looking: Option<Task<()>>,

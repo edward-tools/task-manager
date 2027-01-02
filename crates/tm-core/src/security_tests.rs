@@ -370,6 +370,7 @@ fn new_entries_go_to_the_timeline_once_per_name() {
     let entry = |name: &str| Entry {
         kind: ChangeKind::Service,
         name: name.into(),
+        content: None,
     };
     let mut book = Book::default();
     let take = |book: &mut Book, names: &[&str], at| {
@@ -681,6 +682,7 @@ fn what_was_added_while_switched_off_is_not_reported_as_new() {
                 .map(|n| Entry {
                     kind: ChangeKind::Startup,
                     name: (*n).into(),
+                    content: None,
                 })
                 .collect(),
         ),
@@ -865,4 +867,244 @@ fn an_old_update_stays_dismissed_until_a_newer_one_gets_old() {
     assert!(book.current.is_empty());
     round(&mut book, first + 60 * DAY, first + 110 * DAY);
     assert_eq!(book.current.len(), 1);
+}
+
+/// 一輪清單：(名稱, 執行內容)；`None`＝讀不到。
+fn take_commands(book: &mut Book, items: &[(&str, Option<&str>)], at: u64) -> Vec<(String, bool)> {
+    let before = book.changes.len();
+    let state = SystemState {
+        entries: Some(
+            items
+                .iter()
+                .map(|(name, content)| Entry {
+                    kind: ChangeKind::Service,
+                    name: (*name).into(),
+                    content: content.map(str::to_owned),
+                })
+                .collect(),
+        ),
+        ..SystemState::default()
+    };
+    book.take_state(&state, &[], at);
+    book.changes[before..]
+        .iter()
+        .map(|c| (c.name.clone(), c.replaced))
+        .collect()
+}
+
+#[test]
+fn a_known_name_running_something_else_goes_to_the_timeline() {
+    let mut book = Book::default();
+    let old = r"C:\App\1.2.3\agent.exe --run";
+    assert!(take_commands(&mut book, &[("Agent", Some(old))], 1).is_empty());
+    // 只有版本號不同、大小寫不同，不算。
+    assert!(
+        take_commands(
+            &mut book,
+            &[("Agent", Some(r"C:\App\1.10.0\Agent.exe --run"))],
+            2
+        )
+        .is_empty()
+    );
+    let other = r"C:\Users\x\other.exe --run";
+    assert_eq!(
+        take_commands(&mut book, &[("Agent", Some(other))], 3),
+        [("Agent".to_owned(), true)]
+    );
+    assert!(take_commands(&mut book, &[("Agent", Some(other))], 4).is_empty());
+    // 不存原文。
+    let saved = serde_json::to_string(&book).unwrap();
+    assert!(
+        !saved.contains("other.exe") && !saved.contains("--run"),
+        "{saved}"
+    );
+}
+
+#[test]
+fn the_first_run_after_upgrading_only_records_what_each_entry_runs() {
+    // 1.5.0 存的檔：有名稱，沒有指紋，變動也沒有「換掉」這一欄。
+    let old = r#"{"entries":["new_service|agent"],"entries_seeded":true,"changes":[{"at_ms":1,"kind":"service","name":"x"}]}"#;
+    let mut book: Book = serde_json::from_str(old).unwrap();
+    assert!(!book.changes[0].replaced);
+    assert!(take_commands(&mut book, &[("Agent", Some("a.exe"))], 2).is_empty());
+    assert_eq!(
+        take_commands(&mut book, &[("Agent", Some("b.exe"))], 3),
+        [("Agent".to_owned(), true)]
+    );
+}
+
+#[test]
+fn what_cannot_be_read_is_unknown_not_changed() {
+    let mut book = Book::default();
+    take_commands(&mut book, &[("Agent", Some("a.exe"))], 1);
+    assert!(take_commands(&mut book, &[("Agent", None)], 2).is_empty());
+    assert!(take_commands(&mut book, &[("Agent", Some("a.exe"))], 3).is_empty());
+    // 同名的有一處讀不到，整個名稱這次不比。
+    assert!(take_commands(&mut book, &[("Agent", Some("b.exe")), ("Agent", None)], 4).is_empty());
+    assert!(take_commands(&mut book, &[("Agent", Some("a.exe"))], 5).is_empty());
+}
+
+#[test]
+fn the_same_name_in_several_places_is_compared_together() {
+    let mut book = Book::default();
+    let both = [("Agent", Some("a.exe")), ("Agent", Some("b.exe"))];
+    let swapped = [("Agent", Some("b.exe")), ("Agent", Some("a.exe"))];
+    assert!(take_commands(&mut book, &both, 1).is_empty());
+    assert!(take_commands(&mut book, &swapped, 2).is_empty());
+    // 少了一處不算；多出沒見過的內容才算，一個名稱記一筆。
+    assert!(take_commands(&mut book, &[("Agent", Some("a.exe"))], 3).is_empty());
+    assert_eq!(
+        take_commands(
+            &mut book,
+            &[("Agent", Some("c.exe")), ("Agent", Some("d.exe"))],
+            4
+        ),
+        [("Agent".to_owned(), true)]
+    );
+    // 新名稱照舊只記「新增」。
+    assert_eq!(
+        take_commands(&mut book, &[("New", Some("n.exe"))], 5),
+        [("New".to_owned(), false)]
+    );
+}
+
+#[test]
+fn what_changed_while_switched_off_is_not_reported() {
+    let mut book = Book::default();
+    take_commands(&mut book, &[("Agent", Some("a.exe"))], 1);
+    book.switch_off();
+    book.off = false;
+    assert!(take_commands(&mut book, &[("Agent", Some("b.exe"))], 2).is_empty());
+}
+
+/// 一個名稱依序換成這些內容，回傳哪幾次（第幾個，從 1 起）列出來。
+fn reported(contents: &[&str]) -> Vec<usize> {
+    let mut book = Book::default();
+    contents
+        .iter()
+        .enumerate()
+        .filter(|(at, content)| {
+            !take_commands(&mut book, &[("Agent", Some(content))], *at as u64 + 1).is_empty()
+        })
+        .map(|(at, _)| at)
+        .collect()
+}
+
+#[test]
+fn only_version_numbers_inside_file_paths_are_ignored() {
+    // 路徑裡的版本號。
+    assert!(
+        reported(&[
+            r#""C:\Program Files\My App 1.2.3\a.exe" --run"#,
+            r#""C:\Program Files\My App 1.3.0\a.exe" --run"#,
+        ])
+        .is_empty()
+    );
+    // 參數的值照比。
+    assert_eq!(
+        reported(&[r"C:\a.exe --host 192.0.2.10", r"C:\a.exe --host 192.0.2.20",]),
+        [1]
+    );
+    assert_eq!(
+        reported(&[r"C:\a.exe http://10.0.0.1/x", r"C:\a.exe http://10.0.0.2/x"]),
+        [1]
+    );
+    assert_eq!(
+        reported(&[r"\\10.0.0.1\share\a.exe", r"\\10.0.0.2\share\a.exe"]),
+        [1]
+    );
+}
+
+/// `主機\執行個體` 不是檔案路徑；含空白的路徑整個算，版號在檔名上也一樣。
+#[test]
+fn what_counts_as_a_file_path() {
+    assert_eq!(
+        reported(&[
+            r"0	sqlcmd	-S 192.0.2.10\SQLEXPRESS -Q x	",
+            r"0	sqlcmd	-S 192.0.2.20\SQLEXPRESS -Q x	",
+        ]),
+        [1]
+    );
+    assert_eq!(
+        reported(&[
+            r#""C:\a.exe" /S:192.0.2.10\SQLEXPRESS"#,
+            r#""C:\a.exe" /S:192.0.2.20\SQLEXPRESS"#,
+        ]),
+        [1]
+    );
+    for (old, new) in [
+        (
+            r#""C:\Program Files\My App 1.2.3.exe""#,
+            r#""C:\Program Files\My App 1.3.0.exe""#,
+        ),
+        (
+            r"C:\Program Files\My App 1.2.3.exe -k",
+            r"C:\Program Files\My App 1.3.0.exe -k",
+        ),
+        (
+            "0\tC:\\x\\a.exe\t\tC:\\Program Files\\My App 1.2.3\n",
+            "0\tC:\\x\\a.exe\t\tC:\\Program Files\\My App 1.3.0\n",
+        ),
+        (
+            r#""C:\a.exe" --config="C:\x\My App 1.2.3\c.json""#,
+            r#""C:\a.exe" --config="C:\x\My App 1.3.0\c.json""#,
+        ),
+        (
+            r"%ProgramFiles%\app-1.2.3\a.exe",
+            r"%ProgramFiles%\app-1.3.0\a.exe",
+        ),
+    ] {
+        assert!(reported(&[old, new]).is_empty(), "{old}");
+    }
+    // 路徑後面的參數照比。
+    assert_eq!(
+        reported(&[
+            r"C:\my tools\a.exe 10.0.0.1 C:\b.exe",
+            r"C:\my tools\a.exe 10.0.0.2 C:\b.exe",
+        ]),
+        [1]
+    );
+}
+
+/// 參數一個一個看：只有本身是路徑的那個略過版號；引號裡的路徑到引號為止。
+#[test]
+fn arguments_after_a_path_are_compared_as_they_are() {
+    let task = |ip: &str| format!("0\tpscp\tC:\\backup\\data.zip user@{ip}:/incoming/\t\n");
+    assert_eq!(reported(&[&task("192.0.2.10"), &task("192.0.2.20")]), [1]);
+    let line = |ip: &str| format!("\"C:\\a.exe\" C:\\backup\\data.zip user@{ip}:/incoming/");
+    assert_eq!(reported(&[&line("192.0.2.10"), &line("192.0.2.20")]), [1]);
+    assert!(
+        reported(&[
+            r#""C:\Tools\Agent - 1.2.3.exe""#,
+            r#""C:\Tools\Agent - 1.3.0.exe""#,
+        ])
+        .is_empty()
+    );
+    assert!(
+        reported(&[
+            "0\tC:\\Tools\\Agent - 1.2.3.exe\t\t\n",
+            "0\tC:\\Tools\\Agent - 1.3.0.exe\t\t\n",
+        ])
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_driver_update_renaming_its_folder_is_not_a_change() {
+    let at = |hash: &str, file: &str| {
+        format!(r"\SystemRoot\System32\DriverStore\FileRepository\nvmd.inf_amd64_{hash}\{file}")
+    };
+    let old = at("0a1b2c3d4e5f6071", "svc.exe");
+    let new = at("ffee009988776655", "svc.exe");
+    assert!(reported(&[&old, &new]).is_empty());
+    assert_eq!(reported(&[&old, &at("ffee009988776655", "other.exe")]), [1]);
+}
+
+#[test]
+fn one_of_two_places_going_away_and_coming_back_is_not_a_change() {
+    let mut book = Book::default();
+    let both = [("Agent", Some("a.exe")), ("Agent", Some("b.exe"))];
+    assert!(take_commands(&mut book, &both, 1).is_empty());
+    assert!(take_commands(&mut book, &[("Agent", Some("a.exe"))], 2).is_empty());
+    assert!(take_commands(&mut book, &both, 3).is_empty());
 }

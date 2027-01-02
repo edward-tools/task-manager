@@ -580,6 +580,7 @@ fn a_security_row_expands_to_what_why_and_what_to_do(cx: &mut TestAppContext) {
         at_ms: now_ms() - 60_000,
         kind: ChangeKind::Startup,
         name: "Updater".into(),
+        replaced: false,
     };
     let seen = events::Event {
         at_ms: change.at_ms,

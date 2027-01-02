@@ -2,6 +2,20 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.5.1 (2027-01-03)
+
+Everything in this version comes from outside reports. **Reported by Edward.dw.Hsieh**. Thank you.
+
+- **Passwords inside quoted commands are now hidden from AI too**: in the command after `cmd /c`, PowerShell `-Command` or `bash -c`, passwords become `***`. When it isn't clear what is a password, more is hidden rather than less, so a nearby word is sometimes hidden too. Task Manager's own window still shows the original.
+- **Startup items, services and scheduled tasks that keep their name but run something different are now listed**: they appear under "Security" on the timeline, without a notification. Version updates don't count.
+- The text beside "Ask me first" says what AI does directly when it is off. When Task Manager runs as administrator and won't ask first, a reminder appears by the AI status. It only informs; nothing is blocked.
+- File Manager FM 1.8.1 renames its main program to `FileManagerFm.exe`; both the new and the old name are recognised.
+
+**When upgrading**
+
+- Your settings stay the same. The first run after upgrading only records what startup items run now; later changes are listed.
+- If you use File Manager FM, update it to 1.8.1 as well.
+
 ## 1.5.0 (2027-01-02)
 
 **New**

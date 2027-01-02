@@ -1,10 +1,19 @@
-# Task Manager TM 1.5.0: notes for IT
+# Task Manager TM 1.5.1: notes for IT
 
 Compiled from the program's source code and the import tables of the release executables.
 
 ## What it is
 
 A task manager for Windows, developed independently (Rust, UI built with GPUI), x64. It shows processes and performance and an event timeline (read from the Windows event logs), alerts on serious events, saves incident snapshots, works with File Manager FM, gives security notices (read-only, notices only), ends processes, manages services and startup apps, and has a local connection for AI tools (off by default).
+
+## What's new in 1.5.1
+
+- Masking passwords before they are given to AI: the command after `cmd /c` or `/k`, PowerShell `-Command` or `-c`, and `bash` / `sh -c` is now checked with the same rules (up to two levels).
+- When a startup entry, service or scheduled task keeps its name but what it runs changes, it is now listed under "Security" on the timeline. Only a fingerprint of the content is added to `security.json`, never the text; changes to version numbers inside file paths don't count; the first run after upgrading only records what each item runs now and lists no change for that (items added while Task Manager TM was closed are still listed as new, as in 1.5.0). To do this, the shortcuts and file contents in the Startup folders, each service's `ImagePath` and `ServiceDll`, and the actions of scheduled tasks are now read.
+- The note beside "Ask me before AI changes anything" says what happens when it is off; a reminder appears when running as administrator with the AI connection on and "Ask me first" off.
+- File Manager FM is found under both its old and new program names.
+
+Reported by Edward.dw.Hsieh. Thank you.
 
 ## What's new in 1.5.0
 
@@ -23,8 +32,8 @@ AI tool queries take an optional `fields`, so the reply keeps only the listed fi
 
 ### Working with File Manager FM
 
-- Finding File Manager FM: first a running `fm.exe` of the same user and logon session (processes are listed and its full path read), otherwise `%LOCALAPPDATA%\Programs\FileManagerFm\fm.exe`. It counts only if the product name in its version information is 「檔案總管 FM」 and the version is 1.6.0 or later. Looked up in the background when a window opens or comes to the front, at most every 30 seconds. If not found, nothing related is shown.
-- Starting FM: only when the user picks "Open folder in File Manager FM" from a right-click menu, `fm.exe --select <full path>` is run (arguments passed separately). When Task Manager TM runs as administrator, FM is started through File Explorer so that it is not elevated.
+- Finding File Manager FM: first a running `FileManagerFm.exe` or `fm.exe` (FM is renamed from 1.8.1; both are accepted, the new name first) of the same user and logon session (processes are listed and its full path read), otherwise those two files in `%LOCALAPPDATA%\Programs\FileManagerFm\`. It counts only if the product name in its version information is 「檔案總管 FM」 and the version is 1.6.0 or later. Looked up in the background when a window opens or comes to the front, at most every 30 seconds. If not found, nothing related is shown.
+- Starting FM: only when the user picks "Open folder in File Manager FM" from a right-click menu, the program found is run with `--select <full path>` (arguments passed separately). When Task Manager TM runs as administrator, FM is started through File Explorer so that it is not elevated.
 - `tm.exe --select-process <PID> <creation time>` (used by File Manager FM): **it only selects that program on the Details page; nothing is ended or run**. If the creation time does not match (the PID was reused) or the program has ended, it only says it has exited. If Task Manager TM is already open, the new process hands the request to the most recently used window of the same user with a window message (`WM_COPYDATA`, fixed 12 bytes) and exits; a malformed message is dropped. An elevated window accepts this message from a normal process.
 - Reading FM's AI log: `%LOCALAPPDATA%\FileManagerFm\ai-log.jsonl`, **read-only** (FM may write or delete it at the same time), never changed or cleared; unreadable lines are skipped. Its entries appear on the timeline, in summaries and in replies to AI tools; an incident snapshot takes in the entries that exist within 2 minutes either side.
 - APIs used: `CreateToolhelp32Snapshot`, `OpenProcess` (query only), `OpenProcessToken`, version information queries (finding FM); `SetWindowSubclass`, `SetPropW`, `EnumWindows`, `SendMessageTimeoutW`, `ChangeWindowMessageFilterEx`, `AllowSetForegroundWindow` (handing the request to an open window).
@@ -49,7 +58,7 @@ See the 1.3.0 rows under the event timeline records below. `EvtSubscribe` is als
 
 Download from `https://github.com/edward-tools/task-manager/releases`. There is an installer (`.msi`) and a portable version (file name ends in `-portable.zip`). For the portable version, extract the whole archive and run `tm.exe`. It writes no installation registry entries and creates no shortcuts. Settings and history are stored in the same places as for the installed version. The install and uninstall notes below apply to the installer.
 
-The installer on the release page is named `task-manager-tm-1.5.0-x64.msi`.
+The installer on the release page is named `task-manager-tm-1.5.1-x64.msi`.
 
 ## Install location and uninstall
 
@@ -61,10 +70,10 @@ The installer on the release page is named `task-manager-tm-1.5.0-x64.msi`.
 
 | Action | Command |
 |---|---|
-| Silent install | `msiexec /i task-manager-tm-1.5.0-x64.msi /qn` |
-| Silent install with a set language | `msiexec /i task-manager-tm-1.5.0-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
-| Silent uninstall | `msiexec /x task-manager-tm-1.5.0-x64.msi /qn` |
-| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.5.0-x64.msi TARGETDIR=C:\Temp /qn` |
+| Silent install | `msiexec /i task-manager-tm-1.5.1-x64.msi /qn` |
+| Silent install with a set language | `msiexec /i task-manager-tm-1.5.1-x64.msi /qn TMLANG=en` (or `TMLANG=zh`; if omitted, it keeps the language chosen last time, or follows Windows on a first install) |
+| Silent uninstall | `msiexec /x task-manager-tm-1.5.1-x64.msi /qn` |
+| Extract only, to inspect the contents | `msiexec /a task-manager-tm-1.5.1-x64.msi TARGETDIR=C:\Temp /qn` |
 
 The installer does not close running programs and does not reboot on its own. You can upgrade while Task Manager TM is open. The running copy keeps going, and the new version starts after you close and reopen it. A successful install may return 0 or 3010. Treat both as success. 3010 is common when upgrading while the program is open: a reboot only cleans up renamed old files, and the program works without it. Uninstalling does not delete the user's settings and history (see below).
 
@@ -102,9 +111,9 @@ Self-imposed restrictions of `tm-admin.exe`: at startup it records the contents 
 - "Search online" passes a search URL (`https://www.bing.com/search?q=name`) to the default browser, only when the user clicks it.
 - `tm.exe` imports `iphlpapi` (list of connections and ports) and `wlanapi` (Wi-Fi name and signal strength). Both only read local state.
 - File signature verification uses `WinVerifyTrust` in cache-only mode. It does not go online to check revocation or download certificates. Files on network locations (including mapped network drives) are not checked.
-- Data that a connected AI tool receives (including process names, paths and command lines) is handed to that tool. If the tool uses a cloud model, the data is sent to its service. That part is outside this program, and the AI connection is off by default. Values in command lines that look like passwords, keys or tokens are replaced with `***` before they are given to the AI. Only common formats are recognized, so detection is not guaranteed (the on-screen view, copy and export still show the original text). Only command lines are masked; items such as user names and window titles are not.
+- Data that a connected AI tool receives (including process names, paths and command lines) is handed to that tool. If the tool uses a cloud model, the data is sent to its service. That part is outside this program, and the AI connection is off by default. Values in command lines that look like passwords, keys or tokens are replaced with `***` before they are given to the AI (including the command after `cmd /c`, PowerShell `-Command` or `bash -c`). Only common formats are recognized, so detection is not guaranteed (the on-screen view, copy and export still show the original text). Only command lines are masked; items such as user names and window titles are not.
 - The AI tool `security` only reads the current list in `security.json` (program names and paths, no command lines); it cannot dismiss or act. The AI tool `events` returns the event timeline, including the original text of Windows events (which may contain program paths and user names). That text is not masked. It is covered by the same AI connection switch. Event text is data, not instructions to the AI.
-- The setting "Ask me before AI changes anything" (on by default for new installs; upgrades keep their previous value): when on, every AI request to end a process, change priority, start or stop a service, or change a startup app requires the user to click Allow in the Task Manager TM window.
+- The setting "Ask me before AI changes anything" (on by default for new installs; upgrades keep their previous value): when on, every AI request to end a process, change priority, start or stop a service, or change a startup app requires the user to click Allow in the Task Manager TM window. When off, actions you allow AI (including stopping services and disabling startup items) are carried out right away (the note beside the switch says so); Windows still asks when administrator rights need to be obtained again (not when Task Manager TM itself runs as administrator). When Task Manager TM runs as administrator, the AI connection is on and "Ask me first" is off, a one-line reminder appears beside the AI status in the sidebar and in Settings (display only: no pop-up, nothing blocked, no setting changed).
 - When another program edits the settings file, tightening AI permissions (turning the connection off, turning "Ask me first" on, disallowing a kind of action) takes effect at once; loosening requires the user to choose "Apply" on screen. Changes made while Task Manager TM is closed are read at startup as they are.
 - Every AI request to change something (including declined, timed out and not allowed) is recorded in `ai-log.jsonl`: time, tool, target, result, whether the user confirmed, whether administrator rights were held. No command lines; up to 1 MB. Programs running as the user can edit this file: it is for looking back, not a tamper-proof audit log.
 - With the AI connection on, you can separately disallow "End programs and change priority", "Control services", "Change startup items" and "Show AI command lines and window titles" (all allowed by default).
@@ -187,7 +196,7 @@ On by default (can be turned off in Settings; stored as `security_off` in `setti
 | Virus protection and firewall state from Windows Security Center (`wscapi.dll`, loaded from System32 only), SmartScreen, vulnerable driver blocklist, memory integrity (registry) | Every hour |
 | Startup entries (`Run`, `RunOnce`, Startup folders), services (registry), scheduled tasks (Task Scheduler COM; under `\Microsoft\` only those whose action points to a user-writable location) | Every hour |
 
-Written: `security.json` (see "Where data is stored"): names of startup entries, services and tasks already seen, paths of known listening programs and names of known remote control software, the dismissed list, the current items (with program paths, which may contain user names) and the changes on the timeline. **No command lines or command contents are stored**: for Run history and hidden PowerShell only the program name and a fingerprint of the command. The same folder also has `security.lock`, used while writing; an unreadable `security.json` is renamed to `security.broken-*.json` and kept. Windows notifications are sent only for: a system program name used wrongly, Run history, protection off, and Defender detections.
+Written: `security.json` (see "Where data is stored"): names of startup entries, services and tasks already seen and a fingerprint of what each one runs, paths of known listening programs and names of known remote control software, the dismissed list, the current items (with program paths, which may contain user names) and the changes on the timeline. **No command lines or command contents are stored**: for Run history and hidden PowerShell only the program name and a fingerprint of the command. The same folder also has `security.lock`, used while writing; an unreadable `security.json` is renamed to `security.broken-*.json` and kept. Windows notifications are sent only for: a system program name used wrongly, Run history, protection off, and Defender detections.
 
 ## Child processes and pipes
 
@@ -221,7 +230,7 @@ Starting with 1.1.3, the installer and portable version on the release page are 
 
 ## Verifying hashes
 
-The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.5.0-x64.msi` and the portable version is `task-manager-tm-1.5.0-x64-portable.zip`.
+The hashes are in `SHA256SUMS.txt` on the release page. In PowerShell, in the download folder, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the line for the same file name. The installer is `task-manager-tm-1.5.1-x64.msi` and the portable version is `task-manager-tm-1.5.1-x64-portable.zip`.
 
 ## If antivirus or EDR blocks it
 

@@ -193,6 +193,7 @@ fn the_timeline_can_show_only_security_changes(cx: &mut TestAppContext) {
             at_ms: now - 60_000,
             kind: tm_core::security::ChangeKind::Service,
             name: "Sample".into(),
+            replaced: false,
         }],
         ..Default::default()
     };
@@ -353,6 +354,7 @@ fn switching_off_while_paused_empties_the_timeline_of_security_changes(cx: &mut 
             at_ms: now - 60_000,
             kind: tm_core::security::ChangeKind::Service,
             name: "Sample".into(),
+            replaced: false,
         }],
         ..Default::default()
     };
@@ -396,6 +398,7 @@ fn switching_back_on_brings_the_security_changes_back(cx: &mut TestAppContext) {
             at_ms: tm_app::views::now_ms() - 60_000,
             kind: tm_core::security::ChangeKind::Service,
             name: "Sample".into(),
+            replaced: false,
         }],
         ..Default::default()
     };

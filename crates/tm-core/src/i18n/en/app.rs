@@ -1084,6 +1084,15 @@ pub mod dialogs {
 }
 
 pub mod ai {
+    pub fn status_with_warning(status: &str, warning: &str) -> String {
+        format!("{status}. {warning}")
+    }
+    pub fn admin_warning_short() -> &'static str {
+        "Admin: AI doesn't ask first"
+    }
+    pub fn admin_warning() -> &'static str {
+        "Task Manager is running as administrator and \"Ask me before AI changes anything\" is off: actions you allow AI are carried out right away with administrator rights, and Windows will not ask."
+    }
     pub fn needs_confirm() -> &'static str {
         "An AI request needs your confirmation"
     }
@@ -1151,7 +1160,7 @@ pub mod ai {
         "Ask me before AI changes anything"
     }
     pub fn ask_note() -> &'static str {
-        "When on, every time AI wants to end a program, change a priority, start or stop a service, or change a startup item, you confirm it here."
+        "When on, every time AI wants to end a program, change a priority, start or stop a service, or change a startup item, you confirm it here. When off, actions you allow AI (including stopping services and disabling startup items) are carried out right away; Windows still asks when administrator rights need to be obtained again (unless Task Manager itself runs as administrator)."
     }
     pub fn allow_look_note() -> &'static str {
         "Always on while the AI connection is on."

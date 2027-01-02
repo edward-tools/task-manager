@@ -151,10 +151,12 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>Background programs left by AI</b>: on Processes, <b class="ui">View</b> &rarr; "Left by AI" lists programs that AI tools started and whose parent tool has ended or that have been idle for a long time; tick and end them together. (<a href="#ai-left">Details</a>)</li>
-<li><b>Docker container names</b>: on Connections, ports that Docker listens on show which container they belong to. (<a href="#connections">Details</a>)</li>
+<li><b>Passwords hidden from AI</b>: passwords inside the command after <code>cmd /c</code>, PowerShell <code>-Command</code> or <code>bash -c</code> are now masked too. (<a href="#ai">Details</a>)</li>
+<li><b>Something now runs something else</b>: a startup entry, service or scheduled task that keeps its name but changes what it runs is listed under "Security" on the timeline. (<a href="#security-timeline">Details</a>)</li>
+<li><b>"Ask me first"</b>: the note beside the switch says what happens when it is off; a reminder appears beside the AI status when running as administrator without asking.</li>
+<li><b>File Manager FM's new name</b>: both the old and new program names are recognised.</li>
 </ul>
-<p>The usual screens and your settings are unchanged.</p>
+<p>Your settings are unchanged. Reported by Edward.dw.Hsieh. Thank you.</p>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
 <p>Download one of these from <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a>:</p>
@@ -757,7 +759,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 </ul>
 <!--fig:settings-security|265,975,1332,215|286,1078,1290,95|The Security notices switch and the dismissed list in Settings|Dismissed items are listed under <b class="ui">Security notices</b>; <b class="ui">Remind me again</b> brings one back. The picture uses sample data.-->
 <h3 id="security-timeline">"Security" on the timeline</h3>
-<p>New startup entries, services and scheduled tasks (a new version number of the same thing isn't recorded again), changed Defender scan exclusions, a cleared system event log and things Defender found are recorded in <a href="#events">What happened in this period</a> on the Performance page, not in the list to look at (something Defender found in the last day is in both). When there are such records a <b class="ui">Security</b> button appears; press it to see only those. They are kept 30 days.</p>
+<p>New startup entries, services and scheduled tasks (a new version number of the same thing isn't recorded again), ones that keep their name but now run something else (the first run after upgrading only records what they run now), changed Defender scan exclusions, a cleared system event log and things Defender found are recorded in <a href="#events">What happened in this period</a> on the Performance page, not in the list to look at (something Defender found in the last day is in both). When there are such records a <b class="ui">Security</b> button appears; press it to see only those. They are kept 30 days.</p>
 <!--fig:events-security|272,1033,1286,195|841,1048,95,33r|The event list after pressing Security|① <b class="ui">Security</b>: shows only this kind. The picture uses sample data.-->
 <h3 id="security-off">Turning it off</h3>
 <p>Turn off <b class="ui">Settings → Other options → Security notices</b>. Nothing is checked or notified, the line at the top and the security records on the timeline are hidden, and AI is told it is off. Startup entries, services and scheduled tasks added while it was off are treated as known when you turn it back on.</p>
@@ -800,7 +802,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>Let AI tools such as Claude Code or Codex look at this PC through Task Manager TM and, when you ask, end programs or control services. <b>Off by default.</b></p>
 <p><b>How</b>Settings → <b class="ui">Let AI tools use Task Manager TM</b>.</p>
 </div>
-<!--fig:settings-ai|250,118,1347,898|286,121,1288,117;286,247,1288,405;286,662,1288,74;1397,849,157,38l;286,912,1288,96|The AI connection section: main switch, permissions, ask-first, the copy command and the AI action log|Shown turned on.-->
+<!--fig:settings-ai|250,118,1347,948|286,121,1288,117;286,247,1288,405;286,662,1288,123;1397,899,157,38l;286,962,1288,96|The AI connection section: main switch, permissions, ask-first, the copy command and the AI action log|Shown turned on.-->
 <ol class="legend">
 <li>Turn it on so AI tools can connect.</li>
 <li>What AI may do (table below).</li>
@@ -819,10 +821,10 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <ul>
 <li>The switches appear once the connection is on. All are on for new installations and after an upgrade.</li>
 <li>If AI asks for something you turned off, nothing is done and it is told where to turn it on. The same if you turn it off while AI is waiting for your confirmation.</li>
-<li>If another program changes the settings file, tightening is followed at once; loosening (turning the connection on, turning “Ask me first” off, allowing a kind of action) asks you to <b class="ui">Apply</b> or <b class="ui">Don't apply</b>.</li>
+<li>If another program changes the settings file, tightening is followed at once; loosening (turning the connection on, turning “Ask me first” off, allowing a kind of action) asks you to <b class="ui">Apply</b> or <b class="ui">Don't apply</b>. Changes made while Task Manager TM is closed are read from the file at the next start.</li>
 <li><b class="ui">AI action log</b>: every request to end a program, change priority, control a service or change a startup item (including those you declined or did not allow) is recorded with time, tool, target and result; no command lines, up to 1 MB. <b class="ui">Open log</b> shows it, <b class="ui">Clear log</b> deletes it.</li>
 <li>AI can look up who is using a file only on this PC's drives and mapped network drives, not network paths.</li>
-<li><b class="ui">Ask me before AI changes anything</b>: when on, you confirm every end, priority, service or startup change in the program. If you don't, nothing happens. <b>On for new installations; upgrades keep your setting.</b> When off, changes are made directly, except that system-critical processes and realtime priority always ask.</li>
+<li><b class="ui">Ask me before AI changes anything</b>: when on, you confirm every end, priority, service or startup change in the program. If you don't, nothing happens. <b>On for new installations; upgrades keep your setting.</b> When off, actions you allow AI are carried out directly (including stopping services and disabling startup items), except that system-critical processes and realtime priority always ask; Windows still asks when administrator rights need to be obtained again (not when Task Manager TM itself runs as administrator).</li>
 <li>Keep Task Manager TM open while using AI tools (minimized or in the tray is fine). The bottom left shows <b class="ui">AI connected</b>, meaning it is waiting for tools, not that one has connected.</li>
 <li>Replies to AI tools and confirmation windows follow the display language. After you switch, the next call uses the new language; the tool list updates when the AI tool reconnects.</li>
 <li>You can ask "is there anything I should look at?": AI uses <code>security</code> to read the same list as "things to look at" on screen. It can only read it, not dismiss or act. These are observations, not verdicts. (See <a href="#security">10</a>.)</li>
@@ -851,7 +853,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>"When it crashed just now, what was the PC busy with?"</li>
 <li>"Close that program and tell me when it's done."</li>
 </ul>
-<div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, actions AI asks for don't show the Windows prompt. Otherwise a prompt you approved on screen is not used for AI: Windows asks separately when AI needs administrator rights, and doesn't ask again while that helper is still running. Turn the switch off when you aren't using AI.</p></div>
+<div class="box warn"><p>When on, program names, paths, command lines and window titles are sent to the AI tool you connect, and if it uses a cloud model, to that service too (you can turn off command lines and titles). Values in command lines that look like passwords, keys or tokens are replaced with <code>***</code>, but only common forms are recognised, <b>not all of them</b>. Only command lines are masked, not user names or window titles. If Task Manager TM runs as administrator, actions AI asks for don't show the Windows prompt; if "Ask me first" is also off, a one-line reminder appears beside the AI status in the sidebar and in Settings. Otherwise a prompt you approved on screen is not used for AI: Windows asks separately when AI needs administrator rights, and doesn't ask again while that helper is still running. Turn the switch off when you aren't using AI.</p></div>
 
 <h2 id="keys">13&ensp;Keyboard shortcuts</h2>
 <table>

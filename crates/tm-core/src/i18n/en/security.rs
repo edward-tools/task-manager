@@ -339,6 +339,15 @@ pub mod change {
     pub fn task(name: &str) -> String {
         format!("New scheduled task: {name}")
     }
+    pub fn startup_replaced(name: &str) -> String {
+        format!("Startup entry now runs something else: {name}")
+    }
+    pub fn service_replaced(name: &str) -> String {
+        format!("Service now runs something else: {name}")
+    }
+    pub fn task_replaced(name: &str) -> String {
+        format!("Scheduled task now runs something else: {name}")
+    }
     pub fn exclusion(name: &str) -> String {
         format!("Defender scan exclusions changed: {name}")
     }

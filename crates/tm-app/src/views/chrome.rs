@@ -94,6 +94,21 @@ impl Main {
         collapsed: bool,
         colors: Palette,
     ) -> Stateful<Div> {
+        self.nav_item_tip(id, name, label, label.into(), picked, collapsed, colors)
+    }
+
+    /// `hint`＝收合時的提示文字。
+    #[allow(clippy::too_many_arguments)]
+    fn nav_item_tip(
+        &self,
+        id: &'static str,
+        name: IconName,
+        label: &'static str,
+        hint: SharedString,
+        picked: bool,
+        collapsed: bool,
+        colors: Palette,
+    ) -> Stateful<Div> {
         div()
             .id(id)
             .relative()
@@ -130,7 +145,7 @@ impl Main {
                 this.hover(|s| s.bg(colors.hover))
                     .active(|s| s.bg(colors.pressed))
             })
-            .when(collapsed, |this| this.tooltip(tip(label)))
+            .when(collapsed, |this| this.tooltip(tip(hint)))
             .child(icon(name, 16., colors.text))
             .when(!collapsed, |this| this.child(line(label)))
     }
@@ -223,16 +238,52 @@ impl Main {
                 m.run(Command::Request(vec![Action::RelaunchElevated]), w, cx)
             }))
         };
+        let warned = self.ai_admin_unasked();
         let ai = self.ai_status_label().map(|label| {
-            self.nav_item("ai-status", IconName::Bot, label, false, collapsed, colors)
-                .tab_index(0)
-                .focus_visible(move |s| s.border_2().border_color(colors.text))
+            // 收合時只剩圖示：狀態與提醒都放進提示文字，角落加一點。
+            let hint = self.ai_status_tip().unwrap_or_default();
+            self.nav_item_tip(
+                "ai-status",
+                IconName::Bot,
+                label,
+                hint,
+                false,
+                collapsed,
+                colors,
+            )
+            .when(warned && collapsed, |this| {
+                this.child(
+                    div()
+                        .id("ai-status-warning")
+                        .test_support()
+                        .absolute()
+                        .top(px(5.))
+                        .right(px(5.))
+                        .size(px(7.))
+                        .rounded(px(4.))
+                        .bg(colors.warning),
+                )
+            })
+            .tab_index(0)
+            .focus_visible(move |s| s.border_2().border_color(colors.text))
+            .test_support()
+            .on_click(cx.listener(|m, _, w, cx| m.show_page(Page::Settings, w, cx)))
+        });
+        let warning = (warned && !collapsed && self.ai_status_label().is_some()).then(|| {
+            div()
+                .id("ai-status-warning")
                 .test_support()
-                .on_click(cx.listener(|m, _, w, cx| m.show_page(Page::Settings, w, cx)))
+                .flex_shrink_0()
+                .mx(px(8.))
+                .px(px(10.))
+                .text_size(px(SMALL))
+                .text_color(colors.warning)
+                .child(t!(app::ai::admin_warning_short))
         });
         nav.child(div().flex_1())
             .child(admin.test_support())
             .children(ai)
+            .children(warning)
             .child(
                 self.nav_item(
                     page.id(),

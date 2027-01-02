@@ -19,7 +19,124 @@ const PREFIXES: [&str; 10] = [
     "AIza",
 ];
 
+/// 交給殼層的指令最多往裡看幾層。
+const DEPTH: u8 = 2;
+
 pub fn redact(line: &str) -> String {
+    apply(line, found(line, 0))
+}
+
+/// 整行照 [`masks`] 看一次；交給殼層的指令再把裡面那段照同一套規則看。兩邊找到的都遮，只會多不會少。
+fn found(line: &str, depth: u8) -> Vec<Range<usize>> {
+    let mut all = masks(line);
+    let Some(from) = (depth < DEPTH).then(|| handed_over(line)).flatten() else {
+        return all;
+    };
+    for (body, map) in readings(line, from) {
+        // 每個指令的開頭看到整段結尾：認得出那個指令的程式，又不切斷值。
+        let after = body.match_indices(['&', '|', ';']).map(|(at, _)| at + 1);
+        for start in std::iter::once(0).chain(after) {
+            let inner = found(&body[start..], depth + 1);
+            all.extend(
+                inner
+                    .into_iter()
+                    .filter(|m| m.start < m.end)
+                    .map(|m| map[start + m.start]..map[start + m.end - 1] + 1),
+            );
+        }
+    }
+    all
+}
+
+/// `cmd /c`、`/k`，PowerShell `-Command`、`-c`，`bash`、`sh` 的 `-c`：指令從第幾個位元組起。
+fn handed_over(line: &str) -> Option<usize> {
+    let tokens = tokens(line);
+    let shell = program(&line[tokens.first()?.clone()]);
+    tokens[1..].iter().find_map(|token| {
+        let text = line[token.clone()].to_ascii_lowercase();
+        match shell.as_str() {
+            "cmd" => {
+                // `/c"…"` 黏在一起的也算。
+                (matches!(text.get(..2), Some("/c" | "/k"))
+                    && (text.len() == 2 || text[2..].starts_with('"')))
+                .then_some(token.start + 2)
+            }
+            "powershell" | "pwsh" => (text == "-c" || text == "-command").then_some(token.end),
+            // `-lc` 這類併在一起的也是 `-c`。
+            "bash" | "sh" => text
+                .strip_prefix('-')
+                .is_some_and(|f| f.ends_with('c') && f.chars().all(|c| c.is_ascii_alphabetic()))
+                .then_some(token.end),
+            _ => None,
+        }
+    })
+}
+
+/// 那段指令的每一種拆法，以及每個位元組在原本那一行的位置。
+fn readings(line: &str, from: usize) -> Vec<(String, Vec<usize>)> {
+    let from = line.len() - line[from..].trim_start().len();
+    let rest = line[from..].trim_end();
+    let end = rest.len();
+    // 原樣。
+    let mut cuts = vec![[0..end, end..end]];
+    if let Some(quote) = rest.chars().next().filter(|&c| c == '"' || c == '\'') {
+        // 第一個參數引號裡面（引號沒收就到結尾）。
+        cuts.push([1..closing(rest, quote).unwrap_or(end), end..end]);
+        // `cmd` 的規則：拿掉第一個與最後一個引號。
+        if let Some(last) = rest.rfind(quote).filter(|&last| last > 0) {
+            cuts.push([1..last, last + 1..end]);
+        }
+    }
+    let mut readings = Vec::new();
+    for pieces in cuts {
+        // 原樣與還原跳脫都看。
+        for escapes in [false, true] {
+            let mut body = String::new();
+            let mut map = Vec::new();
+            for piece in pieces.clone() {
+                let (text, at) = unescaped(&rest[piece.clone()], from + piece.start, escapes);
+                body.push_str(&text);
+                map.extend(at);
+            }
+            if !readings.iter().any(|(other, _)| *other == body) {
+                readings.push((body, map));
+            }
+        }
+    }
+    readings
+}
+
+/// 開頭那個引號在哪裡收掉；雙引號前面有奇數個反斜線的不算。
+fn closing(text: &str, quote: char) -> Option<usize> {
+    text.match_indices(quote)
+        .skip(1)
+        .map(|(at, _)| at)
+        .find(|&at| {
+            quote != '"' || (text[..at].len() - text[..at].trim_end_matches('\\').len()) % 2 == 0
+        })
+}
+
+/// 雙引號裡的 `\"` 還原成 `"`（照 Windows 命令列的算法），並記下每個位元組原本的位置。
+fn unescaped(text: &str, offset: usize, escapes: bool) -> (String, Vec<usize>) {
+    let mut body = String::with_capacity(text.len());
+    let mut map = Vec::with_capacity(text.len());
+    let mut slashes = 0;
+    for (at, c) in text.char_indices() {
+        if escapes && c == '"' && slashes > 0 {
+            // 引號前的反斜線兩個算一個，落單的那個只是跳脫。
+            let keep = body.len() - slashes + slashes / 2;
+            body.truncate(keep);
+            map.truncate(keep);
+        }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+        body.push(c);
+        map.extend((0..c.len_utf8()).map(|i| offset + at + i));
+    }
+    (body, map)
+}
+
+/// 一行指令照參數寫法看得出來要遮的地方。
+fn masks(line: &str) -> Vec<Range<usize>> {
     let tokens = tokens(line);
     let program = tokens.first().map(|t| program(&line[t.clone()]));
     let program = program.as_deref().unwrap_or("");
@@ -127,7 +244,7 @@ pub fn redact(line: &str) -> String {
         urls(text, inner.start, &mut masks);
         known(text, inner.start, &mut masks);
     }
-    apply(line, masks)
+    masks
 }
 
 enum Next {
@@ -418,6 +535,10 @@ fn apply(line: &str, mut masks: Vec<Range<usize>>) -> String {
 }
 
 #[cfg(test)]
+#[path = "redact_baseline.rs"]
+mod baseline;
+
+#[cfg(test)]
 mod tests {
     use super::redact;
 
@@ -505,6 +626,266 @@ mod tests {
             ("pscp -pw hunter2 -P 22 a h:", "pscp -pw *** -P 22 a h:"),
             ("sshpass -phunter2 ssh h", "sshpass -p*** ssh h"),
             ("7z a -phunter2 out.7z dir", "7z a -p*** out.7z dir"),
+        ] {
+            assert_eq!(redact(line), expected, "{line}");
+        }
+    }
+
+    #[test]
+    fn commands_handed_to_a_shell_are_masked_too() {
+        for (line, expected) in [
+            (
+                r#"cmd /c "app --password hunter2""#,
+                r#"cmd /c "app --password ***""#,
+            ),
+            (
+                r#"powershell -Command "app --token hunter2""#,
+                r#"powershell -Command "app --token ***""#,
+            ),
+            (
+                r#"pwsh.exe -NoProfile -c "app --token hunter2""#,
+                r#"pwsh.exe -NoProfile -c "app --token ***""#,
+            ),
+            (
+                r#"bash -c "app --secret hunter2""#,
+                r#"bash -c "app --secret ***""#,
+            ),
+            (
+                r#""C:\Program Files\Git\bin\sh.exe" -c 'app --secret hunter2'"#,
+                r#""C:\Program Files\Git\bin\sh.exe" -c 'app --secret ***'"#,
+            ),
+            (
+                r#"cmd /c "curl -H \"Authorization: Bearer abc\" https://x""#,
+                // 跟 1.5.0 一樣多遮到結尾：寧可多遮。
+                r#"cmd /c "curl -H \"Authorization: Bearer ***""#,
+            ),
+            (
+                r#"cmd /c "mysql -phunter2 db""#,
+                r#"cmd /c "mysql -p*** db""#,
+            ),
+            (
+                r#"C:\Windows\system32\cmd.exe /d /s /k "ping x >nul & rem --password FAKE01 --token FAKE02 --token=FAKE03 /password:FAKE08 Authorization: Bearer FAKE11""#,
+                r#"C:\Windows\system32\cmd.exe /d /s /k "ping x >nul & rem --password *** --token *** --token=*** /password:*** Authorization: Bearer ***""#,
+            ),
+            (
+                r#"cmd /c "cd x&&mysql -phunter2|findstr a;sshpass -p hunter3 h""#,
+                r#"cmd /c "cd x&&mysql -p*** a;sshpass -p *** h""#,
+            ),
+            ("cmd /c mysql -phunter2 db", "cmd /c mysql -p*** db"),
+            (
+                r#"cmd /c ""C:\Program Files\x\mysql.exe" -phunter2 db""#,
+                r#"cmd /c ""C:\Program Files\x\mysql.exe" -p*** db""#,
+            ),
+            (
+                r#"bash -c "sh -c \"app --token hunter2\"""#,
+                r#"bash -c "sh -c \"app --token ***"""#,
+            ),
+            (
+                r#"cmd /c "app --password \"a b\" -v""#,
+                r#"cmd /c "app --password ***" -v""#,
+            ),
+            (
+                r#"cmd /c "git clone https://me:a;b@example.com/r""#,
+                r#"cmd /c "git clone https://me:***@example.com/r""#,
+            ),
+        ] {
+            assert_eq!(redact(line), expected, "{line}");
+        }
+    }
+
+    #[test]
+    fn shell_commands_without_secrets_are_left_alone() {
+        for line in [
+            r#"cmd /c ""C:\Program Files\App\app.exe" --type=renderer""#,
+            r#"cmd /c "C:\Program Files\a b\pass word\x.exe""#,
+            r#"cmd /c "docker run -p 8080:80 image""#,
+            r#"powershell -File a.ps1 -Name "mysql -phunter2""#,
+            r#"app -c "mysql -phunter2""#,
+            r#"cmd /c "mysql" "#,
+            "cmd /c",
+            r#"cmd /c ""#,
+            r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --type=renderer --lang=zh-TW /prefetch:1"#,
+            r"C:\Windows\system32\svchost.exe -k netsvcs -p -s Schedule",
+            "python x.py --port 8009 --workers 4",
+            "cmd /c python x.py -p 80",
+            r#"cmd /c "C:\Windows\system32\svchost.exe -k netsvcs -p""#,
+            r#"powershell -NoProfile -Command "Get-Process | Where-Object { $_.CPU -gt 10 }; Start-Sleep 5""#,
+            r#"bash -c "ssh -p 22 me@host && tar -czf a.tgz .""#,
+            r#"cmd /c "ping -p 80 host && echo done""#,
+            r#"cmd /d /s /c ""C:\Program Files\nodejs\npm.cmd" run dev""#,
+        ] {
+            assert_eq!(redact(line), line, "{line}");
+        }
+    }
+
+    /// 回報的寫法要遮；分不清楚的多遮，固定下來。
+    #[test]
+    fn secrets_are_masked_and_everything_else_stays_as_it_was() {
+        let masked = [
+            // 回報的寫法。
+            (
+                r#"cmd  /c "ping -n 600 127.0.0.1 >nul & rem --password FAKE01 --token FAKE02 --token=FAKE03 /password:FAKE08 Authorization: Bearer FAKE11""#,
+                r#"cmd  /c "ping -n 600 127.0.0.1 >nul & rem --password *** --token *** --token=*** /password:*** Authorization: Bearer ***""#,
+            ),
+            (
+                r#"cmd /c "app --api-key FAKE04 --secret FAKE05""#,
+                r#"cmd /c "app --api-key *** --secret ***""#,
+            ),
+            (
+                r#"cmd /c "app --password hunter2""#,
+                r#"cmd /c "app --password ***""#,
+            ),
+            (
+                r#"powershell -Command "app --token hunter2""#,
+                r#"powershell -Command "app --token ***""#,
+            ),
+            (
+                r#"bash -c "app --secret hunter2""#,
+                r#"bash -c "app --secret ***""#,
+            ),
+            (
+                r#"cmd /c "curl -H \"Authorization: Bearer abc\" https://x""#,
+                // 跟 1.5.0 一樣多遮到結尾：寧可多遮。
+                r#"cmd /c "curl -H \"Authorization: Bearer ***""#,
+            ),
+            (
+                r#"cmd /c "mysql -phunter2 db""#,
+                r#"cmd /c "mysql -p*** db""#,
+            ),
+            // 值後面接著下一個指令：不截短。
+            (
+                r#"cmd /c "app --token=DEMO|more""#,
+                r#"cmd /c "app --token=***""#,
+            ),
+            ("cmd /c app --token=DEMO|more", "cmd /c app --token=***"),
+            (
+                r#"cmd /c "app token=DEMO&echo ok""#,
+                r#"cmd /c "app token=***&echo ok""#,
+            ),
+            (
+                r#"bash -c "app --password DEMO;echo ok""#,
+                r#"bash -c "app --password *** ok""#,
+            ),
+            (
+                r#"cmd /c "app --password=\"a|b\" -v""#,
+                r#"cmd /c "app --password=***" -v""#,
+            ),
+            // 沒有經過殼層的，`|` 就是密碼的一部分。
+            ("app --password=a|b;c", "app --password=***"),
+            // 整段頭尾一對引號、裡面的引號沒跳脫。
+            (
+                r#"cmd.exe /d /s /c "app --dir "C:\a b" --token hunter2""#,
+                r#"cmd.exe /d /s /c "app --dir "C:\a b" --token ***""#,
+            ),
+            (
+                r#"cmd /c "a.exe" --password "h""#,
+                r#"cmd /c "a.exe" --password "***""#,
+            ),
+            (
+                r#"cmd /c "C:\x y\mysql.exe" -phunter2"#,
+                r#"cmd /c "C:\x y\mysql.exe" -p***"#,
+            ),
+            // 殼層裡的 docker 登入、git 提交後面的指令。
+            (
+                r#"cmd /c "docker -H tcp://h login -u me -p hunter2""#,
+                r#"cmd /c "docker -H tcp://h login -u me -p ***""#,
+            ),
+            (
+                r#"cmd /c "git commit -m x && app --password hunter2""#,
+                r#"cmd /c "git commit -m x && app --password ***""#,
+            ),
+            // 引號分不清外層：寧可多遮。
+            (
+                r#"cmd.exe /d /s /c "git commit -m "fix: remove --password flag"""#,
+                r#"cmd.exe /d /s /c "git commit -m "fix: remove --password ***"""#,
+            ),
+            (
+                r#"cmd /d /s /c "jest -t "handles --token refresh"""#,
+                r#"cmd /d /s /c "jest -t "handles --token ***"""#,
+            ),
+            // 連接埠、提交訊息偶爾多遮。
+            (
+                r#"cmd /c "docker run -p 8080:80 --name login nginx""#,
+                r#"cmd /c "docker run -p *** --name login nginx""#,
+            ),
+            (
+                r#"docker run -p 8080:80 --name login nginx"#,
+                r#"docker run -p *** --name login nginx"#,
+            ),
+            (
+                r#"git commit -m "document --token=VALUE syntax""#,
+                r#"git commit -m "document --token=*** syntax""#,
+            ),
+            (
+                r#"git commit --message="token=VALUE""#,
+                r#"git commit --message="token=***""#,
+            ),
+            (
+                r#"cmd /c "git commit -m \"fix the --password handling\"""#,
+                r#"cmd /c "git commit -m \"fix the --password ***"""#,
+            ),
+            (
+                r#"git commit -m "Authorization: Bearer ghp_A1b2C3d4E5f6G7h8J9k0""#,
+                r#"git commit -m "Authorization: Bearer ***""#,
+            ),
+            (
+                r#"cmd /s /c "sqlcmd -S . -U me -P Ab;12""#,
+                r#"cmd /s /c "sqlcmd -S . -U me -P ***""#,
+            ),
+            (
+                r#"powershell -File .\deploy.ps1 -Command Deploy -Password Ab&12"#,
+                r#"powershell -File .\deploy.ps1 -Command Deploy -Password ***"#,
+            ),
+        ];
+        for (line, expected) in masked {
+            assert_eq!(redact(line), expected, "{line}");
+        }
+    }
+
+    /// 引號或跳脫分不清楚的寫法：寧可多遮。
+    #[test]
+    fn awkward_quoting_still_hides_the_secret() {
+        for (line, expected) in [
+            (
+                r#"cmd /c "mysql -phunter2 db" > out.txt"#,
+                r#"cmd /c "mysql -p*** db" > out.txt"#,
+            ),
+            (
+                r#"cmd /c "app --password x" && echo ok"#,
+                r#"cmd /c "app --password ***" && echo ok"#,
+            ),
+            (
+                r#"cmd /c ""C:\x\tool.exe" --password h" 2>&1"#,
+                r#"cmd /c ""C:\x\tool.exe" --password ***" 2>&1"#,
+            ),
+            (
+                r#"git commit -m "see https://me:pw@host""#,
+                r#"git commit -m "see https://me:***@host""#,
+            ),
+            (
+                r#"git commit -m "revoke ghp_A1b2C3d4E5f6G7h8J9k0""#,
+                r#"git commit -m "revoke ***""#,
+            ),
+            (
+                r#"powershell -File x.ps1 -Password Ab&12xy"#,
+                r#"powershell -File x.ps1 -Password ***"#,
+            ),
+            (
+                r#"cmd /c app --password Ab;12"#,
+                r#"cmd /c app --password ***"#,
+            ),
+            (
+                r#"cmd /c app --password Ab^&12"#,
+                r#"cmd /c app --password ***"#,
+            ),
+            (
+                r#"bash -c "app --password=demo\|tail""#,
+                r#"bash -c "app --password=***""#,
+            ),
+            (
+                r#"cmd /d /s /c "app --format " %s" --password DEMO""#,
+                r#"cmd /d /s /c "app --format " %s" --password ***""#,
+            ),
         ] {
             assert_eq!(redact(line), expected, "{line}");
         }

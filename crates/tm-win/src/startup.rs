@@ -213,7 +213,7 @@ fn registry(running: &Running, out: &mut Vec<Found>, complete: &mut bool) {
 }
 
 /// 捷徑指向的程式與參數。
-fn shortcut(path: &Path) -> Option<(String, String)> {
+pub(crate) fn shortcut(path: &Path) -> Option<(String, String)> {
     // SAFETY: COM 已在這個執行緒初始化；介面離開時釋放。
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;

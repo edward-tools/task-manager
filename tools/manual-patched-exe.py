@@ -120,6 +120,10 @@ def sample_admin(src):
     ai = src / "crates" / "tm-app" / "src" / "views" / "ai.rs"
     patch(ai, "if !self.elevated && self.backend.helper_active() {",
           "if std::env::var_os(\"TM_SHOT_ADMIN\").is_some() {")
+    # TM_SHOT_ELEVATED：整個程式以系統管理員身分執行時的樣子。
+    patch(src / "crates" / "tm-app" / "src" / "main.rs",
+          "        elevated: tm_win::window::elevated(),\n",
+          "        elevated: tm_win::window::elevated() || std::env::var_os(\"TM_SHOT_ELEVATED\").is_some(),\n")
 
 
 def main():

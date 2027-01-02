@@ -591,6 +591,25 @@ impl Main {
             })
     }
 
+    /// 系統管理員身分、AI 連線開著、又不會先問：AI 狀態旁提醒（只顯示）。
+    pub(super) fn ai_admin_unasked(&self) -> bool {
+        self.elevated && self.settings.ai_connection && !self.settings.ai_ask_first
+    }
+
+    /// 側欄收合時 AI 狀態的提示文字：原本的狀態，要提醒時兩句都寫。
+    pub fn ai_status_tip(&self) -> Option<SharedString> {
+        let label = self.ai_status_label()?;
+        Some(if self.ai_admin_unasked() {
+            t!(app::ai::status_with_warning(
+                label,
+                t!(app::ai::admin_warning_short)
+            ))
+            .into()
+        } else {
+            label.into()
+        })
+    }
+
     fn ai_status_text(&self) -> String {
         if !self.settings.ai_connection {
             return t!(app::ai::off_text).to_owned();
@@ -668,7 +687,14 @@ impl Main {
                         .id("ai-state")
                         .test_support()
                         .child(self.ai_status_text()),
-                ),
+                )
+                .children(self.ai_admin_unasked().then(|| {
+                    div()
+                        .id("ai-admin-warning")
+                        .test_support()
+                        .text_color(colors.warning)
+                        .child(t!(app::ai::admin_warning))
+                })),
             card(
                 t!(app::ai::connect_title),
                 t!(app::ai::connect_note(guide_name(

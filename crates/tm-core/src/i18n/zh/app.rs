@@ -1075,6 +1075,15 @@ pub mod dialogs {
 }
 
 pub mod ai {
+    pub fn status_with_warning(status: &str, warning: &str) -> String {
+        format!("{status}；{warning}")
+    }
+    pub fn admin_warning_short() -> &'static str {
+        "管理員身分，AI 不先問"
+    }
+    pub fn admin_warning() -> &'static str {
+        "提醒：工作管理員正以系統管理員身分執行，「AI 要改東西時先問我」關著，開放給 AI 的動作會直接用系統管理員權限做，Windows 不會再詢問。"
+    }
     pub fn needs_confirm() -> &'static str {
         "AI 要求需要你確認"
     }
@@ -1142,7 +1151,7 @@ pub mod ai {
         "AI 要改東西時先問我"
     }
     pub fn ask_note() -> &'static str {
-        "打開後，AI 要結束程式、改優先順序、啟停服務、改啟動項目時，每次都要在這裡按確認。"
+        "打開後，AI 要結束程式、改優先順序、啟停服務、改啟動項目時，每次都要在這裡按確認。關著時，開放給 AI 的動作（包括停止服務、停用啟動項目）會直接做；需要重新取得系統管理員權限時，Windows 仍會詢問（工作管理員本身以系統管理員身分執行時不會）。"
     }
     pub fn allow_look_note() -> &'static str {
         "AI 連線打開就看得到，不能單獨關。"
