@@ -358,6 +358,15 @@ impl Main {
         );
         let mut list: Vec<Button> = vec![run];
         match self.page {
+            Page::Processes if self.ai_only => list.extend([
+                end,
+                (
+                    "keep-ai-left",
+                    IconName::Check,
+                    t!(app::ai_left::keep),
+                    None,
+                ),
+            ]),
             Page::Processes => list.extend([
                 files,
                 end,

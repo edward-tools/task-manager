@@ -99,7 +99,7 @@ Add a standard input/output (stdio) MCP server: name `tm`, command the full path
 <!-- tools -->
 | Tool | Command line |
 |---|---|
-| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
+| `processes` | `tm-ai processes [--sort <sort>] [--filter <filter>] [--ai-left <ai_left>] [--limit <limit>] [--offset <offset>] [--fields <fields>] [--task <task>]` |
 | `process` | `tm-ai process --pid <pid> [--created-filetime <created_filetime>] [--fields <fields>] [--task <task>]` |
 | `performance` | `tm-ai performance [--fields <fields>] [--task <task>]` |
 | `history` | `tm-ai history [--minutes <minutes>] [--from-unix-ms <from_unix_ms>] [--to-unix-ms <to_unix_ms>] [--at-unix-ms <at_unix_ms>] [--limit <limit>] [--fields <fields>] [--task <task>]` |

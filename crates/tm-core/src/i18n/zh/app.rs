@@ -448,6 +448,9 @@ pub mod actions {
 }
 
 pub mod lists {
+    pub fn with_container(name: &str, container: &str) -> String {
+        format!("{name}（{container}）")
+    }
     pub fn table_failed() -> &'static str {
         "TCP／UDP 連線表讀取失敗"
     }
@@ -1526,5 +1529,73 @@ pub mod shelled {
     }
     pub fn hotkey_owned_elsewhere() -> &'static str {
         "快捷鍵由另一個工作管理員 TM 視窗負責，幾秒後由它換上；換不上時那個視窗會說原因。"
+    }
+}
+
+pub mod ai_left {
+    pub fn terminal() -> &'static str {
+        "；在終端機分頁裡，可能是你自己開的"
+    }
+    pub fn view() -> &'static str {
+        "AI 留下的"
+    }
+    pub fn back() -> &'static str {
+        "回到全部"
+    }
+    pub fn keep() -> &'static str {
+        "留著"
+    }
+    pub fn name() -> &'static str {
+        "名稱"
+    }
+    pub fn by() -> &'static str {
+        "誰開的"
+    }
+    pub fn age() -> &'static str {
+        "跑多久"
+    }
+    pub fn memory() -> &'static str {
+        "記憶體"
+    }
+    pub fn recent() -> &'static str {
+        "最近有沒有動"
+    }
+    pub fn why() -> &'static str {
+        "為什麼列出來"
+    }
+    pub fn maybe(tool: &str) -> String {
+        format!("可能是 {tool}")
+    }
+    pub fn ended() -> &'static str {
+        "主程式已結束"
+    }
+    pub fn idle() -> &'static str {
+        "很久沒動"
+    }
+    pub fn listening() -> &'static str {
+        "；有在接受連線，可能是你要留著的"
+    }
+    pub fn quiet() -> &'static str {
+        "幾乎沒動"
+    }
+    pub fn busy() -> &'static str {
+        "有在動"
+    }
+    pub fn with_children(name: &str, more: usize) -> String {
+        format!("{name}（底下還有 {more} 個）")
+    }
+    pub fn duration(hours: u64, minutes: u64) -> String {
+        format!("{hours} 小時 {minutes} 分")
+    }
+    pub fn summary(rows: usize, processes: usize, memory: &str) -> String {
+        format!(
+            "AI 留下的：{rows} 項（{processes} 個處理程序），占記憶體 {memory}。點一下可選或取消；結束和留著會套用到選取的"
+        )
+    }
+    pub fn empty() -> &'static str {
+        "目前沒有 AI 留下的背景程式。"
+    }
+    pub fn line(name: &str, pid: u32) -> String {
+        format!("{name}（PID {pid}）")
     }
 }

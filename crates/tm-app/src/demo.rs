@@ -275,6 +275,9 @@ pub struct DemoSource {
     /// 動作改過的服務（名稱 → 執行中）與啟動項目（名稱 → 已啟用）。
     service_states: HashMap<String, bool>,
     startup_states: HashMap<String, bool>,
+    /// 示範的「AI 留下的」與按過「留著」的。
+    ai_left: Vec<tm_core::ai_left::AiLeft>,
+    ai_kept: Vec<ProcessKey>,
 }
 
 impl DemoSource {
@@ -388,6 +391,8 @@ impl DemoSource {
             icons: ICON_COLORS.into_iter().map(demo_icon).collect(),
             service_states: HashMap::new(),
             startup_states: HashMap::new(),
+            ai_left: Vec::new(),
+            ai_kept: Vec::new(),
         };
         source.fill(count);
         source
@@ -400,6 +405,74 @@ impl DemoSource {
         if let Some(fake) = self.processes.last_mut() {
             let info = Arc::make_mut(&mut fake.info);
             info.path = Reading::Value(format!(r"C:\Users\Public\{SAMPLE}").into());
+        }
+        self
+    }
+
+    /// 加幾個 AI 工具留下來的程式，「AI 留下的」看得到東西。
+    pub fn with_ai_left(mut self) -> Self {
+        use tm_core::ai_left::{AiLeft, AiTool};
+        const HOUR: u64 = 60 * 60 * 1000;
+        // （檔名、父是不是上一個、誰開的、主程式已結束、連接埠、小時、記憶體 MB）
+        type Sample = (&'static str, bool, AiTool, bool, Option<u16>, u64, u64);
+        let samples: [Sample; 4] = [
+            ("bash.exe", false, AiTool::Claude, false, None, 31, 9),
+            ("powershell.exe", true, AiTool::Claude, false, None, 31, 84),
+            ("node.exe", false, AiTool::Codex, true, Some(3000), 52, 210),
+            ("tail.exe", false, AiTool::Claude, true, None, 130, 6),
+        ];
+        let mut parent = None;
+        for (image, child, tool, ended, port, hours, mb) in samples {
+            self.add(
+                image,
+                image,
+                "",
+                Category::Background,
+                parent.filter(|_| child),
+                mb,
+                0.0,
+            );
+            let Some(fake) = self.processes.last_mut() else {
+                continue;
+            };
+            if let Some(port) = port {
+                fake.ports = Arc::from([port]);
+            } else {
+                fake.ports = Arc::from([]);
+            }
+            let key = fake.key;
+            parent = Some(key.pid);
+            match self.ai_left.last_mut().filter(|_| child) {
+                Some(row) => {
+                    row.members.push(key);
+                    row.memory += mb * MB;
+                }
+                None => self.ai_left.push(AiLeft {
+                    key,
+                    tool,
+                    guessed: false,
+                    ended,
+                    listening: port.is_some(),
+                    terminal: false,
+                    quiet: true,
+                    age_ms: hours * HOUR,
+                    memory: mb * MB,
+                    members: vec![key],
+                }),
+            }
+        }
+        // 連接埠寫得出容器名稱的例子。
+        self.add(
+            "Docker Desktop Backend",
+            "com.docker.backend.exe",
+            "Docker Inc.",
+            Category::Background,
+            None,
+            120,
+            0.1,
+        );
+        if let Some(fake) = self.processes.last_mut() {
+            fake.ports = Arc::from([5432, 8080]);
         }
         self
     }
@@ -751,6 +824,7 @@ impl DemoSource {
             counters: Counters {
                 cpu_utility: Reading::Value(cpu * 1.18),
                 cycles: gated((fake.cpu_seconds * 3.2e9) as u64),
+                cpu_100ns: Reading::Value((fake.cpu_seconds * 1e7) as u64),
                 peak_working_set: Reading::Value(fake.memory * 3 / 2),
                 working_set_delta: Reading::Value(memory as i64 - fake.memory as i64),
                 private_working_set: Reading::Value(memory),
@@ -805,6 +879,7 @@ impl DemoSource {
                 p.info.category == Category::Background
                     && p.info.image.as_ref() != SAMPLE
                     && p.ports.is_empty()
+                    && !self.ai_left.iter().any(|row| row.members.contains(&p.key))
                     && !parents.contains(&p.key.pid)
             })
             .collect();
@@ -1106,6 +1181,15 @@ impl Source for DemoSource {
             restarted: false,
             slept_ms: 0,
             ports_complete: true,
+            ai_left: self
+                .ai_left
+                .iter()
+                .filter(|row| {
+                    !row.members.iter().any(|key| self.ai_kept.contains(key))
+                        && self.processes.iter().any(|p| p.key == row.key)
+                })
+                .cloned()
+                .collect(),
         }
     }
 
@@ -1257,6 +1341,13 @@ impl Source for DemoSource {
                     state: text(pick("接聽中", "Listening")),
                     pid: p.key.pid,
                     process_key: Some(p.key),
+                    container: (&*p.info.image == "com.docker.backend.exe").then(|| {
+                        text(if port == 5432 {
+                            "demo-database"
+                        } else {
+                            "demo-web"
+                        })
+                    }),
                 });
             }
         }
@@ -1273,6 +1364,7 @@ impl Source for DemoSource {
                 state: text(pick("已建立", "Established")),
                 pid: p.key.pid,
                 process_key: Some(p.key),
+                container: None,
             });
         }
         // 已經沒有擁有者的連線（內建與 netstat 都看得到）。
@@ -1285,6 +1377,7 @@ impl Source for DemoSource {
                 state: text("TIME_WAIT"),
                 pid: 0,
                 process_key: None,
+                container: None,
             });
         }
         Reading::Value(list)
@@ -1326,6 +1419,10 @@ impl Source for DemoSource {
             cpu_note: None,
             querying: false,
         })
+    }
+
+    fn set_ai_kept(&mut self, kept: Vec<ProcessKey>) {
+        self.ai_kept = kept;
     }
 
     fn applied(&mut self, action: &Action) {

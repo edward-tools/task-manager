@@ -84,7 +84,11 @@ impl ListData {
                         let name = socket
                             .process_key
                             .and_then(|key| processes.get(&key))
-                            .map(|info| info.display_name().into_owned());
+                            .map(|info| info.display_name().into_owned())
+                            .map(|name| match &socket.container {
+                                Some(container) => t!(app::lists::with_container(&name, container)),
+                                None => name,
+                            });
                         ConnectionRow { socket, name }
                     })
                     .collect();
@@ -1205,6 +1209,9 @@ impl Main {
             {
                 Some(DataStatus::Loading)
             }
+            Page::Processes if self.ai_only && self.snapshot.ai_left.is_empty() => {
+                Some(DataStatus::Empty("ai-left-empty", t!(app::ai_left::empty)))
+            }
             _ => None,
         }
     }
@@ -1244,6 +1251,17 @@ impl Main {
                 }))
         };
         match self.page {
+            Page::Processes if self.ai_only => note(self.ai_left_summary().into()).map(|row| {
+                row.child(
+                    popup::button("ai-left-back", t!(app::ai_left::back), false, colors)
+                        .h(px(24.))
+                        .flex_shrink_0()
+                        .test_support()
+                        .on_click(
+                            cx.listener(|m, _, w, cx| m.run(super::Command::AiLeft(false), w, cx)),
+                        ),
+                )
+            }),
             Page::AppHistory => {
                 let mut text = match &self.lists.history_since {
                     Some(since) => t!(app::lists::network_since(since)),
@@ -1449,6 +1467,7 @@ mod tests {
                     state: "".into(),
                     pid: 12,
                     process_key: None,
+                    container: None,
                 },
                 name: None,
             }],

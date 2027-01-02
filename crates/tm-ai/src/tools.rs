@@ -102,6 +102,7 @@ const fn fields(names: &'static [&'static str]) -> Param {
 }
 
 const PROCESSES_FIELDS: &[&str] = &[
+    "ai_left",
     "pid",
     "created_filetime",
     "name",
@@ -202,6 +203,7 @@ const PORTS_FIELDS: &[&str] = &[
     "remote_port",
     "created_filetime",
     "name",
+    "container",
 ];
 const WHO_LOCKS_FIELDS: &[&str] = &["pid", "created_filetime", "name", "status"];
 const SERVICES_FIELDS: &[&str] = &[
@@ -245,6 +247,7 @@ pub static TOOLS: [Tool; 17] = [
         params: &[
             optional("sort", Type::Choice(SORTS), || t!(ai::param::sort)),
             optional("filter", Type::Text, || t!(ai::param::filter)),
+            optional("ai_left", Type::Boolean, || t!(ai::param::ai_left)),
             optional("limit", Type::Integer, || t!(ai::param::limit_processes)),
             OFFSET,
             fields(PROCESSES_FIELDS),

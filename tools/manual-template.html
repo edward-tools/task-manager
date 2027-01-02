@@ -112,6 +112,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li class="sub"><a href="#origin">3.6 這是怎麼啟動的</a></li>
 <li class="sub"><a href="#efficiency">3.7 在背景時用效率模式</a></li>
 <li class="sub"><a href="#fm">3.8 跟檔案總管 FM 互相跳轉</a></li>
+<li class="sub"><a href="#ai-left">3.9 AI 留下的</a></li>
 <li><a href="#performance">4　效能</a></li>
 <li class="sub"><a href="#cards">4.1 卡片：隱藏與排列</a></li>
 <li class="sub"><a href="#cpu">4.2 CPU、功耗、每顆核心</a></li>
@@ -150,9 +151,10 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">這一版更新了什麼</h2>
 <ul>
-<li><b>資安提醒多了「太久沒更新」</b>：Windows 超過 45 天沒裝累積更新，或 WebView2 超過 60 天沒更新，會列在「有 N 件要看」裡。（<a href="#security-what">說明</a>）</li>
+<li><b>AI 留下的背景程式</b>：處理程序頁按 <b class="ui">檢視</b> →「AI 留下的」，列出 AI 工具開出來、主程式已結束或很久沒動的程式，勾選後一次結束。（<a href="#ai-left">說明</a>）</li>
+<li><b>Docker 容器名稱</b>：「連線」頁裡由 Docker 在聽的連接埠，程式名稱後面寫出是哪個容器。（<a href="#connections">說明</a>）</li>
 </ul>
-<p>畫面和原本的設定都不變。</p>
+<p>平常的畫面和原本的設定都不變。</p>
 
 <h2 id="install">1　安裝、升級、移除</h2>
 <p>到 <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a> 下載其中一種：</p>
@@ -377,6 +379,21 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>沒有檔案總管 FM，或版本低於 1.6.0 時，這一項不出現，其他都一樣。按下去時，先前找到的 FM 程式檔還在而且版本符合就能打開（FM 不用正在執行）；檔案不在了或版本不合，會寫 <b class="ui">找不到 1.6.0 以上的檔案總管 FM</b>。</li>
 </ul>
 <div class="box"><p><b>免安裝版要正在執行才找得到。</b>安裝版不用先開。剛裝好或剛打開檔案總管 FM 時，切回工作管理員的視窗就會重新找（最多每 30 秒找一次）。反過來，免安裝版的工作管理員也要開著，檔案總管 FM 才找得到它。</p></div>
+
+<h3 id="ai-left">3.9 AI 留下的</h3>
+<p><b>做什麼：</b>AI 工具（Claude、Codex／ChatGPT、Antigravity／Gemini CLI、Cursor）做事時開的背景程式，有些做完沒關，一直占著記憶體。這裡把它們找出來。</p>
+<p>按 <b class="ui">檢視</b> →「AI 留下的」。一串程式（上層和它開出來的）算一列，寫出誰開的、跑了多久、用多少記憶體、最近有沒有在動、為什麼列出來；最上面是總數和總記憶體。</p>
+<!--fig:ai-left|265,56,1332,320|1172,68,200,36|AI 留下的清單，框出結束工作與留著|-->
+<ul>
+<li>列出來的有兩種：<b>主程式已結束</b>（開它的 AI 工具已經關了），以及<b>很久沒動</b>（整串 6 小時幾乎沒用處理器、也沒讀寫；一直在等某件事的迴圈也算）。</li>
+<li>寫「可能是」的，是沒親眼看到誰開的、只憑命令列裡的痕跡判斷；這種的，只要同一種 AI 工具還有開著，就不算「主程式已結束」，要很久沒動才列。</li>
+<li>進來時先幫你選好一部分。<b>點一下可選或取消</b>；結束和留著會套用到選取的。</li>
+<li>有在接受連線的（例如開發用的伺服器）預設不選，可能是你要留著的。AI 工具的終端機分頁裡跑很久沒動的程式也預設不選，可能是你自己開的；空的終端機不列。</li>
+<li>按 <b class="ui">結束工作</b>：先列出會結束哪些（整串的每一個），確認後只結束列出的那些。</li>
+<li>按 <b class="ui">留著</b>：之後不再列它。按 <b class="ui">回到全部</b> 回平常的清單。</li>
+</ul>
+<!--fig:ai-left-end|510,335,590,320|-|按結束工作後的確認視窗，列出會結束的每一個程式|-->
+<p>排程開的、你自己開的、AI 工具本身、還連著的 MCP 伺服器不會列。工作管理員沒開著的期間開出來的程式，只有命令列看得出來的才認得。電腦的螢幕關著時，或中間的殼一開就結束的，工作管理員開著也可能認不到。「很久沒動」要工作管理員自己先看它安靜 10 分鐘才會列。分不出「卡住」和「在等你回應」，所以只列出來，不會自己結束，也不會跳通知。AI 工具也可以問同一份清單（「AI 留下什麼沒關的」）。</p>
 
 <h2 id="performance">4　效能</h2>
 <div class="how">
@@ -640,6 +657,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼：</b>看哪個程式開了哪個連接埠、連到哪裡。</p>
 <!--fig:connections|265,56,1332,870|-|連線頁|-->
 <p>在搜尋框打 <code>8080</code> 找這個連接埠（在處理程序頁和詳細資料頁打 <code>:8080</code>）。右鍵可以 <b class="ui">移至詳細資料</b> 或 <b class="ui">結束工作</b>。</p>
+<p>由 Docker 在聽的連接埠，名稱後面會寫出容器，例如 <code>com.docker.backend（demo-database）</code>，打容器名稱也找得到。Docker 沒裝、沒開或 2 秒內沒回應時，照原本顯示。</p>
 
 <h3 id="localai">6.7 本地 AI</h3>
 <p><b>做什麼：</b>在自己電腦上跑 AI 模型的程式，各用了多少記憶體、GPU、NPU、開了哪個連接埠。</p>
@@ -651,7 +669,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>做什麼</b>電腦該睡不睡、螢幕一直亮著時，查是誰要求保持清醒。</p>
 <p><b>怎麼按</b>在處理程序頁或詳細資料頁按 <b class="ui">檢視</b>（效能頁在圖上按右鍵）→ <b class="ui">誰讓電腦不能睡眠</b> → Windows 的確認視窗按 <b class="ui">是</b>。</p>
 </div>
-<!--fig:view-menu|900,56,697,290|1282,278,300,34|檢視選單裡的誰讓電腦不能睡眠|<b class="ui">檢視</b> 選單最下面。-->
+<!--fig:view-menu|900,56,697,330|1282,316,300,34|檢視選單裡的誰讓電腦不能睡眠|<b class="ui">檢視</b> 選單最下面。-->
 <!--fig:power-requests|504,340,610,320|-|誰讓電腦不能睡眠的結果視窗|結果：哪一類要求、哪個程式、理由。可以按 <b class="ui">複製</b>。-->
 <p>需要系統管理員權限（按了才查）。沒有同意的話寫「沒有取得系統管理員權限，看不到清單」；沒有任何要求時寫「現在沒有任何程式要求電腦保持清醒。」</p>
 

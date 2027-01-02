@@ -345,6 +345,7 @@ fn connection(r: &Row, keys: &HashMap<u32, ProcessKey>) -> Connection {
         state: state_text(r.state).into(),
         pid: r.pid,
         process_key: owner(r, keys),
+        container: None,
     }
 }
 

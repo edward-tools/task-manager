@@ -858,3 +858,31 @@ fn gpu_load_is_visible() {
     );
     assert!(own.gpu.get().is_some_and(|v| *v > 5.0));
 }
+
+/// 對這台電腦實跑一次「AI 留下的」判斷（只讀；不印命令列）。
+#[test]
+#[ignore = "看這台電腦現在的結果"]
+fn prints_what_ai_left_on_this_pc() {
+    let mut source = WinSource::new();
+    let (_, snapshot) = measure(&mut source, Duration::from_secs(3));
+    for row in snapshot.ai_left.iter() {
+        let names: Vec<String> = row
+            .members
+            .iter()
+            .filter_map(|key| snapshot.processes.iter().find(|p| p.key == *key))
+            .map(|p| format!("{}({})", p.info.image, p.key.pid))
+            .collect();
+        println!(
+            "{} guessed={} ended={} quiet={} listening={} hours={:.1} mb={} {}",
+            row.tool.name(),
+            row.guessed,
+            row.ended,
+            row.quiet,
+            row.listening,
+            row.age_ms as f64 / 3_600_000.0,
+            row.memory >> 20,
+            names.join(" ")
+        );
+    }
+    println!("{} rows", snapshot.ai_left.len());
+}

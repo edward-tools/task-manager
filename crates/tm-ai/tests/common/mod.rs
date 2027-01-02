@@ -198,6 +198,7 @@ impl Source for Fake {
                     state: text("聆聽"),
                     pid: key.pid,
                     process_key: Some(key),
+                    container: None,
                 })
                 .collect(),
         )

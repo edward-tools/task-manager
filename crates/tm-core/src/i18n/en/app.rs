@@ -453,6 +453,9 @@ pub mod actions {
 }
 
 pub mod lists {
+    pub fn with_container(name: &str, container: &str) -> String {
+        format!("{name} ({container})")
+    }
     pub fn table_failed() -> &'static str {
         "Couldn't read the TCP/UDP tables"
     }
@@ -1539,5 +1542,76 @@ pub mod shelled {
     }
     pub fn hotkey_owned_elsewhere() -> &'static str {
         "Another Task Manager TM window handles the shortcut and will apply it in a few seconds. If it can't, that window says why."
+    }
+}
+
+pub mod ai_left {
+    pub fn terminal() -> &'static str {
+        "; in a terminal tab, may be yours"
+    }
+    pub fn view() -> &'static str {
+        "Left by AI"
+    }
+    pub fn back() -> &'static str {
+        "Show all"
+    }
+    pub fn keep() -> &'static str {
+        "Keep"
+    }
+    pub fn name() -> &'static str {
+        "Name"
+    }
+    pub fn by() -> &'static str {
+        "Started by"
+    }
+    pub fn age() -> &'static str {
+        "Running for"
+    }
+    pub fn memory() -> &'static str {
+        "Memory"
+    }
+    pub fn recent() -> &'static str {
+        "Activity"
+    }
+    pub fn why() -> &'static str {
+        "Why it is listed"
+    }
+    pub fn maybe(tool: &str) -> String {
+        format!("Probably {tool}")
+    }
+    pub fn ended() -> &'static str {
+        "Parent tool ended"
+    }
+    pub fn idle() -> &'static str {
+        "Idle for a long time"
+    }
+    pub fn listening() -> &'static str {
+        "; has open ports, may be needed"
+    }
+    pub fn quiet() -> &'static str {
+        "Almost none"
+    }
+    pub fn busy() -> &'static str {
+        "Active"
+    }
+    pub fn with_children(name: &str, more: usize) -> String {
+        format!("{name} (+{more} below)")
+    }
+    pub fn duration(hours: u64, minutes: u64) -> String {
+        format!("{hours} h {minutes} min")
+    }
+    pub fn summary(rows: usize, processes: usize, memory: &str) -> String {
+        let s = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
+        format!(
+            "Left by AI: {rows} {} ({processes} {}), using {memory} of memory. Click to select or unselect; End task and Keep apply to the selection",
+            s(rows, "item", "items"),
+            s(processes, "process", "processes")
+        )
+    }
+    pub fn empty() -> &'static str {
+        "No background programs left by AI right now."
+    }
+    pub fn line(name: &str, pid: u32) -> String {
+        format!("{name} (PID {pid})")
     }
 }

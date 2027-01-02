@@ -13,6 +13,7 @@ mod clock;
 mod cpu_history;
 mod device_sample;
 mod disk;
+pub mod docker;
 pub mod eco_keeper;
 pub mod events;
 mod files;
@@ -144,6 +145,9 @@ pub struct WinSource {
     timings: Vec<(&'static str, Duration)>,
     /// 留著的字是哪個語言組的。
     lang: Lang,
+    /// 記「誰開的」與有沒有在動，跟著每次取樣更新。
+    ai: tm_core::ai_left::Tracker,
+    ai_kept: Vec<ProcessKey>,
 }
 
 struct Perf {
@@ -324,6 +328,8 @@ impl WinSource {
             shared: SharedState::global(),
             timings: Vec::new(),
             lang: i18n::lang(),
+            ai: Default::default(),
+            ai_kept: Vec::new(),
         }
     }
 
@@ -836,6 +842,7 @@ impl WinSource {
                         _ => Reading::Unsupported,
                     },
                     cycles: Reading::Value(raw.cycles),
+                    cpu_100ns: Reading::Value(raw.cpu_time),
                     peak_working_set: Reading::Value(raw.peak_working_set),
                     working_set_delta: deltas.working_set,
                     private_working_set: Reading::Value(raw.private_working_set),
@@ -885,6 +892,13 @@ impl WinSource {
             None,
             interrupts,
         ));
+        let kept = &self.ai_kept;
+        let ai_left = self
+            .ai
+            .update(&processes, now_ms)
+            .into_iter()
+            .filter(|row| !row.members.iter().any(|key| kept.contains(key)))
+            .collect();
         lap(&mut self.timings, "組裝");
 
         Snapshot {
@@ -903,6 +917,7 @@ impl WinSource {
             restarted,
             slept_ms: self.continuity.slept_ms(),
             ports_complete: self.device_sample.ports_complete && before_ok,
+            ai_left,
         }
     }
 }
@@ -1058,6 +1073,25 @@ fn cpu_only(id: &str, devices: &query::Devices) -> AppHistory {
     }
 }
 
+impl WinSource {
+    fn docker_program(&self, key: ProcessKey) -> bool {
+        self.tracked
+            .get(&key)
+            .is_some_and(|t| docker::is_docker_program(&t.info.image))
+    }
+
+    /// 連接埠表，Docker 在聽的附上容器名稱（查詢在背景，這裡不等）。
+    fn named_connections(&mut self) -> ConnectionSample {
+        let mut sample = ports::connections();
+        docker::annotate(
+            &mut sample.items,
+            |c| c.process_key.is_some_and(|key| self.docker_program(key)),
+            Duration::ZERO,
+        );
+        sample
+    }
+}
+
 impl Source for WinSource {
     fn snapshot(&mut self, now_ms: u64) -> Snapshot {
         self.sample(now_ms, (self.sleep_offset)())
@@ -1095,6 +1129,26 @@ impl Source for WinSource {
             gpus: gpus(),
             disks: disks.map(|query| query()).unwrap_or_default(),
         })
+    }
+
+    fn container_query(&self) -> tm_core::source::ContainerQuery {
+        let programs: Vec<ProcessKey> = self
+            .tracked
+            .keys()
+            .copied()
+            .filter(|&key| self.docker_program(key))
+            .collect();
+        Box::new(move |items| {
+            docker::annotate(
+                items,
+                |c| c.process_key.is_some_and(|key| programs.contains(&key)),
+                docker::TIMEOUT,
+            );
+        })
+    }
+
+    fn set_ai_kept(&mut self, kept: Vec<ProcessKey>) {
+        self.ai_kept = kept;
     }
 
     fn set_view(&mut self, view: SourceView) {
@@ -1212,7 +1266,7 @@ impl Source for WinSource {
     }
 
     fn connections(&mut self) -> Reading<Vec<Connection>> {
-        let sample = ports::connections();
+        let sample = self.named_connections();
         if sample.table_error.is_some() {
             Reading::Incomplete
         } else {
@@ -1221,7 +1275,7 @@ impl Source for WinSource {
     }
 
     fn connections_sample(&mut self) -> Reading<ConnectionSample> {
-        Reading::Value(ports::connections())
+        Reading::Value(self.named_connections())
     }
 
     fn app_history(&mut self) -> Reading<Vec<AppHistory>> {

@@ -24,6 +24,8 @@ pub(super) enum Request {
     Applied(Action),
     /// 畫面正在看什麼（Wi-Fi 之類只在看的時候才查）。
     View(SourceView),
+    /// 「AI 留下的」裡按過「留著」的。
+    Kept(Vec<tm_core::ProcessKey>),
     /// 畫面上看得到哪些硬體讀數（沒人看的不查）。
     Watch(tm_core::source::Watch),
     /// 查誰占用這個檔案。
@@ -256,6 +258,9 @@ fn run(
                     watch = next;
                     readings = true;
                     source.set_watch(watch.clone());
+                }
+                Ok(Request::Kept(kept)) => {
+                    source.set_ai_kept(kept);
                 }
                 Ok(Request::View(view)) => {
                     source.set_view(view);

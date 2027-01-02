@@ -542,6 +542,33 @@ fn process_row(p: &Process) -> Row {
     row
 }
 
+/// 「AI 留下的」一串的說明：誰開的、為什麼列出來、整串有哪些。
+fn left_value(snapshot: &Snapshot, row: &tm_core::ai_left::AiLeft) -> Value {
+    let members: Vec<Value> = row
+        .members
+        .iter()
+        .filter_map(|key| snapshot.processes.iter().find(|p| p.key == *key))
+        .map(|p| {
+            json!({
+                "pid": p.key.pid,
+                "created_filetime": p.key.created.to_string(),
+                "name": p.info.display_name(),
+            })
+        })
+        .collect();
+    json!({
+        "started_by": row.tool.name(),
+        "started_by_is_a_guess": row.guessed,
+        "reason": if row.ended { "main_program_ended" } else { "idle_for_hours" },
+        "accepting_connections": row.listening,
+        "in_terminal_tab": row.terminal,
+        "recently_active": !row.quiet,
+        "running_seconds": row.age_ms / 1000,
+        "total_memory_bytes": row.memory,
+        "members": members,
+    })
+}
+
 fn signature_name(signature: tm_core::Signature) -> String {
     match signature {
         tm_core::Signature::Verified => "verified",
@@ -1011,11 +1038,14 @@ impl Service {
         let snapshot = self.snapshot()?;
         let query = Query::new(word(args, "filter").unwrap_or(""));
         let shared = self.allowed().commands;
+        // 只看「AI 留下的」：一串一列，以最上面那個代表。
+        let only_left = args.get("ai_left").and_then(Value::as_bool) == Some(true);
+        let left = |p: &Process| snapshot.ai_left.iter().find(|row| row.key == p.key);
         let mut list: Vec<&Process> = snapshot
             .processes
             .iter()
             .filter(|p| {
-                if !real(p) {
+                if !real(p) || only_left && left(p).is_none() {
                     return false;
                 }
                 // 只有真的在找東西時才需要遮命令列。
@@ -1032,8 +1062,19 @@ impl Service {
                 query.matches_with(p, command.as_deref())
             })
             .collect();
-        sort(&mut list, word(args, "sort").unwrap_or("cpu"));
-        let mut out = page("processes", &list, args, 30, 200, |p| process_row(p).done());
+        let by = word(args, "sort").unwrap_or(if only_left { "memory" } else { "cpu" });
+        sort(&mut list, by);
+        // 一串一列時，記憶體照整串的排（跟畫面一致）。
+        if only_left && by == "memory" {
+            list.sort_by_key(|p| std::cmp::Reverse(left(p).map_or(0, |row| row.memory)));
+        }
+        let mut out = page("processes", &list, args, 30, 200, |p| {
+            let mut row = process_row(p);
+            if let Some(found) = left(p).filter(|_| only_left) {
+                row.set("ai_left", left_value(&snapshot, found));
+            }
+            row.done()
+        });
         out.insert("at_unix_ms".into(), snapshot.at_ms.into());
         Ok(out.into())
     }
@@ -1516,7 +1557,9 @@ impl Service {
     }
 
     fn ports(&self, args: &Map<String, Value>) -> Reply {
-        let (snapshot, sample) = self.connections()?;
+        let (snapshot, mut sample) = self.connections()?;
+        // Docker 容器名稱：在這條（AI 的）執行緒上等，不卡取樣。
+        ask_source(&*self.source, &self.stopped, |s| s.container_query())?(&mut sample.items);
         let port = number(args, "port");
         let pid = number(args, "pid");
         let listening = args.get("listening").and_then(Value::as_bool) == Some(true);
@@ -1538,6 +1581,9 @@ impl Service {
                 .set("local_port", c.local_port)
                 .set("state", i18n::relabel_port_state(&c.state).into_owned())
                 .set("pid", c.pid);
+            if let Some(container) = &c.container {
+                row.set("container", container.to_string());
+            }
             match &c.remote {
                 Some((address, port)) => row
                     .set("remote_address", address.to_string())

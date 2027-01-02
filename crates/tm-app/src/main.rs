@@ -171,9 +171,9 @@ fn main() {
         (
             DataSource::Demo(Box::new(
                 if std::env::var_os("TM_DEMO_SECURITY").is_some_and(|v| v == "none") {
-                    DemoSource::new(procs)
+                    DemoSource::new(procs).with_ai_left()
                 } else {
-                    DemoSource::new(procs).with_security_sample()
+                    DemoSource::new(procs).with_ai_left().with_security_sample()
                 },
             )),
             Arc::new(actions),

@@ -112,6 +112,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li class="sub"><a href="#origin">3.6 How was this started</a></li>
 <li class="sub"><a href="#efficiency">3.7 Background efficiency</a></li>
 <li class="sub"><a href="#fm">3.8 With File Manager FM</a></li>
+<li class="sub"><a href="#ai-left">3.9 Left by AI</a></li>
 <li><a href="#performance">4&ensp;Performance</a></li>
 <li class="sub"><a href="#cards">4.1 Cards</a></li>
 <li class="sub"><a href="#cpu">4.2 CPU, power, cores</a></li>
@@ -150,9 +151,10 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 
 <h2 id="new">What's new in this version</h2>
 <ul>
-<li><b>Security notices now point out missing updates</b>: Windows with no cumulative update installed for more than 45 days, or WebView2 not updated for more than 60 days, is listed with the things to look at. (<a href="#security-what">Details</a>)</li>
+<li><b>Background programs left by AI</b>: on Processes, <b class="ui">View</b> &rarr; "Left by AI" lists programs that AI tools started and whose parent tool has ended or that have been idle for a long time; tick and end them together. (<a href="#ai-left">Details</a>)</li>
+<li><b>Docker container names</b>: on Connections, ports that Docker listens on show which container they belong to. (<a href="#connections">Details</a>)</li>
 </ul>
-<p>The screens and your settings are unchanged.</p>
+<p>The usual screens and your settings are unchanged.</p>
 
 <h2 id="install">1&ensp;Install, upgrade, remove</h2>
 <p>Download one of these from <a href="https://github.com/edward-tools/task-manager/releases">https://github.com/edward-tools/task-manager/releases</a>:</p>
@@ -366,6 +368,21 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <li>Without File Manager FM, or with a version older than 1.6.0, the item doesn't appear and nothing else changes. When you click, it opens as long as the FM program file found earlier is still there and its version fits (FM need not be running); if the file is gone or too old, it says <b class="ui">File Manager FM 1.6.0 or later wasn't found</b>.</li>
 </ul>
 <div class="box"><p><b>A portable version is found only while it is running.</b> An installed one doesn't need to be open. After installing or starting File Manager FM, switch back to the Task Manager window and it looks again (at most every 30 seconds). Likewise, a portable Task Manager TM must be open for File Manager FM to find it.</p></div>
+
+<h3 id="ai-left">3.9 Left by AI</h3>
+<p><b>What:</b> AI tools (Claude, Codex/ChatGPT, Antigravity/Gemini CLI, Cursor) start background programs while they work, and some are never closed and keep using memory. This view finds them.</p>
+<p>Choose <b class="ui">View</b> &rarr; "Left by AI". Each row is one chain of programs (a program and what it started): who started it, how long it has run, how much memory it uses, whether it did anything lately and why it is listed. The total count and memory are shown on top.</p>
+<!--fig:ai-left|265,56,1332,320|1148,68,198,36|The Left by AI list with End task and Keep marked|-->
+<ul>
+<li>Two kinds are listed: <b>parent tool ended</b>, and <b>idle for a long time</b> (the whole chain has used almost no processor time and done almost no reading or writing for 6 hours; a loop that just keeps waiting counts too).</li>
+<li>"Probably" means Task Manager did not see who started it and judged from traces in the command line; while that AI tool is still open, such a program is never called "parent tool ended" and is listed only if idle for a long time.</li>
+<li>Some rows are selected for you on entering. <b>Click to select or unselect</b>; End task and Keep apply to the selection.</li>
+<li>Programs accepting connections (a development server, for example) are not selected in advance; you may want to keep them. A long-idle program inside a terminal tab of an AI tool is not selected either, since you may have started it yourself; empty terminals are not listed.</li>
+<li>Click <b class="ui">End task</b>: you first see every program that will end, then only those listed are ended.</li>
+<li><b class="ui">Keep</b> removes a row from this list for good. <b class="ui">Show all</b> returns to the normal list.</li>
+</ul>
+<!--fig:ai-left-end|510,335,590,320|-|The confirmation after End task, listing every program that will end|-->
+<p>Scheduled tasks, programs you started yourself, the AI tools themselves and MCP servers still in use are not listed. Programs started while Task Manager was closed are recognised only when the command line shows it. Even with Task Manager open, it may miss programs started while the screen is off, or through a shell in between that exits right away. "Idle for a long time" is listed only after Task Manager itself has seen it quiet for 10 minutes. It cannot tell "stuck" from "waiting for you", so it only lists them: nothing is ended automatically and there are no notifications. AI tools can ask for the same list ("what did AI leave running?").</p>
 
 <h2 id="performance">4&ensp;Performance</h2>
 <div class="how">
@@ -616,6 +633,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What:</b> which program has which port open, and where it connects.</p>
 <!--fig:connections|265,56,1332,870|-|The Connections page|-->
 <p>Type <code>8080</code> in the search box to find a port (<code>:8080</code> on Processes and Details). Right-click to go to details or end the task.</p>
+<p>For ports that Docker listens on, the name is followed by the container, for example <code>com.docker.backend (demo-database)</code>; you can search for the container name. If Docker is not installed, not running or does not answer within 2 seconds, nothing changes.</p>
 <h3 id="localai">6.7 Local AI</h3>
 <p><b>What:</b> memory, GPU, NPU and ports used by programs that run AI models on this PC.</p>
 <!--fig:ai|265,56,1332,660|-|The Local AI page|-->
@@ -626,7 +644,7 @@ dialog .bar button{font:14px "Segoe UI","Microsoft JhengHei",sans-serif;padding:
 <p><b>What</b>The PC won't sleep or the screen stays on: who is asking?</p>
 <p><b>How</b><b class="ui">View</b> on Processes or Details (right-click the graph on Performance) → <b class="ui">What's keeping the PC awake</b> → <b class="ui">Yes</b> at the Windows prompt.</p>
 </div>
-<!--fig:view-menu|900,56,697,290|1172,278,410,34|The View menu with What's keeping the PC awake marked|At the bottom of the <b class="ui">View</b> menu.-->
+<!--fig:view-menu|900,56,697,330|1172,316,410,34|The View menu with What's keeping the PC awake marked|At the bottom of the <b class="ui">View</b> menu.-->
 <!--fig:power-requests|504,340,610,320|-|The result window|The kind of request, the program and its reason.-->
 <p>This needs administrator permission and is checked only when you ask.</p>
 

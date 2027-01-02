@@ -203,6 +203,8 @@ pub struct Counters {
     /// CPU 公用程式（乘上處理器效能比）。
     pub cpu_utility: Reading<f32>,
     pub cycles: Reading<u64>,
+    /// 累計處理器時間，100 奈秒為單位（`Process::cpu_seconds` 的細版）。
+    pub cpu_100ns: Reading<u64>,
     pub peak_working_set: Reading<u64>,
     pub working_set_delta: Reading<i64>,
     /// 記憶體 (私人工作集)；`Process::memory` 是使用中的那一個。
@@ -532,6 +534,8 @@ pub struct Snapshot {
     pub slept_ms: u64,
     /// 四張連接埠表與程序身分均已取得。
     pub ports_complete: bool,
+    /// 「AI 留下的」（見 [`crate::ai_left`]），按過「留著」的不在裡面。
+    pub ai_left: std::sync::Arc<[crate::ai_left::AiLeft]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -683,6 +687,8 @@ pub struct Connection {
     pub state: Text,
     pub pid: u32,
     pub process_key: Option<ProcessKey>,
+    /// Docker 在聽的連接埠是哪個容器的。
+    pub container: Option<Text>,
 }
 
 #[derive(Clone, Debug)]

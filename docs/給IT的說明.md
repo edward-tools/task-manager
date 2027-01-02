@@ -1,10 +1,15 @@
-# 工作管理員 TM 1.4.1：給 IT 的說明
+# 工作管理員 TM 1.5.0：給 IT 的說明
 
 依程式原始碼與 release 執行檔的匯入表整理。
 
 ## 是什麼
 
 自行開發的 Windows 工作管理員（Rust，畫面用 GPUI），x64。看程式與效能、事件時間軸（讀 Windows 事件記錄）、嚴重事件提醒與出事自動存證、跟檔案總管 FM 互相跳轉、資安提醒（只讀、只提醒）、結束程式、管理服務與開機啟動項目，另有給 AI 工具用的本機連線（預設關閉）。
+
+## 1.5.0 新增了什麼
+
+- 「AI 留下的」清單：用原本就在取樣的程式清單（名稱、上層程式、建立時間、命令列、CPU 時間、讀寫量、記憶體、接聽中的連接埠）在記憶體裡判斷哪些是 AI 工具開出來、沒關的程式。沒有多讀系統資料、沒有多開常駐掃描。只有使用者按「留著」的那幾個（PID 與建立時間）寫進設定檔。結束程式走原本的確認視窗與結束流程。
+- Docker 容器名稱：「連線」頁開著或 AI 工具查連接埠、而且有 Docker 自己的程式在接聽時，連本機具名管道 `\\.\pipe\docker_engine` 送一次 `GET /containers/json`（唯讀；只取容器名稱與對外的連接埠；10 秒內不重查，2 秒沒回就放棄）。連線只給「識別」等級，對方不能冒用使用者身分。結果不存檔、不連網、不執行 docker.exe。
 
 ## 1.4.1 新增了什麼
 
@@ -44,7 +49,7 @@ AI 工具的查詢可以帶選填的 `fields`，回覆只留指定的欄位。�
 
 下載位置：`https://github.com/edward-tools/task-manager/releases`。有安裝檔（`.msi`）與免安裝版（檔名結尾 `-portable.zip`，整個解壓縮後執行 `tm.exe`，不寫安裝登記、不建捷徑；設定與紀錄位置跟安裝版一樣）。下面講的安裝與移除指安裝檔。
 
-發佈頁上的安裝檔名是 `task-manager-tm-1.4.1-x64.msi`。
+發佈頁上的安裝檔名是 `task-manager-tm-1.5.0-x64.msi`。
 
 ## 安裝位置與移除
 
@@ -56,10 +61,10 @@ AI 工具的查詢可以帶選填的 `fields`，回覆只留指定的欄位。�
 
 | 動作 | 指令 |
 |---|---|
-| 靜默安裝 | `msiexec /i task-manager-tm-1.4.1-x64.msi /qn` |
-| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.4.1-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
-| 靜默移除 | `msiexec /x task-manager-tm-1.4.1-x64.msi /qn` |
-| 只解開看內容 | `msiexec /a task-manager-tm-1.4.1-x64.msi TARGETDIR=C:\暫存 /qn` |
+| 靜默安裝 | `msiexec /i task-manager-tm-1.5.0-x64.msi /qn` |
+| 靜默安裝，指定語言 | `msiexec /i task-manager-tm-1.5.0-x64.msi /qn TMLANG=en`（或 `TMLANG=zh`；沒給就沿用上次安裝選的語言，第一次安裝照 Windows） |
+| 靜默移除 | `msiexec /x task-manager-tm-1.5.0-x64.msi /qn` |
+| 只解開看內容 | `msiexec /a task-manager-tm-1.5.0-x64.msi TARGETDIR=C:\暫存 /qn` |
 
 安裝程式不會關掉使用者開著的程式，也不會自動重開機。升級時工作管理員開著也裝得上，開著的舊程式繼續跑，關掉再開才是新版。安裝成功的回傳碼可能是 0，也可能是 3010，兩個都算成功。開著升級時常見 3010：重開機只是清掉改名留下的舊檔，不重開也不影響使用。移除不刪使用者的設定與紀錄（見下）。
 
@@ -69,7 +74,7 @@ AI 工具的查詢可以帶選填的 `fields`，回覆只留指定的欄位。�
 
 另一個會回傳 1603 的情況：正在**用系統管理員權限**建立傾印檔，等寫完重裝。一般權限建立的傾印不影響安裝。
 
-用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.4.1 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
+用 1.0.2 以前的安裝檔升級失敗過、「已安裝的應用程式」裡已經看不到工作管理員、檔案卻還在的電腦：直接裝 1.5.0 就裝得上（先不要重裝舊版，會回傳 1603）。這種電腦日後移除時，程式檔、捷徑、設定值可能留下（舊版的元件登記還在），手動刪這幾樣即可：`%LOCALAPPDATA%\Programs\TaskManagerTm\`、桌面與開始功能表（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\`）的「工作管理員 TM.lnk」（安裝時選英文的是「Task Manager TM.lnk」）、`HKCU\Software\TaskManagerTm`。手動清掉檔案後，Windows 裡可能還留著舊的安裝登記，不影響重裝與使用。
 
 ## 四個執行檔
 
@@ -187,7 +192,7 @@ AI 工具的查詢可以帶選填的 `fields`，回覆只留指定的欄位。�
 ## 子行程與管道
 
 - 子行程：`tm-admin.exe`、`tm-dump.exe`；另外只有使用者操作時開啟的系統工具（資源監視器、服務管理畫面、檔案位置、瀏覽器、設定頁、系統登錄的偵錯工具）。`tm-admin.exe`（或以系統管理員身分開著的 `tm.exe`）在使用者按「誰讓電腦不能睡眠」時執行系統目錄的 `powercfg.exe /requests`，只讀。
-- 具名管道（都拒絕遠端連線）：`\\.\pipe\tm-admin-<PID>-<亂數>`（提權小程式）、`\\.\pipe\TaskManagerTm.AI.<使用者 SID>`（AI 連線，開著時才有）。
+- 具名管道（都拒絕遠端連線）：`\\.\pipe\tm-admin-<PID>-<亂數>`（提權小程式）、`\\.\pipe\TaskManagerTm.AI.<使用者 SID>`（AI 連線，開著時才有）。另外會當用戶端連 Docker 的 `\\.\pipe\docker_engine`（只在上面 1.5.0 說的情況）。
 
 ## 資料存在哪
 
@@ -216,7 +221,7 @@ AI 工具的查詢可以帶選填的 `fields`，回覆只留指定的欄位。�
 
 ## 核對雜湊
 
-雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.4.1-x64.msi`，免安裝版是 `task-manager-tm-1.4.1-x64-portable.zip`。
+雜湊在發佈頁的 `SHA256SUMS.txt`。在下載的資料夾執行 `Get-FileHash <檔案> -Algorithm SHA256`，跟裡面同名的那一行比對；安裝檔是 `task-manager-tm-1.5.0-x64.msi`，免安裝版是 `task-manager-tm-1.5.0-x64-portable.zip`。
 
 ## 被防毒或 EDR 擋下時
 

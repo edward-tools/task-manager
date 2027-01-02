@@ -163,6 +163,32 @@ impl Main {
         .detach();
     }
 
+    /// 逐一結束確認過的那些；在這之前自己結束的（或 PID 已換人）安靜略過。
+    pub(super) fn end_left(
+        &mut self,
+        actions: Vec<Action>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let backend = Arc::clone(&self.backend);
+        cx.spawn(async move |this, cx| {
+            for action in actions {
+                let mut result = backend.perform(action.clone()).await;
+                if matches!(result, Err(ActionError::Gone | ActionError::Replaced)) {
+                    result = Ok(Done::Ok);
+                }
+                if result == Err(ActionError::Cancelled)
+                    || this
+                        .update(cx, |main, cx| main.finished(action, result, cx))
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn finished(
         &mut self,
         action: Action,
@@ -378,7 +404,7 @@ impl Main {
     fn end_actions(&self, cx: &App) -> Vec<Action> {
         let mut keys = self.targets(cx);
         // 分組畫面收起來的子程序一起結束（內建結束整個應用程式）。
-        if self.page == Page::Processes && !self.settings.tree_view {
+        if self.page == Page::Processes && !self.settings.tree_view && !self.ai_only {
             let table = self.table_of(Page::Processes);
             let collapsed: Vec<ProcessKey> =
                 keys.iter()
@@ -680,6 +706,7 @@ impl Main {
                 .table()
                 .is_some_and(|t| !t.read(cx).rows.is_empty())
                 .then_some(Command::Export),
+            "keep-ai-left" => self.can_act(cx).then_some(Command::KeepAiLeft),
             "load-elevated" => Some(Command::Do(vec![Action::LoadElevatedData])),
             _ => None,
         }
@@ -695,6 +722,19 @@ impl Main {
             return;
         };
         let items = match self.page {
+            Page::Processes if self.ai_only => {
+                let picked = self.can_act(cx);
+                vec![
+                    item(
+                        t!(app::actions::end_task),
+                        picked.then_some(Command::EndTask),
+                    ),
+                    item(
+                        t!(app::ai_left::keep),
+                        picked.then_some(Command::KeepAiLeft),
+                    ),
+                ]
+            }
             Page::Processes => self.process_menu(&table, cx),
             Page::Details => self.details_menu(&table, cx),
             Page::Startup => self.startup_menu(&table, cx),

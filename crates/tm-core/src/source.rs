@@ -57,6 +57,8 @@ pub type HardwareQuery = Box<dyn FnOnce() -> Readings + Send>;
 pub type FileUserQuery = Box<dyn FnMut(&str) -> Result<Vec<FileUser>, String> + Send>;
 
 /// 除了 `snapshot` 以外都是用到才問。`snapshot` 在背景執行緒呼叫。
+pub type ContainerQuery = Box<dyn FnOnce(&mut [Connection]) + Send>;
+
 pub trait Source: Send {
     fn snapshot(&mut self, now_ms: u64) -> Snapshot;
     fn services(&mut self) -> Reading<Vec<Service>>;
@@ -66,6 +68,14 @@ pub trait Source: Send {
     fn app_history(&mut self) -> Reading<Vec<AppHistory>>;
 
     fn set_view(&mut self, _view: SourceView) {}
+
+    /// 給連接埠清單填 Docker 容器名稱的工作；會等查詢，在取樣執行緒之外跑。
+    fn container_query(&self) -> ContainerQuery {
+        Box::new(|_| {})
+    }
+
+    /// 使用者按過「留著」的，之後的 `ai_left` 不再列。
+    fn set_ai_kept(&mut self, _kept: Vec<crate::ProcessKey>) {}
 
     fn restart_sampling(&mut self) {}
 

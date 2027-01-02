@@ -2,6 +2,20 @@
 
 [繁體中文](CHANGELOG.md)
 
+## 1.5.0 (2027-01-02)
+
+**New**
+
+- **Find background programs left by AI tools**: on Processes, choose View → "Left by AI". It lists programs started by Claude, Codex/ChatGPT, Antigravity/Gemini CLI or Cursor whose parent tool has ended, or that have been almost idle for more than 6 hours, with who started them, how long they have run, how much memory they use and why they are listed. Select several and end them together (you first see exactly what will be ended), or choose Keep so they are not listed again.
+- **Connections shows Docker container names**: for ports opened by Docker, the container name follows the owner, and you can search by it.
+- AI tools can read both: `ai_left` in `processes` and `container` in `ports`.
+
+**When upgrading**
+
+- The usual screens and your settings are unchanged. The list never ends a program by itself and shows no notification.
+- Programs that accept connections, or that run in an AI tool's terminal tab, are not selected to begin with, because you may want to keep them. "Probably" means the program was recognised from its command line only; TM did not see who started it.
+- Container names are read only from Docker on this PC (read-only, no network), and only while Connections is open or an AI tool asks about ports.
+
 ## 1.4.1 (2027-01-02)
 
 **New**

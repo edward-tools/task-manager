@@ -969,6 +969,7 @@ impl Source for Fixture {
             state: "接聽中".into(),
             pid: owner.pid,
             process_key: process,
+            container: None,
         };
         match revision {
             0 => Reading::Value(vec![socket(90, Some(owner)), socket(8000, Some(owner))]),
@@ -4177,4 +4178,73 @@ fn dragging_across_the_timeline_selects_a_range_and_a_click_still_picks_a_moment
         app.click("unpick");
         assert!(!app.exists("picked") && !app.exists("selected"), "{range}");
     }
+}
+
+#[gpui_kit::test]
+fn programs_left_by_ai_are_ticked_ended_or_kept(cx: &mut TestAppContext) {
+    let actions = Arc::new(FakeActions::new());
+    actions.answer_with(|_| Err(ActionError::Gone));
+    let mut source = DemoSource::new(40).with_ai_left();
+    source.churn_every = 0;
+    let options = Options {
+        source: DataSource::Demo(Box::new(source)),
+        config_dir: None,
+        theme: Some(Theme::Light),
+        page: Some(Page::Processes),
+        prefill: 0,
+        sample: false,
+        stats: None,
+        no_activate: true,
+        low_memory: false,
+        actions: actions.clone(),
+        elevated: false,
+        security: None,
+    };
+    let mut app = open_with(cx, options);
+    app.wait_for(|app| app.read(|m, _| m.snapshot.at_ms != 0));
+    app.run(Command::AiLeft(true));
+    // 三串；有在接受連線的那一個沒有勾。
+    assert_eq!(app.rows(), 3);
+    assert_eq!(app.selected(), 2);
+    // 單純點一下就是取消或選取。
+    app.click(("row", 0usize));
+    let after = app.selected();
+    assert!(after == 1 || after == 3, "{after}");
+    app.click(("row", 0usize));
+    assert_eq!(app.selected(), 2);
+    let listed: Vec<ProcessKey> = app.read(|m, _| {
+        m.snapshot
+            .ai_left
+            .iter()
+            .filter(|row| !row.listening)
+            .flat_map(|row| row.members.iter().copied())
+            .collect()
+    });
+    app.run(Command::EndTask);
+    assert!(app.exists("dialog-ok"), "一定先問");
+    assert!(actions.performed().is_empty());
+    app.click("dialog-ok");
+    // 只結束視窗上列的那些，一個一個來；已經自己結束的不當成錯誤。
+    app.wait_for(|_| actions.performed().len() == listed.len());
+    let mut sent: Vec<ProcessKey> = actions
+        .performed()
+        .iter()
+        .map(|a| match a {
+            Action::EndProcess { key } => *key,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let mut expected = listed.clone();
+    sent.sort();
+    expected.sort();
+    assert_eq!(sent, expected);
+    assert!(app.read(|m, _| m.notice.is_none()));
+    // 「留著」：不再列。
+    app.run(Command::AiLeft(false));
+    app.run(Command::AiLeft(true));
+    let before = app.rows();
+    app.run(Command::KeepAiLeft);
+    app.wait_for(|app| app.rows() < before);
+    app.run(Command::AiLeft(false));
+    assert!(app.rows() > 3);
 }

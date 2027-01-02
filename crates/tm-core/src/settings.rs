@@ -163,6 +163,8 @@ pub struct Settings {
     pub tray_icon: TrayIcon,
     /// 釘住的程式（執行檔路徑，小寫）。
     pub pinned: Vec<String>,
+    /// 「AI 留下的」裡按過「留著」的（PID＋建立時間）。
+    pub ai_kept: Vec<crate::ProcessKey>,
     /// 叫出視窗的全域快捷鍵（「Ctrl+Alt+T」）；沒有就是沒設。
     pub hotkey: Option<String>,
     pub mini: MiniSettings,
@@ -436,7 +438,7 @@ impl Store {
 const EXTRA_FILE: &str = "settings-new.json";
 
 /// 1.1 之後加的欄位：(上一層, 欄位)。
-const ADDED: [(&str, &str); 16] = [
+const ADDED: [(&str, &str); 17] = [
     ("", "language"),
     ("", "ai_ask_first"),
     ("", "ai_block_processes"),
@@ -447,6 +449,7 @@ const ADDED: [(&str, &str); 16] = [
     ("", "background_efficiency_battery_only"),
     ("", "tray_icon"),
     ("", "pinned"),
+    ("", "ai_kept"),
     ("", "security_off"),
     ("alerts", "ignored"),
     ("alerts", "serious_events"),
@@ -517,7 +520,7 @@ fn apply_changes(disk: &mut Value, base: &Value, current: &Value) {
             }
             // `mini.pinned` 是開關（不是清單），走下面整個換掉。
             Some(Value::Array(found))
-                if (key == "pinned" || key == "ignored" || key == "serious_ignored")
+                if ["pinned", "ai_kept", "ignored", "serious_ignored"].contains(&key.as_str())
                     && new.is_array() =>
             {
                 let old = old.and_then(Value::as_array).cloned().unwrap_or_default();

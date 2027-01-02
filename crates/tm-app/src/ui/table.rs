@@ -223,6 +223,8 @@ pub struct DataTable {
     drag: Option<Drag>,
     /// 滑鼠停在清單上：外面要暫停重新排序。
     pub hovered: bool,
+    /// 單純點一下就切換選取（等同按住 Ctrl）。
+    pub toggle_click: bool,
     width: Rc<StdCell<Pixels>>,
 }
 
@@ -246,6 +248,7 @@ impl DataTable {
             focus: cx.focus_handle(),
             drag: None,
             hovered: false,
+            toggle_click: false,
             width: Rc::default(),
         }
     }
@@ -477,7 +480,7 @@ impl DataTable {
             }
             cx.emit(TableEvent::Menu(event.position));
         } else {
-            let ctrl = event.modifiers.control || event.modifiers.platform;
+            let ctrl = self.toggle_click || event.modifiers.control || event.modifiers.platform;
             self.selection
                 .click(key.clone(), ctrl, event.modifiers.shift, &self.keys);
             if event.click_count == 2 && row.expander.is_some() {

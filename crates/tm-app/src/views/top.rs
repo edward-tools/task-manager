@@ -387,6 +387,7 @@ impl Main {
                 self.expansion.toggled.insert(ancestor);
             }
         }
+        self.ai_only = false;
         self.show_page(Page::Processes, window, cx);
         if let Some(table) = self.table() {
             table.update(cx, |table, cx| {

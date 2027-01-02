@@ -3,6 +3,7 @@
 mod about;
 mod actions;
 mod ai;
+mod ai_left;
 mod alerts;
 mod chrome;
 mod columns;
@@ -147,6 +148,12 @@ pub enum Command {
     ExpandAll(bool),
     GroupByType,
     TreeView,
+    /// 進出「AI 留下的」。
+    AiLeft(bool),
+    /// 「留著」選到的。
+    KeepAiLeft,
+    /// 結束「AI 留下的」確認過的那些。
+    EndLeft(Vec<Action>),
     /// 詳細資料的「依檔名分組」開關。
     GroupByImage,
     ResourcePercent(Field, bool),
@@ -299,6 +306,9 @@ pub struct Main {
     search: Entity<InputState>,
     pub query: Query,
     tables: HashMap<Page, Entity<DataTable>>,
+    /// 「處理程序」頁的「AI 留下的」：開著時用自己的清單。
+    ai_only: bool,
+    ai_table: Entity<DataTable>,
     pub menu: Option<Menu>,
     pub dialog: Option<Dialog>,
     file_query_id: u64,
@@ -567,6 +577,9 @@ impl Main {
             tables.insert(page, table);
         }
 
+        let ai_table = cx.new(ai_left::new_table);
+        subscriptions.push(cx.subscribe_in(&ai_table, window, Self::table_event));
+
         let mut perf = PerfState::new(settings.cpu_graph == CpuGraph::Logical);
         perf.numa = settings.cpu_graph == CpuGraph::Numa;
         let woken = companion.woken();
@@ -686,6 +699,8 @@ impl Main {
             search,
             query: Query::default(),
             tables,
+            ai_only: false,
+            ai_table,
             menu: None,
             dialog: None,
             file_query_id: 0,
@@ -716,6 +731,7 @@ impl Main {
         main.refresh_incidents(cx);
         main.sync_ai(cx);
         main.apply_background_efficiency();
+        main.send_ai_kept();
         main.refresh_view(cx);
         main.focus_page(window, cx);
         window.set_window_title(t!(app::main::window_title));
@@ -1162,6 +1178,9 @@ impl Main {
     }
 
     pub fn table(&self) -> Option<Entity<DataTable>> {
+        if self.showing_ai_left() {
+            return Some(self.ai_table.clone());
+        }
         self.tables.get(&self.page).cloned()
     }
 
@@ -1214,6 +1233,7 @@ impl Main {
     /// 目前這一頁要的資料。
     pub fn refresh_view(&mut self, cx: &mut Context<Self>) {
         match self.page {
+            Page::Processes if self.ai_only => self.refresh_ai_left(cx),
             Page::Processes => {
                 let mode = if self.settings.tree_view {
                     Mode::Tree
@@ -1538,11 +1558,14 @@ impl Main {
                 Item::Separator,
                 Item::new(POWER_ITEM, Command::PowerRequests),
             ]
+        } else if self.ai_only {
+            vec![Item::new(t!(app::ai_left::view), Command::AiLeft(false)).checked(true)]
         } else {
             let tree = self.settings.tree_view;
             vec![
                 Item::new(t!(app::main::group_by_type), Command::GroupByType).checked(!tree),
                 Item::new(t!(app::main::tree_view), Command::TreeView).checked(tree),
+                Item::new(t!(app::ai_left::view), Command::AiLeft(true)),
                 Item::Separator,
                 all_open,
                 all_closed,
@@ -1701,7 +1724,11 @@ impl Main {
         self.focus_page(window, cx);
         cx.notify();
         match command {
+            Command::EndTask if self.showing_ai_left() => self.end_ai_left(window, cx),
             Command::EndTask => self.end_task(window, cx),
+            Command::AiLeft(on) => self.set_ai_left(on, window, cx),
+            Command::KeepAiLeft => self.keep_ai_left(cx),
+            Command::EndLeft(actions) => self.end_left(actions, window, cx),
             Command::EndTree => {
                 let roots = self.targets(cx);
                 self.end_tree(roots, window, cx);

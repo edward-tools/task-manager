@@ -12,7 +12,7 @@ A task manager for Windows written in Rust (the interface uses [GPUI](https://gi
 
 ## What it adds to the built-in one
 
-- **Connections and ports**: which program has which port open, and where it connects.
+- **Connections and ports**: which program has which port open, and where it connects; ports opened by Docker show the container name.
 - **30 days of history**: the built-in graphs show only the last 60 seconds. Here you can look back 30 days, click a moment to see who used the most CPU, memory, disk, network or GPU then, and export it. Sleep is shaded, and pointing at a gap says whether the PC was off or the program wasn't running.
 - **Event timeline**: the history graphs mark crash, disk, graphics, memory, hardware, program, service, Windows update, install and removal, startup and shutdown events and AI actions (File Manager FM's too); click one to see who was busiest then (from the Windows event logs, the AI action log and security notices, no administrator rights; happening at the same time does not mean one caused the other).
 - **Works with File Manager FM** (1.6.0 or later): "Open folder in File Manager FM" on right-click; when FM says a file is in use it can bring you here with that program selected.
@@ -21,6 +21,7 @@ A task manager for Windows written in Rust (the interface uses [GPUI](https://gi
 - **Security notices**: mentions things that look out of the ordinary (a system program name in the wrong place, protection turned off, something Defender found, Windows not updated in a long time), with what was seen and why it is worth a look. Notices only, nothing is blocked; it is not antivirus and does not scan files; you can turn it off.
 - **Disk free space and temperature**, **CPU watts, throttling and per-core speed**: no driver is installed; what can't be read shows "—".
 - **Who's using a file**, when you can't delete it.
+- **Background programs left by AI**: programs started by AI tools (Claude, Codex, Gemini CLI, Cursor) whose parent tool has ended or that have been idle for a long time, in one list; pick which to end.
 - **What's keeping the PC awake**, with the reason.
 - **Why the PC is slow**: when memory, CPU or disk is tight, the top of the window says so and names the biggest user.
 - **One program's graph**, which you can pin to the top of the list.
@@ -54,7 +55,7 @@ With the connection on, you decide what AI may do:
 
 Everything is allowed by default.
 
-AI can also get the whole current state in one call (`overview`), summarize a period (`report`), read incident snapshots and wait until an action is done before replying. Queries take an optional `fields` to get back only what is needed (not `report` or `job`). Tools that support MCP prompts offer two ready-made requests, "The PC is slow" and "I can't delete this" (in Claude Code: `/mcp__tm__slow_computer`, `/mcp__tm__cannot_delete`).
+AI can also get the whole current state in one call (`overview`), list background programs that AI tools left running (`ai_left` in `processes`), summarize a period (`report`), read incident snapshots and wait until an action is done before replying. Queries take an optional `fields` to get back only what is needed (not `report` or `job`). Tools that support MCP prompts offer two ready-made requests, "The PC is slow" and "I can't delete this" (in Claude Code: `/mcp__tm__slow_computer`, `/mcp__tm__cannot_delete`).
 
 - **"Ask me before AI changes anything" is on for new installations**: you confirm each change in the program. Upgrades keep your previous setting.
 - With it off, ordinary actions are done as soon as the AI asks. "Only when the user asks" is a rule written in the instructions for the AI.

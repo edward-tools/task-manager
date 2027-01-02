@@ -530,6 +530,11 @@ impl Main {
         follow!(ai_block_startup, looser.startup);
         follow!(ai_hide_commands, looser.commands);
         self.follow_looser(looser, window, cx);
+        if found.ai_kept != self.saved.ai_kept {
+            self.settings.ai_kept = found.ai_kept.clone();
+            self.saved.ai_kept = found.ai_kept.clone();
+            self.send_ai_kept();
+        }
         if found.background_efficiency != self.saved.background_efficiency
             || found.background_efficiency_battery_only
                 != self.saved.background_efficiency_battery_only
