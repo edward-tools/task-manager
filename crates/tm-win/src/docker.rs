@@ -328,7 +328,13 @@ mod tests {
         let mut silent = create();
         let start = Instant::now();
         assert!(SILENT.get(name, Duration::from_secs(10)).is_empty());
-        assert!(start.elapsed() >= TIMEOUT && start.elapsed() < TIMEOUT * 2);
+        // 等待以毫秒計、捨去零頭，會早一點點醒。
+        let waited = start.elapsed();
+        let early = Duration::from_millis(20);
+        assert!(
+            waited >= TIMEOUT - early && waited < TIMEOUT * 2,
+            "{waited:?}"
+        );
         let cancelled = Instant::now();
         while SILENT.lock().since.is_some() {
             assert!(
